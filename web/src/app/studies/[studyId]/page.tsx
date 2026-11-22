@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useEffect, useState } from 'react';
+import { use, useEffect, useRef, useState } from 'react';
 import XrayCanvas from '../../../components/editor/XrayCanvas.tsx';
 import StudyGrid from '../../../components/fmx/StudyGrid.tsx';
 import Odontogram from '../../../components/teeth/Odontogram.tsx';
@@ -25,6 +25,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [state, setState] = useState<LoadState>('loading');
   const [commentDraft, setCommentDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const flushInFlight = useRef(false);
   const selectedImage = images.find(image => image.imageId === selectedImageId) ?? null;
 
   async function commitAnnotations(imageId: string, annotations: ImageAnnotations) {
@@ -100,15 +101,26 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   useEffect(() => {
     const db = openViewerDb();
     const flush = () => {
+      // A mount flush and an `online` event must not overlap: a duplicate push
+      // would delete the same queue row twice.
+      if (flushInFlight.current) return;
       const client = createBrowserClient();
       if (!client) return;
+      flushInFlight.current = true;
       void client.auth.getSession()
-        .then(({ data, error }) => {
+        .then(async ({ data, error }) => {
           if (error || !data.session) return;
           // Failed writes stay queued for the next flush; never crash the page.
-          void flushPendingSync(client, db).catch(() => {});
+          try {
+            await flushPendingSync(client, db);
+          } catch {
+            // Best effort only.
+          }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          flushInFlight.current = false;
+        });
     };
     flush();
     window.addEventListener('online', flush);
@@ -181,6 +193,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
             {selectedImage ? (
               <>
                 <XrayCanvas
+                  key={selectedImage.imageId}
                   image={selectedImage}
                   annotations={selectedImage.annotations}
                   onChange={annotations => void commitAnnotations(selectedImage.imageId, annotations)}

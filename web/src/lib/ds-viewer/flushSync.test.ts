@@ -59,3 +59,22 @@ test('flushPendingSync updates only annotations_json and clears the queue on suc
   assert.equal(await db.pendingSync.count(), 0);
   assert.deepEqual(client.lastUpdatePayload, { annotations_json: { rulerLines: [] } });
 });
+
+test('flushPendingSync reports zero counts when the Dexie read rejects', async () => {
+  const db = {
+    pendingSync: {
+      orderBy: () => ({
+        toArray: async () => {
+          throw new Error('IndexedDB read failed');
+        },
+      }),
+    },
+  } as unknown as ViewerDatabase;
+  const client = {
+    from: () => {
+      throw new Error('no writes should be attempted after a failed read');
+    },
+  } as unknown as SupabaseClient;
+
+  assert.deepEqual(await flushPendingSync(client, db), { pushed: 0, failed: 0 });
+});

@@ -43,3 +43,30 @@ test('migration uses IF NOT EXISTS for every column, index and policy', () => {
   assert.ok(names.includes('dental_images.legacy_image_id_unique'));
   assert.ok(names.includes('clinic_scoped_studies_select'));
 });
+
+test('migration creates clinic-scoped UPDATE policies with USING and WITH CHECK', () => {
+  const sql = readFileSync(new URL('./001_legacy_columns.sql', import.meta.url), 'utf8');
+  const names = applyMigrationSql(sql);
+  assert.ok(names.includes('clinic_scoped_studies_update'));
+  assert.ok(names.includes('clinic_scoped_images_update'));
+
+  const jwtScope = "clinic_id = ((select auth.jwt() -> 'app_metadata' ->> 'clinic_id')::uuid)";
+  for (const [policy, table] of [
+    ['clinic_scoped_studies_update', 'dental_studies'],
+    ['clinic_scoped_images_update', 'dental_images'],
+  ] as const) {
+    const start = sql.indexOf(`CREATE POLICY ${policy}`);
+    assert.notEqual(start, -1, `${policy} must be created`);
+    const block = sql.slice(start, sql.indexOf('END $$', start));
+    assert.match(block, new RegExp(`ON ${table} FOR UPDATE`));
+    assert.match(block, /TO authenticated/);
+    // Both clauses must scope the tenant; an UPDATE without WITH CHECK would
+    // allow a row to be moved into another clinic.
+    assert.ok(block.includes(`USING (${jwtScope})`), `${policy} needs clinic-scoped USING`);
+    assert.ok(block.includes(`WITH CHECK (${jwtScope})`), `${policy} needs clinic-scoped WITH CHECK`);
+    assert.ok(
+      sql.includes(`policyname = '${policy}'`),
+      `${policy} must be inside the idempotency guard`,
+    );
+  }
+});

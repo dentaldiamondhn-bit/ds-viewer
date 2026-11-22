@@ -11,22 +11,28 @@ export async function flushPendingSync(
   client: SupabaseClient,
   db: ViewerDatabase,
 ): Promise<{ pushed: number; failed: number }> {
-  const queued = await db.pendingSync.orderBy('updatedAt').toArray();
   let pushed = 0;
   let failed = 0;
 
-  for (const record of queued) {
-    try {
-      const { error } = await client
-        .from('dental_images')
-        .update({ annotations_json: record.annotations })
-        .eq('id', record.imageId);
-      if (error) throw error;
-      await db.pendingSync.delete(record.id);
-      pushed += 1;
-    } catch {
-      failed += 1;
+  try {
+    const queued = await db.pendingSync.orderBy('updatedAt').toArray();
+    for (const record of queued) {
+      try {
+        const { error } = await client
+          .from('dental_images')
+          .update({ annotations_json: record.annotations })
+          .eq('id', record.imageId);
+        if (error) throw error;
+        await db.pendingSync.delete(record.id);
+        pushed += 1;
+      } catch {
+        failed += 1;
+      }
     }
+  } catch {
+    // A Dexie read failure means nothing was attempted. Keep the documented
+    // return contract instead of rejecting the caller's flush.
+    return { pushed, failed };
   }
 
   return { pushed, failed };

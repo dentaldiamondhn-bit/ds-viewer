@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import ThemeToggle from '../components/ThemeToggle.tsx';
 import 'tailwindcss/tailwind.css';
 
 export const metadata: Metadata = {
@@ -47,6 +48,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <style>{themeStyles}</style>
       </head>
       <body className="min-h-screen bg-clinical-canvas text-clinical-ink antialiased">
+        <div className="fixed right-4 top-4 z-50">
+          <ThemeToggle />
+        </div>
         {children}
       </body>
     </html>

@@ -11,7 +11,8 @@ import {
 } from './filters.ts';
 import { measureMm } from './calibration.ts';
 import CalibrationDialog from './CalibrationDialog.tsx';
-import { getImageBlob, openViewerDb } from '../../lib/ds-viewer/db.ts';
+import { getImageBlob, openViewerDb, putImageBlob } from '../../lib/ds-viewer/db.ts';
+import { shouldCacheLoadedImage } from '../../lib/ds-viewer/imageCache.ts';
 import type {
   ClinicImage,
   EnhancementPreset,
@@ -116,12 +117,15 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     setSource(null);
 
     async function load() {
+      const db = openViewerDb();
       let src: string | null = null;
+      let fromCache = false;
       try {
-        const cached = await getImageBlob(openViewerDb(), image.imageId);
+        const cached = await getImageBlob(db, image.imageId);
         if (cached && !cancelled) {
           objectUrl = URL.createObjectURL(cached);
           src = objectUrl;
+          fromCache = true;
         }
       } catch {
         // IndexedDB unavailable: keep going with the network URL.
@@ -160,6 +164,28 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
         } catch {
           // Tainted or undecodable JPEG: never show a half-drawn radiograph.
           setStatus('unavailable');
+          return;
+        }
+
+        // Warm the offline LRU with the bytes we just displayed. Fetch/cache
+        // failures (CORS, offline, quota, IndexedDB) must never break display.
+        const publicUrl = image.publicUrl;
+        if (shouldCacheLoadedImage({
+          fromCache,
+          decoded: true,
+          hasPublicUrl: publicUrl !== null && publicUrl !== '',
+        })) {
+          void (async () => {
+            try {
+              const response = await fetch(publicUrl!);
+              if (!response.ok) throw new Error(`JPEG fetch failed (${response.status})`);
+              const blob = await response.blob();
+              if (cancelled) return;
+              await putImageBlob(db, image.imageId, blob, new Set([image.imageId]));
+            } catch {
+              // The decoded image is already on screen; caching is best-effort.
+            }
+          })();
         }
       };
       jpeg.onerror = () => {
@@ -247,7 +273,9 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     };
 
     for (const line of annotations.rulerLines) {
-      const mm = line.mm ?? measureMm(line, annotations.calibration);
+      // Recalibration changes the ratio, so measure live; the stored value is
+      // only a fallback for annotations with no calibration available.
+      const mm = measureMm(line, annotations.calibration) ?? line.mm;
       draw(
         { x: line.x1, y: line.y1 },
         { x: line.x2, y: line.y2 },

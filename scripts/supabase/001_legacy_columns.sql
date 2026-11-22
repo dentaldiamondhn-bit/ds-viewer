@@ -33,8 +33,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS legacy_study_unique
 CREATE UNIQUE INDEX IF NOT EXISTS legacy_image_id_unique
   ON dental_images (legacy_image_id);
 
--- Clinic-scoped read policies. Postgres has no CREATE POLICY IF NOT EXISTS, so
--- each policy is created only when pg_policies has no matching entry.
+-- Clinic-scoped read/update policies. Postgres has no CREATE POLICY IF NOT
+-- EXISTS, so each policy is created only when pg_policies has no matching entry.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies
@@ -57,5 +57,32 @@ BEGIN
       ON dental_images FOR SELECT
       TO authenticated
       USING (clinic_id = ((select auth.jwt() -> 'app_metadata' ->> 'clinic_id')::uuid));
+  END IF;
+
+  -- The browser annotation flush issues an anon-key UPDATE with RLS enabled;
+  -- without these policies every queued annotation write is rejected. WITH
+  -- CHECK also prevents a row from being moved into another clinic.
+  IF NOT EXISTS (SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'dental_studies'
+      AND policyname = 'clinic_scoped_studies_update'
+  ) THEN
+    CREATE POLICY clinic_scoped_studies_update
+      ON dental_studies FOR UPDATE
+      TO authenticated
+      USING (clinic_id = ((select auth.jwt() -> 'app_metadata' ->> 'clinic_id')::uuid))
+      WITH CHECK (clinic_id = ((select auth.jwt() -> 'app_metadata' ->> 'clinic_id')::uuid));
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'dental_images'
+      AND policyname = 'clinic_scoped_images_update'
+  ) THEN
+    CREATE POLICY clinic_scoped_images_update
+      ON dental_images FOR UPDATE
+      TO authenticated
+      USING (clinic_id = ((select auth.jwt() -> 'app_metadata' ->> 'clinic_id')::uuid))
+      WITH CHECK (clinic_id = ((select auth.jwt() -> 'app_metadata' ->> 'clinic_id')::uuid));
   END IF;
 END $$;
