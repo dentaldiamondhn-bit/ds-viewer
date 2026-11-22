@@ -57,7 +57,7 @@ export function applyClahe(
   const requested = Math.max(1, Math.floor(Number.isFinite(tiles) ? tiles : 1));
   const tilesX = Math.max(1, Math.min(requested, Math.floor(width / 3)));
   const tilesY = Math.max(1, Math.min(requested, Math.floor(height / 3)));
-  const luts: Uint8Array[] = new Array(tilesX * tilesY);
+  const luts: Uint8ClampedArray[] = new Array(tilesX * tilesY);
 
   for (let ty = 0; ty < tilesY; ty++) {
     const y0 = Math.floor((ty * height) / tilesY);
@@ -72,7 +72,10 @@ export function applyClahe(
         for (let x = x0; x < x1; x++) hist[gray[row + x]]++;
       }
       const tilePixels = (x1 - x0) * (y1 - y0);
-      const lut = new Uint8Array(256);
+      // Clamped storage is essential here: bins below cdfMin have a negative
+      // (cdf - cdfMin) and must map to 0, not wrap to a bright value as
+      // Uint8Array would when another tile samples this LUT.
+      const lut = new Uint8ClampedArray(256);
       let nonEmptyBins = 0;
       for (let i = 0; i < 256; i++) if (hist[i] > 0) nonEmptyBins++;
 

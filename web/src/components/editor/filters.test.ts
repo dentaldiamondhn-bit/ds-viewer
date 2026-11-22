@@ -29,3 +29,19 @@ test('rotate90 swaps dimensions', () => {
   assert.equal(r.width, 2);
   assert.equal(r.height, 3);
 });
+
+test('CLAHE low pixel at a two-tile boundary is not brightened by the neighbouring tile LUT', () => {
+  const width = 9;
+  const height = 3;
+  const gray = new Uint8ClampedArray(width * height);
+  // Left tile: distinct high intensities (min 200). Right tile: distinct low
+  // intensities (min 50). Both tiles have no clipped bins at clipLimit=2.
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < 4; x++) gray[y * width + x] = 200 + y * 4 + x;
+    for (let x = 4; x < width; x++) gray[y * width + x] = 50 + y * 5 + (x - 4);
+  }
+  const out = applyClahe(gray, width, height, 2);
+  // The boundary pixel (50) blends both tile LUTs: the bright tile has no
+  // samples below 200, so it must contribute 0, not a wrapped negative value.
+  assert.equal(out[4], 0);
+});
