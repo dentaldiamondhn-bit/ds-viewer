@@ -3,11 +3,17 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
-import { filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
+import { filterStudiesForClinic, filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
 
+interface StudyListProps {
+  refreshKey?: number;
+  /** Null when signed out: Dexie then holds only the last synced clinic's rows. */
+  clinicId?: string | null;
+}
+
 /** Reload from Dexie whenever a successful sync increments the parent's key. */
-export default function StudyList({ refreshKey = 0 }: { refreshKey?: number }) {
+export default function StudyList({ refreshKey = 0, clinicId = null }: StudyListProps) {
   const [studies, setStudies] = useState<ClinicStudy[]>([]);
   const [query, setQuery] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -31,11 +37,12 @@ export default function StudyList({ refreshKey = 0 }: { refreshKey?: number }) {
     return () => {
       active = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, clinicId]);
 
   const { visible, visibleTotal } = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const rows = filterVisibleStudies(studies);
+    const scoped = clinicId === null ? studies : filterStudiesForClinic(studies, clinicId);
+    const rows = filterVisibleStudies(scoped);
     return {
       visible: rows
         .filter(study =>
@@ -50,7 +57,7 @@ export default function StudyList({ refreshKey = 0 }: { refreshKey?: number }) {
         ),
       visibleTotal: rows.length,
     };
-  }, [studies, query]);
+  }, [studies, query, clinicId]);
 
   return (
     <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Study search">

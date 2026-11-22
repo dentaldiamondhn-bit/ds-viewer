@@ -29,6 +29,7 @@ function syncMessage(state: SyncState): string {
 
 export default function HomePage() {
   const [sync, setSync] = useState<SyncState>({ kind: 'idle' });
+  const [clinicId, setClinicId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
@@ -44,12 +45,13 @@ export default function HomePage() {
       const { data, error } = await client.auth.getSession();
       if (cancelled) return;
       if (error || !data.session) return offline('Sign in to sync metadata');
-      const clinicId = getClinicId(data.session);
-      if (!clinicId) return offline('this account has no clinic assigned');
+      const activeClinicId = getClinicId(data.session);
+      if (!activeClinicId) return offline('this account has no clinic assigned');
+      setClinicId(activeClinicId);
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {
-        const counts = await pullMetadata(client, clinicId, openViewerDb());
+        const counts = await pullMetadata(client, activeClinicId, openViewerDb());
         if (cancelled) return;
         setSync({ kind: 'synced', ...counts });
         setRefreshKey(key => key + 1);
@@ -91,7 +93,7 @@ export default function HomePage() {
           {syncMessage(sync)}
         </p>
 
-        <StudyList refreshKey={refreshKey} />
+        <StudyList refreshKey={refreshKey} clinicId={clinicId} />
       </div>
     </main>
   );

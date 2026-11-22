@@ -3,6 +3,15 @@ import { normaliseAnnotations } from './annotations.ts';
 import type { ViewerDatabase } from './db.ts';
 import type { ClinicImage, ClinicStudy } from './types.ts';
 
+/** PostgREST caps a single select; page below that cap so images are never truncated. */
+const PAGE_SIZE = 1000;
+
+/** Inclusive range for one metadata page, matching PostgREST's `.range(from, to)`. */
+export function pageRange(page: number, pageSize = PAGE_SIZE): { from: number; to: number } {
+  const from = page * pageSize;
+  return { from, to: from + pageSize - 1 };
+}
+
 /** Every mapped column, including the base-table columns used as legacy fallbacks. */
 const STUDY_COLUMNS = [
   'id',
@@ -135,28 +144,60 @@ export function filterVisibleImages(images: readonly ClinicImage[]): ClinicImage
   return images.filter(image => !image.isDeleted);
 }
 
+/** Read guard for the offline index: never surface another clinic's rows. */
+export function filterStudiesForClinic(
+  studies: readonly ClinicStudy[],
+  clinicId: string,
+): ClinicStudy[] {
+  return studies.filter(study => study.clinicId === clinicId);
+}
+
+/** Fetch every clinic-scoped row in pages, stopping at the first short page. */
+async function fetchAllRows<T>(
+  client: SupabaseClient,
+  table: 'dental_studies' | 'dental_images',
+  columns: string,
+  clinicId: string,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let page = 0; ; page += 1) {
+    const { from, to } = pageRange(page, PAGE_SIZE);
+    const { data, error } = await client
+      .from(table)
+      .select(columns)
+      .eq('clinic_id', clinicId)
+      .range(from, to);
+    if (error) throw new Error(`${table} metadata sync failed: ${error.message}`);
+    const pageRows = (data ?? []) as unknown as T[];
+    rows.push(...pageRows);
+    if (pageRows.length < PAGE_SIZE) return rows;
+  }
+}
+
 /**
  * Mirror clinic-scoped metadata into Dexie. This selects columns only: no
- * Storage call and no JPEG bytes are ever fetched here.
+ * Storage call and no JPEG bytes are ever fetched here. The metadata tables are
+ * replaced atomically so a clinic switch cannot leave the previous clinic's
+ * rows in the offline index.
  */
 export async function pullMetadata(
   client: SupabaseClient,
   clinicId: string,
   db: ViewerDatabase,
 ): Promise<{ studies: number; images: number }> {
-  const studyQuery = client.from('dental_studies').select(STUDY_COLUMNS).eq('clinic_id', clinicId);
-  const imageQuery = client.from('dental_images').select(IMAGE_COLUMNS).eq('clinic_id', clinicId);
-  const [studyResult, imageResult] = await Promise.all([studyQuery, imageQuery]);
-  if (studyResult.error) throw new Error(`Study metadata sync failed: ${studyResult.error.message}`);
-  if (imageResult.error) throw new Error(`Image metadata sync failed: ${imageResult.error.message}`);
+  const [studyRows, imageRows] = await Promise.all([
+    fetchAllRows<StudyRow>(client, 'dental_studies', STUDY_COLUMNS, clinicId),
+    fetchAllRows<ImageRow>(client, 'dental_images', IMAGE_COLUMNS, clinicId),
+  ]);
 
-  const studies = ((studyResult.data ?? []) as unknown as StudyRow[])
-    .map(mapStudy)
-    .filter((study): study is ClinicStudy => study !== null);
-  const images = ((imageResult.data ?? []) as unknown as ImageRow[])
-    .map(mapImage)
-    .filter((image): image is ClinicImage => image !== null);
+  const studies = studyRows.map(mapStudy).filter((study): study is ClinicStudy => study !== null);
+  const images = imageRows.map(mapImage).filter((image): image is ClinicImage => image !== null);
 
-  await Promise.all([db.studies.bulkPut(studies), db.images.bulkPut(images)]);
+  await db.transaction('rw', db.studies, db.images, async () => {
+    await db.studies.clear();
+    await db.images.clear();
+    await db.studies.bulkPut(studies);
+    await db.images.bulkPut(images);
+  });
   return { studies: studies.length, images: images.length };
 }
