@@ -91,7 +91,7 @@ export function listStudies(db: DatabaseSync, query: StudyQuery = {}): StudyRow[
     'JOIN Patient p ON p.PatientID = s.PatientID ' +
     (where.length ? `WHERE ${where.join(' AND ')} ` : '') +
     'ORDER BY s.StudyDate, s.StudyID';
-  return db.prepare(sql).all(...params).map((row) => ({ ...row })) as StudyRow[];
+  return db.prepare(sql).all(...params).map((row) => ({ ...row })) as unknown as StudyRow[];
 }
 
 export interface ImageQuery {
@@ -121,7 +121,7 @@ export function listImages(db: DatabaseSync, query: ImageQuery = {}): ResolvedIm
     'JOIN Patient p ON p.PatientID = i.PatientID ' +
     (where.length ? `WHERE ${where.join(' AND ')} ` : '') +
     'ORDER BY i.ImageID';
-  const rows = db.prepare(sql).all(...params) as Array<ImageRow & { SDeleted: number | null; PDeleted: number | null }>;
+  const rows = db.prepare(sql).all(...params) as unknown as Array<ImageRow & { SDeleted: number | null; PDeleted: number | null }>;
 
   return rows.map((row) => {
     const normal = imageRelativePath(row.PatientID, row.StudyID, row.ImageID, false);

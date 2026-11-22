@@ -35,8 +35,6 @@
     ".next/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules",
-    "src/lib/ds-viewer/hdata.ts",
-    "src/lib/ds-viewer/hdata.test.ts"
+    "node_modules"
   ]
 }
