@@ -25,7 +25,9 @@ function applyMigrationSql(sql: string): string[] {
 }
 
 test('migration uses IF NOT EXISTS for every column, index and policy', () => {
-  const sql = readFileSync('scripts/supabase/001_legacy_columns.sql', 'utf8');
+  // Resolve relative to this test file, not the process cwd: npm test runs from
+  // web/ while the focused command runs from the repo root.
+  const sql = readFileSync(new URL('./001_legacy_columns.sql', import.meta.url), 'utf8');
   // Naive `;` splitting breaks the DO $$ ... END $$; policy block, so match DDL
   // statements explicitly and assert the policy guard separately.
   const ddl = sql.match(/^(?:ALTER TABLE|CREATE UNIQUE INDEX)[\s\S]*?;$/gm) ?? [];
