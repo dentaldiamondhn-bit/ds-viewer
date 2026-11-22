@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { use, useEffect, useState } from 'react';
+import StudyGrid from '../../../components/fmx/StudyGrid.tsx';
 import { openViewerDb } from '../../../lib/ds-viewer/db.ts';
 import { buildPatientHref, decodeRouteParam } from '../../../lib/ds-viewer/deeplinks.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../../lib/ds-viewer/sync.ts';
@@ -14,6 +15,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const studyId = decodeRouteParam(routeStudyId);
   const [study, setStudy] = useState<ClinicStudy | null>(null);
   const [images, setImages] = useState<ClinicImage[]>([]);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [state, setState] = useState<LoadState>('loading');
 
   useEffect(() => {
@@ -91,30 +93,12 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
               <p className="ds-floating-label mt-4 break-all">Study ID: {study.studyId}</p>
             </section>
 
-            {/* TODO(Task 8): mount <StudyGrid> here */}
-            <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Study images">
-              <p className="ds-floating-label">Study grid loading in the next build</p>
-              <p role="status" aria-live="polite" className="ds-floating-label mt-2">
-                {images.length} visible images
-              </p>
-              {images.length === 0 ? (
-                <p className="ds-rim mt-4 rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-muted">
-                  No images are available for this study yet.
-                </p>
-              ) : (
-                <ul className="mt-4 space-y-2">
-                  {images.map(image => (
-                    <li key={image.imageId} className="ds-rim rounded-xl bg-clinical-surface/50 px-4 py-3">
-                      <span className="break-all font-medium text-clinical-ink">{image.imageId}</span>
-                      <span className="ds-floating-label ml-3">
-                        {study.studyDate || 'Date unavailable'}
-                        {image.iArrayPos !== null ? ` · position ${image.iArrayPos}` : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <StudyGrid
+              study={study}
+              images={images}
+              selectedImageId={selectedImageId}
+              onSelect={imageId => setSelectedImageId(imageId)}
+            />
           </>
         )}
       </div>
