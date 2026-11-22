@@ -8,6 +8,8 @@ import Odontogram from '../../../components/teeth/Odontogram.tsx';
 import { normaliseAnnotations } from '../../../lib/ds-viewer/annotations.ts';
 import { openViewerDb } from '../../../lib/ds-viewer/db.ts';
 import { buildPatientHref, decodeRouteParam } from '../../../lib/ds-viewer/deeplinks.ts';
+import { flushPendingSync } from '../../../lib/ds-viewer/flushSync.ts';
+import { createBrowserClient } from '../../../lib/ds-viewer/supabase.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../../lib/ds-viewer/sync.ts';
 import { queueAnnotationSave } from '../../../lib/ds-viewer/syncAnnotations.ts';
 import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../../lib/ds-viewer/types.ts';
@@ -92,6 +94,26 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
       active = false;
     };
   }, [studyId]);
+
+  // Drain queued annotations on mount and whenever connectivity returns. With
+  // no Supabase config or no signed-in session this is a silent no-op.
+  useEffect(() => {
+    const db = openViewerDb();
+    const flush = () => {
+      const client = createBrowserClient();
+      if (!client) return;
+      void client.auth.getSession()
+        .then(({ data, error }) => {
+          if (error || !data.session) return;
+          // Failed writes stay queued for the next flush; never crash the page.
+          void flushPendingSync(client, db).catch(() => {});
+        })
+        .catch(() => {});
+    };
+    flush();
+    window.addEventListener('online', flush);
+    return () => window.removeEventListener('online', flush);
+  }, []);
 
   return (
     <main className="min-h-screen bg-clinical-canvas px-5 py-10 sm:px-8">
