@@ -2,11 +2,15 @@
 
 import Link from 'next/link';
 import { use, useEffect, useState } from 'react';
+import XrayCanvas from '../../../components/editor/XrayCanvas.tsx';
 import StudyGrid from '../../../components/fmx/StudyGrid.tsx';
+import Odontogram from '../../../components/teeth/Odontogram.tsx';
+import { normaliseAnnotations } from '../../../lib/ds-viewer/annotations.ts';
 import { openViewerDb } from '../../../lib/ds-viewer/db.ts';
 import { buildPatientHref, decodeRouteParam } from '../../../lib/ds-viewer/deeplinks.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../../lib/ds-viewer/sync.ts';
-import type { ClinicImage, ClinicStudy } from '../../../lib/ds-viewer/types.ts';
+import { queueAnnotationSave } from '../../../lib/ds-viewer/syncAnnotations.ts';
+import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../../lib/ds-viewer/types.ts';
 
 type LoadState = 'loading' | 'ready' | 'unavailable';
 
@@ -17,6 +21,50 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [images, setImages] = useState<ClinicImage[]>([]);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [state, setState] = useState<LoadState>('loading');
+  const [commentDraft, setCommentDraft] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const selectedImage = images.find(image => image.imageId === selectedImageId) ?? null;
+
+  async function commitAnnotations(imageId: string, annotations: ImageAnnotations) {
+    setSaveError(null);
+    try {
+      await queueAnnotationSave(openViewerDb(), imageId, annotations);
+      setImages(previous => previous.map(image =>
+        image.imageId === imageId ? { ...image, annotations } : image));
+    } catch {
+      setSaveError('Could not save the annotation offline. Please try again.');
+    }
+  }
+
+  async function commitTeeth(imageId: string, raw: string, teeth: number[]) {
+    const image = images.find(row => row.imageId === imageId);
+    if (!image) return;
+    setSaveError(null);
+    try {
+      const db = openViewerDb();
+      await db.images.update(imageId, { tLocationRaw: raw, teethUniversal: teeth });
+      await queueAnnotationSave(db, imageId, image.annotations);
+      setImages(previous => previous.map(row =>
+        row.imageId === imageId ? { ...row, tLocationRaw: raw, teethUniversal: teeth } : row));
+    } catch {
+      setSaveError('Could not save the tooth selection offline. Please try again.');
+    }
+  }
+
+  async function commitComment(imageId: string) {
+    const image = images.find(row => row.imageId === imageId);
+    if (!image) return;
+    setSaveError(null);
+    try {
+      const db = openViewerDb();
+      await db.images.update(imageId, { iComments: commentDraft });
+      await queueAnnotationSave(db, imageId, image.annotations);
+      setImages(previous => previous.map(row =>
+        row.imageId === imageId ? { ...row, iComments: commentDraft } : row));
+    } catch {
+      setSaveError('Could not save the comment offline. Please try again.');
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -29,7 +77,12 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
         if (!active) return;
         const visible = row ? filterVisibleStudies([row]) : [];
         setStudy(visible[0] ?? null);
-        setImages(visible.length ? filterVisibleImages(rows) : []);
+        setImages(visible.length
+          ? filterVisibleImages(rows).map(row => ({
+              ...row,
+              annotations: normaliseAnnotations(row.annotations),
+            }))
+          : []);
         setState('ready');
       })
       .catch(() => {
@@ -97,8 +150,54 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
               study={study}
               images={images}
               selectedImageId={selectedImageId}
-              onSelect={imageId => setSelectedImageId(imageId)}
+              onSelect={imageId => {
+                setSelectedImageId(imageId);
+                setCommentDraft(images.find(image => image.imageId === imageId)?.iComments ?? '');
+              }}
             />
+
+            {selectedImage ? (
+              <>
+                <XrayCanvas
+                  image={selectedImage}
+                  annotations={selectedImage.annotations}
+                  onChange={annotations => void commitAnnotations(selectedImage.imageId, annotations)}
+                />
+                <Odontogram
+                  tLocationRaw={selectedImage.tLocationRaw}
+                  notation="universal"
+                  onCommit={(raw, teeth) => void commitTeeth(selectedImage.imageId, raw, teeth)}
+                />
+                <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Image comments">
+                  <h2 className="text-sm font-semibold text-clinical-ink">Comments</h2>
+                  <textarea
+                    value={commentDraft}
+                    onChange={event => setCommentDraft(event.target.value)}
+                    rows={3}
+                    aria-label="Image comments"
+                    placeholder="Add a clinical note for this radiograph"
+                    className="ds-rim mt-3 w-full rounded-lg bg-clinical-surface/60 p-3 text-sm text-clinical-ink outline-none focus:ring-2 focus:ring-clinical-accent"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void commitComment(selectedImage.imageId)}
+                    className="ds-rim mt-2 rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  >
+                    Save comment
+                  </button>
+                </section>
+              </>
+            ) : (
+              <p className="ds-glass rounded-2xl p-5 text-sm text-clinical-muted">
+                Select a radiograph above to open the editor.
+              </p>
+            )}
+
+            {saveError && (
+              <p role="alert" className="ds-rim rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-ink">
+                {saveError}
+              </p>
+            )}
           </>
         )}
       </div>
