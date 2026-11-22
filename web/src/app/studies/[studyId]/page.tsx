@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { use, useEffect, useState } from 'react';
 import { openViewerDb } from '../../../lib/ds-viewer/db.ts';
 import { buildPatientHref, decodeRouteParam } from '../../../lib/ds-viewer/deeplinks.ts';
-import { filterVisibleImages } from '../../../lib/ds-viewer/sync.ts';
+import { filterVisibleImages, filterVisibleStudies } from '../../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../../lib/ds-viewer/types.ts';
 
 type LoadState = 'loading' | 'ready' | 'unavailable';
@@ -25,8 +25,9 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
     ])
       .then(([row, rows]) => {
         if (!active) return;
-        setStudy(row ?? null);
-        setImages(row ? filterVisibleImages(rows) : []);
+        const visible = row ? filterVisibleStudies([row]) : [];
+        setStudy(visible[0] ?? null);
+        setImages(visible.length ? filterVisibleImages(rows) : []);
         setState('ready');
       })
       .catch(() => {
