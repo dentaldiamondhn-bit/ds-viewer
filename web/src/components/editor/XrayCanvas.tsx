@@ -52,21 +52,25 @@ function nextLineId(): string {
   return `ruler-${Date.now().toString(36)}-${lineSequence}`;
 }
 
-/** Ruler coordinates are stored in source pixels; rotate them for display only. */
+/**
+ * Ruler coordinates are stored in source pixels; rotate them for display only.
+ * `rotate90` turns clockwise, so one turn maps (x, y) -> (height-1-y, x) in a
+ * (height x width) destination. Cases 1 and 3 must stay in that order.
+ */
 function toDisplay(point: Point, width: number, height: number, turns: number): Point {
   switch (turns % 4) {
-    case 1: return { x: point.y, y: width - 1 - point.x };
+    case 1: return { x: height - 1 - point.y, y: point.x };
     case 2: return { x: width - 1 - point.x, y: height - 1 - point.y };
-    case 3: return { x: height - 1 - point.y, y: point.x };
+    case 3: return { x: point.y, y: width - 1 - point.x };
     default: return { x: point.x, y: point.y };
   }
 }
 
 function fromDisplay(point: Point, width: number, height: number, turns: number): Point {
   switch (turns % 4) {
-    case 1: return { x: width - 1 - point.y, y: point.x };
+    case 1: return { x: point.y, y: height - 1 - point.x };
     case 2: return { x: width - 1 - point.x, y: height - 1 - point.y };
-    case 3: return { x: point.y, y: height - 1 - point.x };
+    case 3: return { x: width - 1 - point.y, y: point.x };
     default: return { x: point.x, y: point.y };
   }
 }
