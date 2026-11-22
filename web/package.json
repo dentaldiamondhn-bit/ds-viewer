@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test ../scripts/supabase/migrate.test.ts src/lib/ds-viewer/tlocation.test.ts src/lib/ds-viewer/notation.test.ts src/lib/ds-viewer/layouts.test.ts src/lib/ds-viewer/hdata.test.ts"
+    "test": "node --test ../scripts/supabase/migrate.test.ts ../scripts/import-hdata.test.ts src/lib/ds-viewer/tlocation.test.ts src/lib/ds-viewer/notation.test.ts src/lib/ds-viewer/layouts.test.ts src/lib/ds-viewer/hdata.test.ts"
   }
 }
