@@ -9,7 +9,7 @@ import { normaliseAnnotations } from '../../../lib/ds-viewer/annotations.ts';
 import { openViewerDb } from '../../../lib/ds-viewer/db.ts';
 import { buildPatientHref, decodeRouteParam } from '../../../lib/ds-viewer/deeplinks.ts';
 import { flushPendingSync } from '../../../lib/ds-viewer/flushSync.ts';
-import { createBrowserClient } from '../../../lib/ds-viewer/supabase.ts';
+import { createDentalClient, getDentalSupabaseAccessToken } from '../../../lib/ds-viewer/supabase.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../../lib/ds-viewer/sync.ts';
 import { queueAnnotationSave } from '../../../lib/ds-viewer/syncAnnotations.ts';
 import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../../lib/ds-viewer/types.ts';
@@ -97,32 +97,30 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   }, [studyId]);
 
   // Drain queued annotations on mount and whenever connectivity returns. With
-  // no Supabase config or no signed-in session this is a silent no-op.
+  // no Supabase config or no Clerk token this is a silent no-op.
   useEffect(() => {
     const db = openViewerDb();
-    const flush = () => {
+    const flush = async () => {
       // A mount flush and an `online` event must not overlap: a duplicate push
       // would delete the same queue row twice.
       if (flushInFlight.current) return;
-      const client = createBrowserClient();
+      const client = createDentalClient();
       if (!client) return;
       flushInFlight.current = true;
-      void client.auth.getSession()
-        .then(async ({ data, error }) => {
-          if (error || !data.session) return;
-          // Failed writes stay queued for the next flush; never crash the page.
-          try {
-            await flushPendingSync(client, db);
-          } catch {
-            // Best effort only.
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          flushInFlight.current = false;
-        });
+      try {
+        const token = await getDentalSupabaseAccessToken();
+        if (!token) return;
+        // Failed writes stay queued for the next flush; never crash the page.
+        try {
+          await flushPendingSync(client, db);
+        } catch {
+          // Best effort only.
+        }
+      } finally {
+        flushInFlight.current = false;
+      }
     };
-    flush();
+    void flush().catch(() => {});
     window.addEventListener('online', flush);
     return () => window.removeEventListener('online', flush);
   }, []);

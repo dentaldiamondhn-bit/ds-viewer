@@ -1,6 +1,7 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
+import ClerkSupabaseBridge from '../components/ClerkSupabaseBridge.tsx';
 import ThemeToggle from '../components/ThemeToggle.tsx';
 import 'tailwindcss/tailwind.css';
 
@@ -58,6 +59,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="fixed right-4 top-4 z-50">
             <ThemeToggle />
           </div>
+          <ClerkSupabaseBridge />
           {children}
         </body>
       </html>

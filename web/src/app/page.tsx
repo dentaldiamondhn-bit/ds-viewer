@@ -1,10 +1,11 @@
 'use client';
 
+import { useAuth, UserButton } from '@clerk/nextjs';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import StudyList from '../components/studies/StudyList.tsx';
 import { openViewerDb } from '../lib/ds-viewer/db.ts';
-import { createBrowserClient, getClinicId } from '../lib/ds-viewer/supabase.ts';
+import { createDentalClient } from '../lib/ds-viewer/supabase.ts';
 import { pullMetadata } from '../lib/ds-viewer/sync.ts';
 
 type SyncState =
@@ -27,31 +28,38 @@ function syncMessage(state: SyncState): string {
   }
 }
 
+// Clerk 7.x no longer exports SignedIn/SignedOut, so mirror them locally with
+// the same useAuth gate used by the sync effect.
+function SignedIn({ children }: { children: ReactNode }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  return isLoaded && isSignedIn ? <>{children}</> : null;
+}
+
+function SignedOut({ children }: { children: ReactNode }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  return isLoaded && !isSignedIn ? <>{children}</> : null;
+}
+
 export default function HomePage() {
+  const { isLoaded, isSignedIn } = useAuth();
   const [sync, setSync] = useState<SyncState>({ kind: 'idle' });
-  const [clinicId, setClinicId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    if (!isLoaded) return;
     let cancelled = false;
     const offline = (reason: string) => {
       if (!cancelled) setSync({ kind: 'offline', reason });
     };
 
     async function run() {
-      const client = createBrowserClient();
+      if (!isSignedIn) return offline('Sign in to sync metadata');
+      const client = createDentalClient();
       if (!client) return offline('Supabase is not configured');
-
-      const { data, error } = await client.auth.getSession();
-      if (cancelled) return;
-      if (error || !data.session) return offline('Sign in to sync metadata');
-      const activeClinicId = getClinicId(data.session);
-      if (!activeClinicId) return offline('this account has no clinic assigned');
-      setClinicId(activeClinicId);
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {
-        const counts = await pullMetadata(client, activeClinicId, openViewerDb());
+        const counts = await pullMetadata(client, openViewerDb());
         if (cancelled) return;
         setSync({ kind: 'synced', ...counts });
         setRefreshKey(key => key + 1);
@@ -70,7 +78,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isLoaded, isSignedIn]);
 
   return (
     <main className="min-h-screen bg-clinical-canvas px-5 py-10 sm:px-8">
@@ -81,19 +89,24 @@ export default function HomePage() {
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-clinical-ink">Studies</h1>
             <p className="mt-2 text-sm text-clinical-muted">Search your clinic&apos;s radiograph index offline.</p>
           </div>
-          <Link
-            href="/sign-in"
-            className="ds-rim rounded-xl bg-clinical-surface/50 px-4 py-2 text-sm text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
-          >
-            Sign in
-          </Link>
+          <SignedIn>
+            <UserButton />
+          </SignedIn>
+          <SignedOut>
+            <Link
+              href="/sign-in"
+              className="ds-rim rounded-xl bg-clinical-surface/50 px-4 py-2 text-sm text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+            >
+              Sign in
+            </Link>
+          </SignedOut>
         </header>
 
         <p role="status" aria-live="polite" className="ds-floating-label">
           {syncMessage(sync)}
         </p>
 
-        <StudyList refreshKey={refreshKey} clinicId={clinicId} />
+        <StudyList refreshKey={refreshKey} />
       </div>
     </main>
   );
