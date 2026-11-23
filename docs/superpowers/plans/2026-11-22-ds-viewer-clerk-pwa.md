@@ -193,7 +193,7 @@ Remove `clinicId` from `fetchAllRows` and drop its `.eq('clinic_id', clinicId)` 
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run from `web/`: `node --test src/lib/ds-viewer/sync.test.ts`
-Expected: PASS (3/3).
+Expected: PASS (4/4).
 
 - [ ] **Step 5: Commit**
 
