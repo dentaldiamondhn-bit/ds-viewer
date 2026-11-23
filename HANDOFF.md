@@ -7,6 +7,7 @@ Branch `web-viewer-mvp` (worktree `C:\opencode\DS-Viewer\.worktrees\web-viewer-m
 - Idempotent additive Supabase migration (`scripts/supabase/001_legacy_columns.sql`): legacy study/image columns, unique reconciliation indexes, clinic-scoped SELECT **and** UPDATE policies.
 - Offline importer (`scripts/import-hdata.ts`): reads the read-only HData.db fixture, uploads JPEGs to Storage, preserves annotations made in the app, and upserts study/image metadata including the columns the viewer selects (`study_id`, `image_path`, `public_url`, both date columns).
 - Next.js web app (`web/`): Supabase anon-key auth with JWT clinic scoping, paginated metadata sync into Dexie, offline study search and deep links, study grid with retake stacking, odontogram, canvas radiograph editor (filters, calibration, rulers, presets), queued annotation flush, on-demand 250 MiB JPEG LRU, and a persisted dark-first theme toggle on every page.
+- CLI-only dental reset (`scripts/supabase/reset-dental.ts`): counts fetched rows/objects, writes a timestamped JSON backup before any destructive step, then deletes only `dental_images`, `dental_studies` and objects in the supplied bucket. Dry run is the default.
 
 ## How to run
 
@@ -15,6 +16,7 @@ From the worktree root:
 ```powershell
 node --test scripts/supabase/migrate.test.ts          # migration test
 node --test scripts/import-hdata.test.ts              # importer mapping test
+node --test scripts/supabase/reset-dental.test.ts     # reset safety test
 ```
 
 From `web/`:
@@ -41,6 +43,28 @@ node --input-type=module -e "import { importHData } from './scripts/import-hdata
 ```
 
 `clinicId` is no longer required: Storage object keys are `<PatientID>/<StudyID>/<file>`.
+
+### One-time dental reset (backup, then wipe)
+
+Run this manually **before** the real import. It only touches `dental_studies`, `dental_images` and the bucket passed in `bucket`; no other Supabase table or bucket is in scope. Put `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_BUCKET` and (optionally) `BACKUP_DIR` in a gitignored root `.env.local` — Node's `--env-file` loads them into `process.env` for the command, and nothing prints their values. Create the backup directory first:
+
+```powershell
+New-Item -ItemType Directory -Force -Path .\backups
+```
+
+1. **Dry run first** (read-only: no `DELETE`, no backup file, counts only):
+
+```powershell
+node --env-file=.env.local --input-type=module -e "import { resetDental } from './scripts/supabase/reset-dental.ts'; const r = await resetDental({ supabaseUrl: process.env.SUPABASE_URL, serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY, bucket: process.env.SUPABASE_BUCKET, dryRun: true, backupDir: process.env.BACKUP_DIR ?? 'backups' }); console.log(r);"
+```
+
+2. **Live reset — explicit manual step, only after checking the dry-run counts**:
+
+```powershell
+node --env-file=.env.local --input-type=module -e "import { resetDental } from './scripts/supabase/reset-dental.ts'; const r = await resetDental({ supabaseUrl: process.env.SUPABASE_URL, serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY, bucket: process.env.SUPABASE_BUCKET, dryRun: false, backupDir: process.env.BACKUP_DIR ?? 'backups' }); console.log(r);"
+```
+
+The live run writes `backups/dental-backup-<UTC timestamp>.json` (every fetched row and object key) **before** deleting objects, then `dental_images` rows, then `dental_studies` rows. The function prints counts only; the example's final `console.log(r)` also displays the returned backup path. The JSON does not contain image bytes; those stay recoverable from the read-only DS Viewer tree by re-running the importer. No live reset was performed in this workspace: all tests use an injected fake `fetchImpl`.
 
 Set `SUPABASE_SERVICE_ROLE_KEY` in the shell/CLI environment only. **Never** put the service-role key in `web/` or any browser bundle. `.env.example` lists the three browser-side variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `CLINIC_ID`).
 
