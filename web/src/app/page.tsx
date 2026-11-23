@@ -82,7 +82,7 @@ export default function HomePage() {
             <p className="mt-2 text-sm text-clinical-muted">Search your clinic&apos;s radiograph index offline.</p>
           </div>
           <Link
-            href="/login"
+            href="/sign-in"
             className="ds-rim rounded-xl bg-clinical-surface/50 px-4 py-2 text-sm text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
           >
             Sign in
