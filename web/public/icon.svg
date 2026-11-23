@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="DS Viewer">
+  <defs>
+    <linearGradient id="shell" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0c4a6e" />
+      <stop offset="1" stop-color="#020617" />
+    </linearGradient>
+    <radialGradient id="film" cx="50%" cy="42%" r="68%">
+      <stop offset="0" stop-color="#e0f2fe" stop-opacity="0.22" />
+      <stop offset="1" stop-color="#e0f2fe" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#shell)" />
+  <circle cx="256" cy="220" r="170" fill="url(#film)" />
+  <path
+    d="M256 116c-36-30-92-24-118 18-23 38-15 92 2 148 14 46 22 84 39 104 15 18 31 4 37-30l17-82c4-18 12-26 23-26s19 8 23 26l17 82c6 34 22 48 37 30 17-20 25-58 39-104 17-56 25-110 2-148-26-42-82-48-118-18z"
+    fill="none"
+    stroke="#e0f2fe"
+    stroke-width="18"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M205 160c-12 30-12 70-4 108m110-108c12 30 12 70 4 108M256 132v102"
+    fill="none"
+    stroke="#7dd3fc"
+    stroke-opacity="0.7"
+    stroke-width="10"
+    stroke-linecap="round"
+  />
+</svg>

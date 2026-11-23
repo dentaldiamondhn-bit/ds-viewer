@@ -2,6 +2,7 @@ import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import ClerkSupabaseBridge from '../components/ClerkSupabaseBridge.tsx';
+import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar.tsx';
 import ThemeToggle from '../components/ThemeToggle.tsx';
 import 'tailwindcss/tailwind.css';
 
@@ -53,6 +54,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     >
       <html lang="en" className="dark">
         <head>
+          <link rel="manifest" href="/manifest.json" />
+          <meta name="theme-color" content="#0ea5e9" />
+          <meta name="apple-mobile-web-app-capable" content="yes" />
+          <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+          <meta name="apple-mobile-web-app-title" content="DS Viewer" />
           <style>{themeStyles}</style>
         </head>
         <body className="min-h-screen bg-clinical-canvas text-clinical-ink antialiased">
@@ -60,6 +66,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <ThemeToggle />
           </div>
           <ClerkSupabaseBridge />
+          <ServiceWorkerRegistrar />
           {children}
         </body>
       </html>

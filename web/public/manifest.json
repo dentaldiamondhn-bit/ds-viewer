@@ -1,0 +1,19 @@
+{
+  "name": "DS Viewer — Visor de radiografías dentales",
+  "short_name": "DS Viewer",
+  "description": "Visor clínico de radiografías dentales / Clinical dental radiograph viewer",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
