@@ -1,10 +1,27 @@
-// Next.js discovers middleware under src/ when the app lives in src/app.
-// The handler lives at the project root as specified by the rollout brief;
-// the config is repeated literally here so Next.js can statically read it.
-import './clerk-env.ts';
-import rootMiddleware from '../middleware.ts';
+import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
+import { NextResponse } from 'next/server';
 
-export default rootMiddleware;
+const isPublicRoute = createRouteMatcher([
+  '/sign-in(.*)',
+  '/manifest.json',
+  '/icon.svg',
+  '/sw.js',
+  '/api/health(.*)',
+]);
+
+export default clerkMiddleware(async (auth, request) => {
+  if (isPublicRoute(request)) return;
+
+  const { userId } = await auth();
+  if (userId) return;
+
+  const signInUrl = new URL('/sign-in', request.url);
+  signInUrl.searchParams.set(
+    'redirect_url',
+    `${request.nextUrl.pathname}${request.nextUrl.search}`,
+  );
+  return NextResponse.redirect(signInUrl);
+});
 
 export const config = {
   matcher: [
