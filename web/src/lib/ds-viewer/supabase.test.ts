@@ -1,28 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import type { Session } from '@supabase/supabase-js';
-import { createBrowserClient, getClinicId } from './supabase.ts';
+import {
+  createDentalClient,
+  getDentalSupabaseAccessToken,
+  registerDentalSupabaseTokenGetter,
+} from './supabase.ts';
 
-test('getClinicId reads clinic_id from JWT app_metadata only', () => {
-  const session = { access_token: 'x', user: { app_metadata: { clinic_id: 'c-1' } } } as unknown as Session;
-  assert.equal(getClinicId(session), 'c-1');
-  assert.equal(getClinicId({ ...session, user: { app_metadata: {} } } as Session), null);
+test('token getter round-trips and null clears it', async () => {
+  try {
+    registerDentalSupabaseTokenGetter(async () => 'clerk-token-123');
+    assert.equal(await getDentalSupabaseAccessToken(), 'clerk-token-123');
+    registerDentalSupabaseTokenGetter(null);
+    assert.equal(await getDentalSupabaseAccessToken(), null);
+  } finally {
+    registerDentalSupabaseTokenGetter(null);
+  }
 });
 
-test('createBrowserClient returns null when Supabase env vars are absent', () => {
+test('a rejecting getter resolves to null without throwing', async () => {
+  try {
+    registerDentalSupabaseTokenGetter(async () => {
+      throw new Error('token refresh failed');
+    });
+    assert.equal(await getDentalSupabaseAccessToken(), null);
+  } finally {
+    registerDentalSupabaseTokenGetter(null);
+  }
+});
+
+test('createDentalClient returns null when Supabase env vars are absent', () => {
   const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const originalKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   try {
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    assert.equal(createBrowserClient(), null);
+    assert.equal(createDentalClient(), null);
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
-    assert.equal(createBrowserClient(), null);
+    assert.equal(createDentalClient(), null);
   } finally {
     if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
     if (originalKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalKey;
   }
+});
+
+test('supabase.ts keeps the getter on globalThis with a refreshable accessToken', () => {
+  const source = readFileSync(new URL('./supabase.ts', import.meta.url), 'utf8');
+  assert.match(source, /globalThis/);
+  assert.match(source, /accessToken: async/);
 });
