@@ -1,3 +1,4 @@
+import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import ThemeToggle from '../components/ThemeToggle.tsx';
@@ -43,16 +44,23 @@ body { background-color: rgb(var(--ds-canvas)); color: rgb(var(--ds-ink)); }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="dark">
-      <head>
-        <style>{themeStyles}</style>
-      </head>
-      <body className="min-h-screen bg-clinical-canvas text-clinical-ink antialiased">
-        <div className="fixed right-4 top-4 z-50">
-          <ThemeToggle />
-        </div>
-        {children}
-      </body>
-    </html>
+    <ClerkProvider
+      publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
+      signInUrl="/sign-in"
+      signInFallbackRedirectUrl="/"
+      afterSignOutUrl="/sign-in"
+    >
+      <html lang="en" className="dark">
+        <head>
+          <style>{themeStyles}</style>
+        </head>
+        <body className="min-h-screen bg-clinical-canvas text-clinical-ink antialiased">
+          <div className="fixed right-4 top-4 z-50">
+            <ThemeToggle />
+          </div>
+          {children}
+        </body>
+      </html>
+    </ClerkProvider>
   );
 }
