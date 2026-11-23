@@ -144,20 +144,11 @@ export function filterVisibleImages(images: readonly ClinicImage[]): ClinicImage
   return images.filter(image => !image.isDeleted);
 }
 
-/** Read guard for the offline index: never surface another clinic's rows. */
-export function filterStudiesForClinic(
-  studies: readonly ClinicStudy[],
-  clinicId: string,
-): ClinicStudy[] {
-  return studies.filter(study => study.clinicId === clinicId);
-}
-
-/** Fetch every clinic-scoped row in pages, stopping at the first short page. */
+/** Fetch every RLS-visible row in pages, stopping at the first short page. */
 async function fetchAllRows<T>(
   client: SupabaseClient,
   table: 'dental_studies' | 'dental_images',
   columns: string,
-  clinicId: string,
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let page = 0; ; page += 1) {
@@ -165,7 +156,6 @@ async function fetchAllRows<T>(
     const { data, error } = await client
       .from(table)
       .select(columns)
-      .eq('clinic_id', clinicId)
       .range(from, to);
     if (error) throw new Error(`${table} metadata sync failed: ${error.message}`);
     const pageRows = (data ?? []) as unknown as T[];
@@ -175,19 +165,17 @@ async function fetchAllRows<T>(
 }
 
 /**
- * Mirror clinic-scoped metadata into Dexie. This selects columns only: no
+ * Mirror all RLS-visible metadata into Dexie. This selects columns only: no
  * Storage call and no JPEG bytes are ever fetched here. The metadata tables are
- * replaced atomically so a clinic switch cannot leave the previous clinic's
- * rows in the offline index.
+ * replaced atomically so a re-sync never leaves stale rows in the offline index.
  */
 export async function pullMetadata(
   client: SupabaseClient,
-  clinicId: string,
   db: ViewerDatabase,
 ): Promise<{ studies: number; images: number }> {
   const [studyRows, imageRows] = await Promise.all([
-    fetchAllRows<StudyRow>(client, 'dental_studies', STUDY_COLUMNS, clinicId),
-    fetchAllRows<ImageRow>(client, 'dental_images', IMAGE_COLUMNS, clinicId),
+    fetchAllRows<StudyRow>(client, 'dental_studies', STUDY_COLUMNS),
+    fetchAllRows<ImageRow>(client, 'dental_images', IMAGE_COLUMNS),
   ]);
 
   const studies = studyRows.map(mapStudy).filter((study): study is ClinicStudy => study !== null);

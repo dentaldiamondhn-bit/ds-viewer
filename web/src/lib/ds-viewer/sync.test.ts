@@ -1,11 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  filterStudiesForClinic,
-  filterVisibleImages,
-  filterVisibleStudies,
-  pageRange,
-} from './sync.ts';
+import { readFileSync } from 'node:fs';
+import { filterVisibleImages, filterVisibleStudies, pageRange } from './sync.ts';
 import type { ClinicImage, ClinicStudy } from './types.ts';
 
 function study(overrides: Partial<ClinicStudy> = {}): ClinicStudy {
@@ -61,11 +57,9 @@ test('pageRange builds inclusive PostgREST ranges for successive pages', () => {
   assert.deepEqual(pageRange(2, 500), { from: 1000, to: 1499 });
 });
 
-test('filterStudiesForClinic keeps only rows for the active clinic', () => {
-  const rows = [
-    study({ studyId: 'a', clinicId: 'c-1' }),
-    study({ studyId: 'b', clinicId: 'c-2' }),
-  ];
-  assert.deepEqual(filterStudiesForClinic(rows, 'c-1').map(row => row.studyId), ['a']);
-  assert.equal(rows.length, 2);
+test('sync source has no clinic scoping', () => {
+  const source = readFileSync(new URL('./sync.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\.eq\(\s*['"]clinic_id['"]/);
+  assert.equal(source.includes('filterStudiesForClinic'), false);
+  assert.doesNotMatch(source, /export async function pullMetadata\([^)]*clinicId: string/s);
 });
