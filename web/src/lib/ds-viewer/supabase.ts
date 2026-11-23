@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-export const STORAGE_BUCKET = 'diamond_xrays';
+export { STORAGE_BUCKET } from './storageBucket.ts';
 
 type DentalGlobals = {
   __dsViewerDentalTokenGetter?: (() => Promise<string | null>) | null;

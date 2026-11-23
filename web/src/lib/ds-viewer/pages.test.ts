@@ -15,6 +15,17 @@ test('home page uses Clerk auth with the dental client and clinic-free sync', ()
   assert.doesNotMatch(page, /filterStudiesForClinic/);
 });
 
+test('home page verifies a fresh Clerk token before touching the offline mirror', () => {
+  const page = source('../../app/page.tsx');
+  assert.match(page, /getDentalSupabaseAccessToken/);
+  const tokenCheck = page.indexOf('await getDentalSupabaseAccessToken()');
+  const pull = page.indexOf('pullMetadata(client, openViewerDb())');
+  assert.notEqual(tokenCheck, -1);
+  assert.notEqual(pull, -1);
+  assert.ok(tokenCheck < pull, 'token must be checked before pullMetadata');
+  assert.match(page, /if \(!token\) return offline\(/);
+});
+
 test('StudyList has no clinicId identifier', () => {
   const list = source('../../components/studies/StudyList.tsx');
   assert.doesNotMatch(list, /clinicId/);

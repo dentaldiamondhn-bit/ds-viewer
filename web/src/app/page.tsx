@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import StudyList from '../components/studies/StudyList.tsx';
 import { openViewerDb } from '../lib/ds-viewer/db.ts';
-import { createDentalClient } from '../lib/ds-viewer/supabase.ts';
+import { createDentalClient, getDentalSupabaseAccessToken } from '../lib/ds-viewer/supabase.ts';
 import { pullMetadata } from '../lib/ds-viewer/sync.ts';
 
 type SyncState =
@@ -56,6 +56,11 @@ export default function HomePage() {
       if (!isSignedIn) return offline('Sign in to sync metadata');
       const client = createDentalClient();
       if (!client) return offline('Supabase is not configured');
+
+      // A missing/rejected Clerk token would make the dental client fall back
+      // to an anon request; under authenticated-only RLS that returns zero rows.
+      const token = await getDentalSupabaseAccessToken();
+      if (!token) return offline('Clerk token unavailable — sign in again to sync');
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {

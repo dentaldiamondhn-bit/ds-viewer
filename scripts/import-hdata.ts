@@ -15,6 +15,7 @@ import {
   type StudyRow,
 } from '../web/src/lib/ds-viewer/hdata.ts';
 import { decodeTLocation } from '../web/src/lib/ds-viewer/tlocation.ts';
+import { STORAGE_BUCKET } from '../web/src/lib/ds-viewer/storageBucket.ts';
 
 export interface ImportOptions {
   dbPath: string;
@@ -30,8 +31,6 @@ export interface ImportResult {
   softDeleted: number;
   skippedMissingFiles: number;
 }
-
-const STORAGE_BUCKET = 'diamond_xrays';
 
 /** Values the importer already holds but the pure image mapper cannot derive. */
 export interface ImageDisplayContext {
@@ -173,7 +172,7 @@ async function requireOk(response: Response, action: string): Promise<void> {
 function createSupabaseClient(options: ImportOptions): SupabaseClient {
   const baseUrl = options.supabaseUrl.replace(/\/$/, '');
   const restUrl = `${baseUrl}/rest/v1`;
-  const storageUrl = `${baseUrl}/storage/v1/object/diamond_xrays`;
+  const storageUrl = `${baseUrl}/storage/v1/object/${STORAGE_BUCKET}`;
   const authHeaders = {
     apikey: options.serviceRoleKey,
     Authorization: `Bearer ${options.serviceRoleKey}`,

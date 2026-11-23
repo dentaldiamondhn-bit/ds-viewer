@@ -1,14 +1,16 @@
 /**
  * One-time, CLI-only reset of the disposable dental reference data.
  *
- * Scope is strictly dental_studies, dental_images and the bucket passed in
- * ResetOptions. A live run writes a metadata/object-key backup before it
- * deletes anything; image bytes remain recoverable from the read-only
- * DS Viewer source tree through the importer. Node builtins only.
+ * Scope is strictly dental_studies, dental_images and the shared
+ * STORAGE_BUCKET. A live run requires a backup dir and writes a metadata/
+ * object-key backup before it deletes anything; image bytes remain recoverable
+ * from the read-only DS Viewer source tree through the importer. Node builtins
+ * only.
  */
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { STORAGE_BUCKET } from '../../web/src/lib/ds-viewer/storageBucket.ts';
 
 export type ResetOptions = {
   supabaseUrl: string;
@@ -34,6 +36,9 @@ type Row = Record<string, unknown>;
 const ROW_PAGE_SIZE = 1000;
 const OBJECT_PAGE_SIZE = 1000;
 const DELETE_BATCH_SIZE = 100;
+/** Stop runaway listings: repeated prefixes (cycles) and implausibly deep paths. */
+const MAX_FOLDER_DEPTH = 64;
+const MAX_LIST_PAGES_PER_PREFIX = 10_000;
 
 function pad(value: number): string {
   return String(value).padStart(2, '0');
@@ -78,6 +83,18 @@ export async function resetDental(options: ResetOptions): Promise<ResetResult> {
   };
   const dryRun = options.dryRun ?? true;
 
+  // Both guards are before every fetch/DELETE: a live wipe without a backup or
+  // against another bucket must fail without touching Supabase at all.
+  if (!dryRun && !options.backupDir) {
+    throw new Error('A live reset requires backupDir; refusing to delete without a metadata backup.');
+  }
+  if (options.bucket !== STORAGE_BUCKET) {
+    throw new Error(
+      `resetDental only supports the ${STORAGE_BUCKET} bucket (received "${options.bucket}"); ` +
+      `SUPABASE_BUCKET must be exactly ${STORAGE_BUCKET}.`,
+    );
+  }
+
   async function fetchRows(table: 'dental_studies' | 'dental_images'): Promise<Row[]> {
     const rows: Row[] = [];
     for (let start = 0; ; start += ROW_PAGE_SIZE) {
@@ -99,26 +116,70 @@ export async function resetDental(options: ResetOptions): Promise<ResetResult> {
     return rows;
   }
 
-  async function listObjects(): Promise<string[]> {
-    const keys: string[] = [];
-    for (let offset = 0; ; offset += OBJECT_PAGE_SIZE) {
+  type StorageEntry = {
+    name?: unknown;
+    id?: unknown;
+  };
+
+  /** Page through one Storage path. Storage lists are shallow, not recursive. */
+  async function listPrefix(prefix: string): Promise<StorageEntry[]> {
+    const entries: StorageEntry[] = [];
+    for (let offset = 0, page = 0; ; offset += OBJECT_PAGE_SIZE, page += 1) {
+      if (page >= MAX_LIST_PAGES_PER_PREFIX) {
+        throw new Error(`object listing for "${prefix}" did not terminate`);
+      }
       const response = await doFetch(`${storageUrl}/list/${options.bucket}`, {
         method: 'POST',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prefix: '',
+          prefix,
           limit: OBJECT_PAGE_SIZE,
           offset,
           sortBy: { column: 'name', order: 'asc' },
         }),
       });
       await requireOk(response, 'object list');
-      const page = (await response.json()) as Array<{ name?: unknown }>;
-      const names = page.flatMap(entry => typeof entry.name === 'string' ? [entry.name] : []);
-      keys.push(...names);
-      if (page.length < OBJECT_PAGE_SIZE) break;
+      const batch = (await response.json()) as StorageEntry[];
+      entries.push(...batch);
+      if (batch.length < OBJECT_PAGE_SIZE) break;
     }
-    return keys;
+    return entries;
+  }
+
+  /**
+   * Walk folders recursively. `id: null` marks a folder: it is a prefix to list
+   * next, never a deletable object. Only entries with a string id (files) become
+   * backup/delete keys. Visited prefixes and a depth cap stop cyclic listings.
+   */
+  async function walkPrefix(
+    prefix: string,
+    depth: number,
+    visited: Set<string>,
+    keys: Set<string>,
+  ): Promise<void> {
+    if (visited.has(prefix)) return;
+    visited.add(prefix);
+    if (depth > MAX_FOLDER_DEPTH) {
+      throw new Error(`object listing exceeded ${MAX_FOLDER_DEPTH} folder levels`);
+    }
+
+    for (const entry of await listPrefix(prefix)) {
+      if (typeof entry.name !== 'string') continue;
+      const segments = entry.name.split('/').filter(segment => segment.length > 0);
+      if (segments.length === 0) continue;
+      const path = `${prefix}${segments.join('/')}`;
+      if (entry.id === null) {
+        await walkPrefix(`${path}/`, depth + 1, visited, keys);
+      } else if (typeof entry.id === 'string' && entry.id.length > 0) {
+        keys.add(path);
+      }
+    }
+  }
+
+  async function listObjects(): Promise<string[]> {
+    const keys = new Set<string>();
+    await walkPrefix('', 0, new Set<string>(), keys);
+    return [...keys];
   }
 
   async function deleteObject(key: string): Promise<void> {

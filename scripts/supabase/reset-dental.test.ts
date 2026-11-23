@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { buildBackupFilename, resetDental } from './reset-dental.ts';
 
 const supabaseUrl = 'https://example.supabase.co';
-const bucket = 'test-dental-bucket';
+const bucket = 'diamond_xrays';
 const serviceRoleKey = 'test-service-role-key-never-print';
 
 const studiesFixture = [
@@ -18,7 +18,44 @@ const imagesFixture = [
   { id: 'image-2', legacy_image_id: '1235', annotations_json: {} },
   { id: 'image-3', legacy_image_id: '1236', annotations_json: { ratio: 0.2 } },
 ];
+/** Full object keys, matching `<PatientID>/<StudyID>/<file>` from the importer. */
 const objectNamesFixture = ['78/56/one.jpg', '79/57/two.jpg'];
+
+interface ListEntry {
+  name?: unknown;
+  id?: string | null;
+}
+
+function fileEntry(name: string): ListEntry {
+  return {
+    name,
+    id: `id-${name}`,
+    updated_at: '2026-11-22T00:00:00.000Z',
+    created_at: '2026-11-22T00:00:00.000Z',
+    last_accessed_at: null,
+    metadata: { mimetype: 'image/jpeg' },
+  };
+}
+
+/** Storage folders come back with id: null and are not deletable objects. */
+function folderEntry(name: string): ListEntry {
+  return {
+    name,
+    id: null,
+    updated_at: '2026-11-22T00:00:00.000Z',
+    created_at: '2026-11-22T00:00:00.000Z',
+    last_accessed_at: null,
+    prefix: `${name}/`,
+  };
+}
+
+const listingByPrefix: Record<string, ListEntry[]> = {
+  '': [folderEntry('78'), folderEntry('79')],
+  '78/': [folderEntry('56')],
+  '78/56/': [fileEntry('one.jpg')],
+  '79/': [folderEntry('57')],
+  '79/57/': [fileEntry('two.jpg')],
+};
 
 interface RecordedRequest {
   url: string;
@@ -45,10 +82,15 @@ function jsonResponse(data: unknown, extraHeaders: Record<string, string> = {}):
   });
 }
 
+function listPrefix(request: RecordedRequest): string {
+  return (JSON.parse(request.body ?? '{}') as { prefix?: string }).prefix ?? '';
+}
+
 /** Injected fetch: no network, and any unexpected URL fails the test. */
 function fakeFetch(
   requests: RecordedRequest[],
   onDelete?: (url: string) => void,
+  listing: Record<string, ListEntry[]> | ((prefix: string) => ListEntry[]) = listingByPrefix,
 ): typeof fetch {
   return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -67,14 +109,9 @@ function fakeFetch(
       return jsonResponse(imagesFixture, { 'content-range': '0-2/3' });
     }
     if (url === `${supabaseUrl}/storage/v1/object/list/${bucket}` && method === 'POST') {
-      return jsonResponse(objectNamesFixture.map(name => ({
-        name,
-        id: `id-${name}`,
-        updated_at: '2026-11-22T00:00:00.000Z',
-        created_at: '2026-11-22T00:00:00.000Z',
-        last_accessed_at: null,
-        metadata: { mimetype: 'image/jpeg' },
-      })));
+      const prefix = listPrefix(requests[requests.length - 1]);
+      const entries = typeof listing === 'function' ? listing(prefix) : (listing[prefix] ?? []);
+      return jsonResponse(entries);
     }
     if (method === 'DELETE') {
       onDelete?.(url);
@@ -126,7 +163,7 @@ test('backup filename uses UTC date and time components', () => {
   );
 });
 
-test('dry run counts everything without DELETE requests, backup files or credentials in output', async () => {
+test('dry run counts nested objects without DELETE requests, backup files or credentials in output', async () => {
   const backupDir = mkdtempSync(join(tmpdir(), 'reset-dental-dry-'));
   const requests: RecordedRequest[] = [];
   try {
@@ -159,7 +196,10 @@ test('dry run counts everything without DELETE requests, backup files or credent
     );
     assert.equal(requests[0].headers.prefer, 'count=exact');
     assert.equal(requests[1].headers.prefer, 'count=exact');
-    assert.ok(requests.some(request => request.url.startsWith(`${supabaseUrl}/storage/v1/object/list/${bucket}`)));
+    assert.deepEqual(
+      requests.filter(request => request.url.includes('/list/')).map(listPrefix).sort(),
+      ['', '78/', '78/56/', '79/', '79/57/'],
+    );
     assertServiceRoleAuth(requests);
     assert.equal(text.includes(serviceRoleKey), false);
   } finally {
@@ -167,7 +207,7 @@ test('dry run counts everything without DELETE requests, backup files or credent
   }
 });
 
-test('live reset backs up first, then deletes only dental rows and configured bucket objects in order', async () => {
+test('live reset backs up nested object keys first, then deletes only files in order', async () => {
   const backupDir = mkdtempSync(join(tmpdir(), 'reset-dental-live-'));
   const requests: RecordedRequest[] = [];
   try {
@@ -179,7 +219,7 @@ test('live reset backs up first, then deletes only dental rows and configured bu
       backupDir,
       fetchImpl: fakeFetch(requests, () => {
         // A wipe with no recoverable metadata backup is never acceptable.
-        assert.deepEqual(readdirSync(backupDir).length, 1, 'backup must exist before first DELETE');
+        assert.equal(readdirSync(backupDir).length, 1, 'backup must exist before first DELETE');
       }),
     }));
 
@@ -204,8 +244,13 @@ test('live reset backs up first, then deletes only dental rows and configured bu
     assert.deepEqual(backup.objects, objectNamesFixture);
 
     const deletes = requests.filter(request => request.method === 'DELETE');
-    // One DELETE per object (2) plus one table-wide DELETE per dental table.
+    // One DELETE per file (2) plus one table-wide DELETE per dental table.
     assert.equal(deletes.length, 4);
+    const objectDeletes = deletes.filter(request => request.url.includes('/storage/v1/object/'));
+    assert.deepEqual(objectDeletes.map(request => request.url), [
+      `${supabaseUrl}/storage/v1/object/${bucket}/78/56/one.jpg`,
+      `${supabaseUrl}/storage/v1/object/${bucket}/79/57/two.jpg`,
+    ]);
     const allowedPrefixes = [
       `${supabaseUrl}/rest/v1/dental_images`,
       `${supabaseUrl}/rest/v1/dental_studies`,
@@ -225,8 +270,9 @@ test('live reset backs up first, then deletes only dental rows and configured bu
         allowedPrefixes.some(prefix => request.url.startsWith(prefix)),
         `unexpected DELETE target ${request.url}`,
       );
+      assert.equal(request.url.endsWith('/78') || request.url.endsWith('/79') || request.url.endsWith('/56') || request.url.endsWith('/57'), false, 'folder entries must never be DELETEd');
     }
-    for (const forbidden of ['contacts', 'calendar', 'chat', 'inventory', 'profiles', 'diamond_xrays']) {
+    for (const forbidden of ['contacts', 'calendar', 'chat', 'inventory', 'profiles', 'other-bucket']) {
       assert.equal(requests.some(request => request.url.includes(forbidden)), false);
     }
     for (const request of requests) {
@@ -251,4 +297,56 @@ test('live reset backs up first, then deletes only dental rows and configured bu
   } finally {
     rmSync(backupDir, { recursive: true, force: true });
   }
+});
+
+test('a self-repeating folder listing is depth-capped and cannot recurse forever', async () => {
+  const requests: RecordedRequest[] = [];
+  await assert.rejects(
+    () => captureLog(() => resetDental({
+      supabaseUrl,
+      serviceRoleKey,
+      bucket,
+      dryRun: true,
+      fetchImpl: fakeFetch(requests, undefined, () => [folderEntry('loop')]),
+    })),
+    /folder levels/,
+  );
+
+  const prefixes = requests.filter(request => request.url.includes('/list/')).map(listPrefix);
+  assert.ok(prefixes.length <= 66, `runaway listing made ${prefixes.length} requests`);
+  assert.equal(new Set(prefixes).size, prefixes.length, 'each prefix must be listed at most once');
+});
+
+test('live reset without backupDir fails before any request or DELETE', async () => {
+  const requests: RecordedRequest[] = [];
+  await assert.rejects(
+    () => resetDental({
+      supabaseUrl,
+      serviceRoleKey,
+      bucket,
+      dryRun: false,
+      fetchImpl: fakeFetch(requests),
+    }),
+    /backupDir/,
+  );
+  assert.deepEqual(requests, []);
+});
+
+test('reset refuses any bucket other than the shared diamond_xrays constant', async () => {
+  const requests: RecordedRequest[] = [];
+  await assert.rejects(
+    () => resetDental({
+      supabaseUrl,
+      serviceRoleKey,
+      bucket: 'other-bucket',
+      dryRun: true,
+      fetchImpl: fakeFetch(requests),
+    }),
+    /diamond_xrays/,
+  );
+  assert.deepEqual(requests, []);
+
+  const source = readFileSync(new URL('./reset-dental.ts', import.meta.url), 'utf8');
+  assert.match(source, /STORAGE_BUCKET/);
+  assert.doesNotMatch(source, /['"]diamond_xrays['"]/);
 });

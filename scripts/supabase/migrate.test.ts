@@ -28,6 +28,52 @@ function applyMigrationSql(sql: string): string[] {
   return found.sort((a, b) => a.index - b.index).map((entry) => entry.name);
 }
 
+/**
+ * Bound one policy at its own `END IF;`, or at the next CREATE POLICY when the
+ * guard terminator is absent. Slicing to the shared `END $$` lets a later
+ * policy's clauses satisfy an earlier policy's assertions.
+ */
+function policyBlock(sql: string, policy: string): string {
+  const start = sql.indexOf(`CREATE POLICY ${policy}`);
+  assert.notEqual(start, -1, `${policy} must be created`);
+  const ends = [
+    sql.indexOf('CREATE POLICY', start + 1),
+    sql.indexOf('END IF;', start),
+    sql.indexOf('END $$', start),
+  ].filter(index => index > start);
+  return sql.slice(start, ends.length > 0 ? Math.min(...ends) : sql.length);
+}
+
+function assertPolicyClauses(
+  sql: string,
+  policy: string,
+  table: string,
+  action: 'select' | 'update',
+): void {
+  const block = policyBlock(sql, policy);
+  assert.match(
+    block,
+    new RegExp(`ON ${table} FOR ${action.toUpperCase()}`),
+    `${policy} must target ${table} FOR ${action.toUpperCase()}`,
+  );
+  assert.match(block, /TO authenticated/, `${policy} must be scoped TO authenticated`);
+  assert.match(
+    block,
+    /USING \(auth\.role\(\) = 'authenticated'\)/,
+    `${policy} must gate USING auth.role() = 'authenticated'`,
+  );
+  if (action === 'update') {
+    // Without WITH CHECK a row could be written with values the SELECT policy
+    // would not allow; here both clauses gate on Clerk auth.
+    assert.match(
+      block,
+      /WITH CHECK \(auth\.role\(\) = 'authenticated'\)/,
+      `${policy} must include WITH CHECK auth.role() = 'authenticated'`,
+    );
+  }
+  assert.doesNotMatch(block, /clinic_id/, `${policy} must not reference clinic_id`);
+}
+
 test('001 keeps additive legacy columns and indexes without clinic-scoped policies', () => {
   // Resolve relative to this test file, not the process cwd: npm test runs from
   // web/ while the focused command runs from the repo root.
@@ -61,22 +107,11 @@ test('002 drops clinic policies and creates single-tenant Clerk RLS policies', (
     for (const action of ['select', 'update'] as const) {
       const policy = `clerk_authenticated_${kind}_${action}`;
       assert.ok(names.includes(policy), `${policy} must be created`);
-      const start = sql.indexOf(`CREATE POLICY ${policy}`);
-      assert.notEqual(start, -1, `${policy} must be created`);
-      const block = sql.slice(start, sql.indexOf('END $$', start));
-      assert.match(block, new RegExp(`ON ${tables[kind]} FOR ${action.toUpperCase()}`));
-      assert.match(block, /TO authenticated/);
-      assert.match(block, /USING \(auth\.role\(\) = 'authenticated'\)/);
-      if (action === 'update') {
-        // Without WITH CHECK a row could be written with values the SELECT
-        // policy would not allow; here both clauses gate on Clerk auth.
-        assert.match(block, /WITH CHECK \(auth\.role\(\) = 'authenticated'\)/);
-      }
+      assertPolicyClauses(sql, policy, tables[kind], action);
       assert.ok(
         sql.includes(`policyname = '${policy}'`),
         `${policy} must be inside the idempotency guard`,
       );
-      assert.doesNotMatch(block, /clinic_id/, `${policy} must not reference clinic_id`);
     }
   }
 
@@ -96,4 +131,25 @@ test('002 drops clinic policies and creates single-tenant Clerk RLS policies', (
     assert.match(sql, new RegExp(`DROP POLICY IF EXISTS ${old}\\s+ON\\s+`));
     assert.ok(names.includes(old), `${old} must be dropped`);
   }
+});
+
+test('policy assertions are bounded so a later policy cannot supply missing clauses', () => {
+  // The first policy deliberately lacks TO authenticated and WITH CHECK. A
+  // test that slices to the shared END $$ would borrow them from the second
+  // policy and pass; a bounded block must reject it.
+  const synthetic = `
+CREATE POLICY missing_clauses ON dental_images FOR UPDATE
+  USING (auth.role() = 'authenticated');
+END IF;
+
+CREATE POLICY complete_policy ON dental_images FOR UPDATE
+  TO authenticated
+  USING (auth.role() = 'authenticated')
+  WITH CHECK (auth.role() = 'authenticated');
+END IF;
+`;
+  assert.throws(
+    () => assertPolicyClauses(synthetic, 'missing_clauses', 'dental_images', 'update'),
+    /TO authenticated/,
+  );
 });

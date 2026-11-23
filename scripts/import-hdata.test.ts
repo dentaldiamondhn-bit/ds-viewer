@@ -92,3 +92,21 @@ test('mapped study row writes both date columns without clinic scope', () => {
   assert.ok(optionsBlock, 'ImportOptions interface block not found');
   assert.doesNotMatch(optionsBlock, /\bclinicId\b/);
 });
+
+test('importer, viewer and reset all use the one shared diamond_xrays constant', () => {
+  const shared = readFileSync(
+    new URL('../web/src/lib/ds-viewer/storageBucket.ts', import.meta.url),
+    'utf8',
+  );
+  assert.match(shared, /export const STORAGE_BUCKET = 'diamond_xrays'/);
+
+  for (const relative of [
+    './import-hdata.ts',
+    '../web/src/lib/ds-viewer/supabase.ts',
+    './supabase/reset-dental.ts',
+  ]) {
+    const code = readFileSync(new URL(relative, import.meta.url), 'utf8');
+    assert.match(code, /STORAGE_BUCKET/, `${relative} must import the shared constant`);
+    assert.doesNotMatch(code, /['"]diamond_xrays['"]/, `${relative} must not hardcode the bucket`);
+  }
+});

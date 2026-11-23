@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normaliseAnnotations } from './annotations.ts';
-import type { ViewerDatabase } from './db.ts';
+import type { PendingSyncRecord, ViewerDatabase } from './db.ts';
 import type { ClinicImage, ClinicStudy } from './types.ts';
 
 /** PostgREST caps a single select; page below that cap so images are never truncated. */
@@ -178,8 +178,38 @@ export async function pullMetadata(
     fetchAllRows<ImageRow>(client, 'dental_images', IMAGE_COLUMNS),
   ]);
 
+  // An anon request under authenticated-only RLS can return zero rows. Never let
+  // that silently clear a populated offline mirror: refuse the swap instead.
+  if (studyRows.length === 0 && imageRows.length === 0) {
+    const [localStudies, localImages] = await Promise.all([
+      db.studies.count(),
+      db.images.count(),
+    ]);
+    if (localStudies > 0 || localImages > 0) {
+      throw new Error('Server returned no dental metadata; keeping the non-empty offline mirror');
+    }
+  }
+
+  // Pending annotations are the offline source of truth. Merge the newest
+  // snapshot per image back into the pulled rows so a sync cannot resurrect an
+  // older server copy; the queue itself stays intact for the later flush.
+  const pending = await db.pendingSync.toArray();
+  const latestByImage = new Map<string, PendingSyncRecord>();
+  for (const record of pending) {
+    const current = latestByImage.get(record.imageId);
+    if (!current || record.updatedAt >= current.updatedAt) {
+      latestByImage.set(record.imageId, record);
+    }
+  }
+
   const studies = studyRows.map(mapStudy).filter((study): study is ClinicStudy => study !== null);
-  const images = imageRows.map(mapImage).filter((image): image is ClinicImage => image !== null);
+  const images = imageRows
+    .map(mapImage)
+    .filter((image): image is ClinicImage => image !== null)
+    .map((image) => {
+      const record = latestByImage.get(image.imageId);
+      return record ? { ...image, annotations: record.annotations } : image;
+    });
 
   await db.transaction('rw', db.studies, db.images, async () => {
     await db.studies.clear();

@@ -19,6 +19,11 @@ are made to the Diamond Link main app.
   to Supabase through the dental-only client. **No per-user gating is
   implemented**: any signed-in Clerk user in the instance can read/update the
   dental data (single-tenant by design).
+- **Storage bucket is a hard contract.** The viewer and the importer hardcode
+  `diamond_xrays` through the shared `STORAGE_BUCKET` constant, and the reset CLI
+  rejects any `SUPABASE_BUCKET` value other than exactly `diamond_xrays`. A
+  different value makes reset/count checks diverge from what viewer and importer
+  actually use; do not rename the bucket in this rollout.
 - The service-role key stays **CLI-only** for reset/import. It is never set in
   Vercel, `web/`, or any browser bundle. There is no
   `NEXT_PUBLIC_CLERK_SECRET_KEY` variable; the Clerk secret is server-only.
@@ -60,9 +65,11 @@ No repository was created and no push was performed in this workspace.
 
    Set each value in the Vercel dashboard from the organisation's credential
    store. Do not paste keys into tickets, logs, screenshots or this repository.
+    `SUPABASE_BUCKET` must be exactly `diamond_xrays`: the viewer/importer use
+    that literal via the shared constant and the reset CLI fails fast otherwise.
    **`SUPABASE_SERVICE_ROLE_KEY` must not be added to Vercel.** For CLI
    operations it lives in the gitignored root `.env.local` together with
-   `SUPABASE_URL`, `SUPABASE_BUCKET` and optional `BACKUP_DIR`.
+   `SUPABASE_URL`, `SUPABASE_BUCKET` and a required `BACKUP_DIR` for live resets.
 
 ## 3. Clerk
 
@@ -88,10 +95,13 @@ No repository was created and no push was performed in this workspace.
    `clinic_scoped_*` policies, and creates the `clerk_authenticated_*` SELECT/UPDATE
    policies. `clinic_id` stays nullable and unused. No Supabase Auth user or
    `app_metadata.clinic_id` is required.
-3. **Live RLS check (blocking).** While signed in on the subdomain, take a fresh
-   Clerk session token from that browser session and issue a direct REST request
-   with `select=id` against `dental_studies`, for example from DevTools with the
-   three placeholders filled locally (never committed or pasted anywhere):
+3. **Live RLS check (blocking; run at §5 step 7, after the importer has populated
+   rows).** Do not run it before the reset/import: an empty table would return
+   0 rows even with correct policies. While signed in on the subdomain *after*
+   §5 step 6, take a fresh Clerk session token from that browser session and
+   issue a direct REST request with `select=id` against `dental_studies`, for
+   example from DevTools with the three placeholders filled locally (never
+   committed or pasted anywhere):
 
    ```js
    await fetch(`${SUPABASE_URL}/rest/v1/dental_studies?select=id`, {
@@ -109,10 +119,11 @@ No repository was created and no push was performed in this workspace.
    ```
 
    The response **must return rows**, proving the Clerk token is accepted as
-   `authenticated` by RLS. **If it returns 0 rows or 401, stop** and inspect the
-   policies, RLS enablement and Clerk JWT claim configuration before continuing
-   with any data operation. Do not substitute the service-role key to make this
-   check pass; that would bypass the very policy being tested.
+   `authenticated` by RLS. **If it returns 0 rows or 401, stop before step 8,
+   final verification and any production use**; inspect the policies, RLS
+   enablement and Clerk JWT claim configuration first. Do not substitute the
+   service-role key to make this check pass; that would bypass the very policy
+   being tested.
 
 ## 5. One-time data rollout
 
@@ -124,7 +135,7 @@ Follow the ordered steps and read-only count queries in `HANDOFF.md`:
 4. reset live,
 5. importer dry run,
 6. importer live,
-7. sign in on the subdomain (including the RLS check above),
+7. sign in on the subdomain and run the §4.3 RLS check (blocking),
 8. verify counts and an 18-image FMX,
 9. test on a second device and offline.
 
@@ -137,7 +148,7 @@ recoverable from the read-only source tree by re-running the importer.
 Do not call the rollout complete until all of these have been observed manually
 in a browser on `xray.dentaldiamondhn.com`:
 
-- `select=id` with the Clerk token returns rows (section 4); row and object
+- `select=id` with the Clerk token returns rows (§4.3, run at §5 step 7); row and object
   counts match the staged source, and a known 18-image FMX renders all images.
 - An annotation edit on one radiograph survives reload (`annotations_json` is
   the only round-tripped annotation payload).
@@ -146,7 +157,7 @@ in a browser on `xray.dentaldiamondhn.com`:
   and Storage traffic stay untouched.
 - Dark/light theme and Diamond Link deep links still work.
 
-This workspace verified deterministic code only: `npm test` (65 passing),
+This workspace verified deterministic code only: `npm test` (71 passing),
 `npx tsc --noEmit` (clean), `npm run build` (five routes), and the root script
-suite (10 passing). No live Supabase, Clerk, Vercel, DNS or browser E2E check
+suite (15 passing). No live Supabase, Clerk, Vercel, DNS or browser E2E check
 was executed here.
