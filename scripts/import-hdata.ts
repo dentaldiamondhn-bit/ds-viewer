@@ -21,7 +21,6 @@ export interface ImportOptions {
   fixtureRoot: string;
   supabaseUrl: string;
   serviceRoleKey: string;
-  clinicId: string;
   dryRun?: boolean;
 }
 
@@ -38,13 +37,11 @@ const STORAGE_BUCKET = 'diamond_xrays';
 export interface ImageDisplayContext {
   /** dental_studies.id resolved from (legacy_patient_id, legacy_study_id). */
   studyId: string | null;
-  /** Tenant scope, also the first Storage path segment. */
-  clinicId: string;
   /** Supabase project URL used to build the public object URL. */
   supabaseUrl: string;
 }
 
-const NO_DISPLAY_CONTEXT: ImageDisplayContext = { studyId: null, clinicId: '', supabaseUrl: '' };
+const NO_DISPLAY_CONTEXT: ImageDisplayContext = { studyId: null, supabaseUrl: '' };
 
 /** Legacy fields that listStudies does not select. */
 interface StudyExtras {
@@ -78,8 +75,8 @@ function isStudyDeleted(study: StudyRow, extras: Map<number, StudyExtras>): bool
 }
 
 /** One Storage object key, shared by the upload and the dental_images row. */
-export function buildImageObjectPath(clinicId: string, image: ResolvedImage): string {
-  return [clinicId, image.PatientID, image.StudyID, image.fileName]
+export function buildImageObjectPath(image: ResolvedImage): string {
+  return [image.PatientID, image.StudyID, image.fileName]
     .map(part => encodeURIComponent(String(part)))
     .join('/');
 }
@@ -91,7 +88,7 @@ function buildPublicUrl(supabaseUrl: string, objectPath: string): string | null 
 
 /**
  * Map one legacy image onto the locked dental_images columns plus the display
- * columns sync.ts selects. `clinic_id` is tenant scope supplied by importHData;
+ * columns sync.ts selects. Storage keys are unscoped `<patient>/<study>/<file>`;
  * annotations are passed through as-is. Without display context (pure mapping
  * tests) the viewer-only columns stay empty/null.
  */
@@ -101,7 +98,7 @@ export function buildImageUpsert(
   display: ImageDisplayContext = NO_DISPLAY_CONTEXT,
 ): Record<string, unknown> {
   const toothSelection = decodeTLocation(image.TLocation ?? '');
-  const objectPath = buildImageObjectPath(display.clinicId, image);
+  const objectPath = buildImageObjectPath(image);
   return {
     legacy_image_id: image.ImageID,
     i_array_pos: image.IArrayPos,
@@ -121,13 +118,11 @@ export function buildImageUpsert(
 /** Map one legacy study, including both date columns sync.ts reads. */
 export function buildStudyUpsert(
   study: StudyRow,
-  clinicId: string,
   extras: Map<number, StudyExtras>,
 ): Record<string, unknown> {
   const extra = extras.get(study.StudyID);
   const patientName = [study.FirstName, study.LastName].filter(Boolean).join(' ');
   return {
-    clinic_id: clinicId,
     legacy_patient_id: study.PatientID,
     legacy_study_id: study.StudyID,
     patient_no: extra?.patientNo ?? null,
@@ -211,7 +206,6 @@ function createSupabaseClient(options: ImportOptions): SupabaseClient {
       const query = new URLSearchParams({
         select: 'annotations_json',
         legacy_image_id: `eq.${legacyImageId}`,
-        clinic_id: `eq.${options.clinicId}`,
         limit: '1',
       });
       const response = await fetch(`${restUrl}/dental_images?${query}`, { headers: authHeaders });
@@ -261,7 +255,7 @@ export async function importHData(options: ImportOptions): Promise<ImportResult>
     // target primary key while the upsert representation is still available.
     const studyIds = new Map<string, string>();
     for (const study of studies) {
-      const row = buildStudyUpsert(study, options.clinicId, extras);
+      const row = buildStudyUpsert(study, extras);
       studyIds.set(
         studyKey(study.PatientID, study.StudyID),
         await client.upsertStudy(row),
@@ -275,18 +269,14 @@ export async function importHData(options: ImportOptions): Promise<ImportResult>
           `No dental_studies row for image ${image.ImageID} (${image.PatientID}/${image.StudyID})`,
         );
       }
-      const objectPath = buildImageObjectPath(options.clinicId, image);
+      const objectPath = buildImageObjectPath(image);
       await client.uploadImage(image, objectPath);
       // Read first: annotations made in the new app are never overwritten.
       const annotations = await client.selectImageAnnotations(image.ImageID);
-      await client.upsertImage({
-        ...buildImageUpsert(image, annotations, {
-          studyId,
-          clinicId: options.clinicId,
-          supabaseUrl: options.supabaseUrl,
-        }),
-        clinic_id: options.clinicId,
-      });
+      await client.upsertImage(buildImageUpsert(image, annotations, {
+        studyId,
+        supabaseUrl: options.supabaseUrl,
+      }));
     }
     return result;
   } finally {
