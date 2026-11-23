@@ -74,11 +74,11 @@ Browser offline
 ### 1. Clerk authentication
 
 - Add `@clerk/nextjs` pinned to the same version Diamond Link uses (7.5.20),
-  with `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `NEXT_PUBLIC_CLERK_SECRET_KEY`.
+  with `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and server-only `CLERK_SECRET_KEY`.
 - `web/src/app/layout.tsx` wraps the app in `<ClerkProvider publishableKey=…>`
   with `signInUrl="/sign-in"`; keep the existing dark-first theme tokens and
   `ThemeToggle`.
-- Add `web/middleware.ts` using `clerkMiddleware` + `createRouteMatcher`.
+- Add `web/src/middleware.ts` using `clerkMiddleware` + `createRouteMatcher` (Next 15 only discovers middleware under `src/` when the app lives in `src/app`).
   Public: `/sign-in(.*)`, `/api/health(.*)`, manifest/icon/service-worker files.
   Everything else requires sign-in.
 - Replace `web/src/app/login/page.tsx` with `web/src/app/sign-in/page.tsx`
@@ -177,7 +177,7 @@ Browser offline
 - New Vercel project with subdomain **`xray.dentaldiamondhn.com`** and the same
   Clerk instance.
 - Web env vars: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`,
-  `NEXT_PUBLIC_CLERK_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
+  `CLERK_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_URL`,
   `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_BUCKET=diamond_xrays`.
   The service-role key stays in CLI-only local env and is never deployed.
 - Register the new subdomain in Clerk's allowed origins / multi-domain settings

@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Source tree `C:\opencode\DS Viewer` is **read-only**: never modify, delete, or execute its files. Copy from it only.
-- Never print or commit secrets. Service-role key is CLI-only; browser gets only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_BUCKET`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `NEXT_PUBLIC_CLERK_SECRET_KEY`.
+- Never print or commit secrets. Service-role key is CLI-only; browser gets only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_BUCKET`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. `CLERK_SECRET_KEY` is server/edge-only and must never use a `NEXT_PUBLIC_` prefix.
 - Tests use **Node built-ins only**, `.ts` not `.tsx`, no third-party test packages. `npm test` runs from `web/`.
 - UI stays dark-first glassmorphic clinical with full light-mode parity and high radiograph contrast.
 - **No changes to the Diamond Link main app.** Single-tenant "any signed-in Clerk user may view dental data" is documented only; no per-user gating is built.
@@ -73,18 +73,18 @@ git commit -m "feat: replace clinic RLS with single-tenant Clerk policies"
 **Files:**
 - Modify: `web/package.json`, `web/package-lock.json`, `web/.env.local.example` (create if absent)
 - Modify: `web/src/app/layout.tsx`
-- Create: `web/middleware.ts`, `web/src/app/sign-in/page.tsx`
+- Create: `web/src/middleware.ts`, `web/src/app/sign-in/page.tsx`
 
 **Interfaces:**
 - Consumes: existing theme tokens and `ThemeToggle` in `web/src/app/layout.tsx`.
-- Produces: Clerk env var names `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `NEXT_PUBLIC_CLERK_SECRET_KEY`; `/sign-in` route; middleware that protects everything except `/sign-in(.*)`, `/manifest.json`, `/icon.svg`, `/sw.js`, `/api/health(.*)`.
+- Produces: env names `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` (browser) and `CLERK_SECRET_KEY` (server/edge only); `/sign-in` route; middleware that protects everything except `/sign-in(.*)`, `/manifest.json`, `/icon.svg`, `/sw.js`, `/api/health(.*)`.
 
 - [ ] **Step 1: Confirm Clerk keys are present locally without printing them**
 
 Run from `web/`:
 
 ```powershell
-$v = @{}; foreach ($line in (Get-Content -LiteralPath '.env.local')) { if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { $v[$matches[1]] = $matches[2].Trim() } }; foreach ($n in @('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY','NEXT_PUBLIC_CLERK_SECRET_KEY')) { "$n=$([bool]$v[$n])" }
+$v = @{}; foreach ($line in (Get-Content -LiteralPath '.env.local')) { if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') { $v[$matches[1]] = $matches[2].Trim() } }; foreach ($n in @('NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY','CLERK_SECRET_KEY')) { "$n=$([bool]$v[$n])" }
 ```
 
 Expected: both lines end in `True`. If either is `False`, ask the user to add it to `web/.env.local` and do not print key values.
@@ -96,15 +96,15 @@ Expected: installs exactly 7.5.20. If npm reports a React 19 peer conflict, stop
 
 - [ ] **Step 3: Add env template entries**
 
-In `web/.env.local.example`, add the two Clerk names with empty values and a comment that `SUPABASE_SERVICE_ROLE_KEY` must never be added here.
+In `web/.env.local.example`, add `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=` and `CLERK_SECRET_KEY=` with empty values and comments that the secret key is server-only and `SUPABASE_SERVICE_ROLE_KEY` must never be added here. The file is gitignored, so use `git add -f` when committing it.
 
 - [ ] **Step 4: Wrap the app in ClerkProvider**
 
-In `web/src/app/layout.tsx`, import `ClerkProvider`, wrap the existing `<html>` with `<ClerkProvider publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY} signInUrl="/sign-in" afterSignInUrl="/" afterSignOutUrl="/sign-in">`. Keep all existing `<head>` styles and `ThemeToggle` unchanged.
+In `web/src/app/layout.tsx`, import `ClerkProvider`, wrap the existing `<html>` with `<ClerkProvider publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY} signInUrl="/sign-in" signInFallbackRedirectUrl="/" afterSignOutUrl="/sign-in">`. (`afterSignInUrl` is not a valid prop in Clerk 7.5.20.) Keep all existing `<head>` styles and `ThemeToggle` unchanged.
 
 - [ ] **Step 5: Add middleware**
 
-Create `web/middleware.ts` using `clerkMiddleware` and `createRouteMatcher` from `@clerk/nextjs/server`. `isPublicRoute` matches the five patterns in Interfaces. For any other route with no `userId` from `await auth()`, redirect to `/sign-in` with `redirect_url` set to the original path and search. Export the standard `config.matcher` excluding `_next`, static files and image optimization.
+Create `web/src/middleware.ts` using `clerkMiddleware` and `createRouteMatcher` from `@clerk/nextjs/server` (Next 15 with `src/app` does not discover a root-only middleware file). Do not add an env-alias shim: Clerk reads `CLERK_SECRET_KEY` directly. `isPublicRoute` matches the five patterns in Interfaces. For any other route with no `userId` from `await auth()`, redirect to `/sign-in` with `redirect_url` set to the original path and search. Export the standard `config.matcher` excluding `_next`, static files and image optimization.
 
 - [ ] **Step 6: Add the sign-in page**
 
@@ -118,7 +118,7 @@ Expected: clean typecheck; build output lists `/sign-in` as a route.
 - [ ] **Step 8: Commit**
 
 ```bash
-git add web/package.json web/package-lock.json web/.env.local.example web/src/app/layout.tsx web/middleware.ts web/src/app/sign-in/page.tsx
+git add web/package.json web/package-lock.json web/.env.local.example web/src/app/layout.tsx web/src/middleware.ts web/src/app/sign-in/page.tsx
 git add -u web/src/app/login/page.tsx
 git commit -m "feat: add ClerkProvider, middleware and sign-in route"
 ```
@@ -378,7 +378,7 @@ git commit -m "feat: add installable PWA shell with scoped service worker"
 
 - [ ] **Step 1: Write the deployment checklist**
 
-Document: create GitHub repo `dentaldiamondhn-bit/ds-viewer` and push this branch; create a Vercel project pointed at it with domain `xray.dentaldiamondhn.com`; set the five browser env vars; add the new subdomain to Clerk's allowed origins if required; confirm the shared Clerk session on the subdomain. State explicitly that no Supabase Auth user is needed, no per-user gating is implemented, and the service-role key stays CLI-only. Include a live RLS check: with a signed-in Clerk token, a direct REST `select=id` on `dental_studies` must return rows (proving the token is accepted as `authenticated`); if it returns 0 rows or 401, stop and inspect the policy before continuing.
+Document: create GitHub repo `dentaldiamondhn-bit/ds-viewer` and push this branch; create a Vercel project pointed at it with domain `xray.dentaldiamondhn.com`; set the four public env vars plus the server-only `CLERK_SECRET_KEY`; add the new subdomain to Clerk's allowed origins if required; confirm the shared Clerk session on the subdomain. State explicitly that no Supabase Auth user is needed, no per-user gating is implemented, and the service-role key stays CLI-only. Include a live RLS check: with a signed-in Clerk token, a direct REST `select=id` on `dental_studies` must return rows (proving the token is accepted as `authenticated`); if it returns 0 rows or 401, stop and inspect the policy before continuing.
 
 - [ ] **Step 2: Document the live data operation order**
 
