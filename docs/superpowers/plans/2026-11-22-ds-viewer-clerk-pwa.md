@@ -205,15 +205,15 @@ git commit -m "feat: sync all studies without clinic filter"
 ### Task 5: Wire pages and components to Clerk
 
 **Files:**
-- Modify: `web/src/app/layout.tsx`, `web/src/app/page.tsx`, `web/src/components/studies/StudyList.tsx`
+- Modify: `web/src/app/layout.tsx`, `web/src/app/page.tsx`, `web/src/components/studies/StudyList.tsx`, `web/src/app/studies/[studyId]/page.tsx`
 
 **Interfaces:**
-- Consumes: `createDentalClient()` from Task 3, `pullMetadata(client, db)` from Task 4.
+- Consumes: `createDentalClient()`, `getDentalSupabaseAccessToken()` from Task 3, `pullMetadata(client, db)` from Task 4.
 - Produces: home page sync flow with no `clinicId` state; `StudyList` accepts only `{ refreshKey?: number }`.
 
 - [ ] **Step 1: Write a focused source-level test**
 
-Add `web/src/lib/ds-viewer/pages.test.ts` asserting `web/src/app/page.tsx` source contains `useAuth`, `createDentalClient`, `pullMetadata(client, openViewerDb())`, and does not contain `getClinicId` or `filterStudiesForClinic`; assert `StudyList.tsx` source has no `clinicId` identifier. Add this file to the `test` script in `web/package.json`.
+Add `web/src/lib/ds-viewer/pages.test.ts` asserting: `web/src/app/page.tsx` source contains `useAuth`, `createDentalClient`, `pullMetadata(client, openViewerDb())`, and does not contain `getClinicId` or `filterStudiesForClinic`; `StudyList.tsx` source has no `clinicId` identifier; `web/src/app/studies/[studyId]/page.tsx` source contains `createDentalClient` and `getDentalSupabaseAccessToken` and contains neither `createBrowserClient` nor `auth.getSession`. Add this file to the `test` script in `web/package.json`.
 
 - [ ] **Step 2: Run it to verify it fails**
 
@@ -224,9 +224,11 @@ Expected: FAIL on missing file content.
 
 Use `const { isLoaded, isSignedIn } = useAuth()`. In the effect, if `!isLoaded` return; if `!isSignedIn` set offline 'Sign in to sync metadata'; otherwise `const client = createDentalClient()`, then call `pullMetadata(client, openViewerDb())`. Remove all `clinicId` state and the `StudyList` clinic prop. Replace the `<Link href="/login">Sign in</Link>` header control with `<SignedIn><UserButton /></SignedIn>` and `<SignedOut><Link href="/sign-in">Sign in</Link></SignedOut>`. Add `<ClerkSupabaseBridge />` to the root layout inside `ClerkProvider`, before `{children}`.
 
-- [ ] **Step 4: Update StudyList**
+- [ ] **Step 4: Update StudyList and the study detail page**
 
-Remove the `clinicId` prop and its comment, remove the `filterStudiesForClinic` import, use `filterVisibleStudies(studies)` directly, and remove `clinicId` from both effect dependency arrays.
+For `StudyList.tsx`: remove the `clinicId` prop and its comment, remove the `filterStudiesForClinic` import, use `filterVisibleStudies(studies)` directly, and remove `clinicId` from both effect dependency arrays.
+
+For `web/src/app/studies/[studyId]/page.tsx`: replace the `createBrowserClient` import with `createDentalClient` and `getDentalSupabaseAccessToken`. In the flush effect, get the dental client and return if it is null, then `await getDentalSupabaseAccessToken()` and return when there is no token; only then call `flushPendingSync(client, db)`. Remove the `client.auth.getSession()` block and its implicit-`any` callback entirely. Keep the existing `flushInFlight` guard and best-effort error handling.
 
 - [ ] **Step 5: Run the focused test, full suite, typecheck and build**
 
@@ -236,7 +238,7 @@ Expected: all pass; routes include `/`, `/sign-in`, `/patients/[patientNo]`, `/s
 - [ ] **Step 6: Commit**
 
 ```bash
-git add web/package.json web/src/app/layout.tsx web/src/app/page.tsx web/src/components/studies/StudyList.tsx web/src/lib/ds-viewer/pages.test.ts
+git add web/package.json web/src/app/layout.tsx web/src/app/page.tsx web/src/components/studies/StudyList.tsx 'web/src/app/studies/[studyId]/page.tsx' web/src/lib/ds-viewer/pages.test.ts
 git commit -m "feat: wire viewer pages to Clerk auth and dental client"
 ```
 
