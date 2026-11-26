@@ -9,6 +9,7 @@ import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Drawer from './Drawer.tsx';
+import PatientStudyTree from './PatientStudyTree.tsx';
 import Toolbar from './Toolbar.tsx';
 import { toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
 
@@ -52,15 +53,6 @@ export default function Cockpit({
   );
   const activeImage = studyImages.find(image => image.imageId === selectedImageId) ?? null;
   const tLocationRaw = activeImage ? toothOverrides[activeImage.imageId] ?? activeImage.tLocationRaw : '';
-
-  const matchingStudies = useMemo(() => {
-    const needle = searchQuery.trim().toLowerCase();
-    if (needle === '') return visibleStudies;
-    return visibleStudies.filter(study =>
-      [study.patientName, study.patientNo, String(study.legacyPatientId), study.sDescription]
-        .some(value => value.toLowerCase().includes(needle)),
-    );
-  }, [visibleStudies, searchQuery]);
 
   useEffect(() => {
     if (visibleStudies.length === 0) {
@@ -131,34 +123,14 @@ export default function Cockpit({
   }
 
   const historyPanel: ReactNode = (
-    <section className="ds-glass rounded-2xl p-4" aria-label="Recent History">
-      <h2 className="text-sm font-semibold text-clinical-ink">Recent History</h2>
-      <p className="ds-floating-label mt-0.5">Patient Data</p>
-      <div className="mt-3 space-y-1">
-        {matchingStudies.slice(0, 200).map(study => (
-          <button
-            key={study.studyId}
-            type="button"
-            onClick={() => openStudy(study.studyId)}
-            aria-pressed={study.studyId === selectedStudyId}
-            className={`ds-rim block w-full rounded-lg px-3 py-2 text-left text-xs outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
-              study.studyId === selectedStudyId
-                ? 'bg-clinical-accent/15 text-clinical-ink'
-                : 'bg-clinical-surface/40 text-clinical-muted hover:text-clinical-ink'
-            }`}
-          >
-            <span className="block truncate font-medium">{study.patientName || study.patientNo}</span>
-            <span className="ds-floating-label block truncate">
-              {study.studyDate || 'Date unavailable'}
-              {pinnedIds.has(study.studyId) ? ' · Fixture ready' : ''}
-            </span>
-          </button>
-        ))}
-        {matchingStudies.length === 0 && (
-          <p className="ds-floating-label py-3">No matching studies.</p>
-        )}
-      </div>
-    </section>
+    <PatientStudyTree
+      studies={visibleStudies}
+      selectedStudyId={selectedStudyId}
+      fixtureStudyIds={fixtureStudyIds}
+      query={searchQuery}
+      onQueryChange={setSearchQuery}
+      onSelectStudy={openStudy}
+    />
   );
 
   const inspectorPanel: ReactNode = (
