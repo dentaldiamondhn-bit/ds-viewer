@@ -17,6 +17,9 @@ import {
   ODONTOGRAM_BAR_CLASSES,
   ODONTOGRAM_CLASSES,
   ODONTOGRAM_PARTS_CLASSES,
+  ODONTOGRAM_ARCH_CLASSES,
+  ODONTOGRAM_MATRIX_CLASSES,
+  ODONTOGRAM_DENTITION_CLASSES,
   STUDY_VIEWPORT_EMPTY_CLASSES,
   STUDY_VIEWPORT_CLASSES,
   RADIOGRAPH_CARD_CLASSES,
@@ -95,8 +98,15 @@ test('scroll class contracts pin the history header and isolate tree scrolling',
 
 test('scroll class contracts pin the odontogram and isolate radiograph scrolling', () => {
   assertClasses(ODONTOGRAM_CLASSES, ['shrink-0']);
-  assertClasses(ODONTOGRAM_BAR_CLASSES, ['shrink-0', 'p-2', 'sm:p-3']);
-  assertClasses(ODONTOGRAM_PARTS_CLASSES, ['lg:grid-cols-[minmax(0,1fr)_auto_auto]']);
+  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'shrink-0', 'p-3', 'sm:p-4']);
+  assertClasses(
+    ODONTOGRAM_PARTS_CLASSES,
+    ['flex', 'w-full', 'items-center', 'justify-between', 'gap-6'],
+    ['lg:grid-cols-[minmax(0,1fr)_auto_auto]'],
+  );
+  assertClasses(ODONTOGRAM_ARCH_CLASSES, ['w-[52%]', 'min-w-0']);
+  assertClasses(ODONTOGRAM_MATRIX_CLASSES, ['w-[36%]', 'min-w-0']);
+  assertClasses(ODONTOGRAM_DENTITION_CLASSES, ['w-[12%]', 'min-w-0']);
   assertClasses(WORKSTATION_CLASSES, ['lg:min-h-0']);
   assertClasses(STUDY_VIEWPORT_EMPTY_CLASSES, ['lg:min-h-0', 'lg:flex-1', 'lg:overflow-y-auto']);
   assertClasses(STUDY_VIEWPORT_CLASSES, ['lg:min-h-0', 'lg:flex-1']);

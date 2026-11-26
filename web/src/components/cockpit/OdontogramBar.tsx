@@ -1,24 +1,27 @@
 'use client';
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { formatTooth, type ToothNotation } from '../../lib/ds-viewer/notation.ts';
+import type { ToothNotation } from '../../lib/ds-viewer/notation.ts';
 import {
   decodeTLocation,
   encodeTLocation,
   type Dentition,
 } from '../../lib/ds-viewer/tlocation.ts';
 import {
+  ODONTOGRAM_ARCH_CLASSES,
   ODONTOGRAM_BAR_CLASSES,
+  ODONTOGRAM_DENTITION_CLASSES,
+  ODONTOGRAM_MATRIX_CLASSES,
   ODONTOGRAM_PARTS_CLASSES,
 } from './layoutClasses.ts';
 import {
-  quadrantLabels,
-  quadrantTeeth,
-  toothShape,
-  type QuadrantId,
-  type ToothShape,
-} from './odontogramGrid.ts';
-import { ODONTOGRAM_QUADRANTS } from './odontogramQuadrants.ts';
+  anatomicalArch,
+  type AnatomicalPlacement,
+} from './odontogramAnatomy.ts';
+import {
+  quadrantMatrix,
+  type MatrixCell,
+} from './quadrantMatrix.ts';
 
 export interface OdontogramBarProps {
   tLocationRaw: string;
@@ -28,20 +31,16 @@ export interface OdontogramBarProps {
   onCommit: (raw: string) => void;
 }
 
-const QUADRANT_TEETH = quadrantTeeth();
-const QUADRANT_ORDER = ODONTOGRAM_QUADRANTS.map(quadrant => quadrant.id as QuadrantId);
-
-const UPPER_ARCH = [...QUADRANT_TEETH.ur, ...QUADRANT_TEETH.ul];
-const LOWER_ARCH = [...QUADRANT_TEETH.lr, ...QUADRANT_TEETH.ll];
-
-const CROWN_PATHS: Record<ToothShape, string> = {
-  incisor: 'M2 3 H12 L11 15 Q7 19 3 15 Z',
-  canine: 'M7 2 L12 7 L10 15 Q7 19 4 15 L2 7 Z',
-  premolar: 'M2 4 Q7 1 12 4 L11 15 Q7 19 3 15 Z',
-  molar: 'M2 3 Q7 0 12 3 L12 14 Q7 19 2 14 Z',
+const NOTATIONS = ['ch', 'fdi', 'universal'] as const;
+const NOTATION_LABELS: Record<ToothNotation, string> = {
+  ch: 'CH',
+  fdi: 'FDI',
+  universal: 'UNIVERSAL',
 };
+const DENTITIONS = ['permanent', 'legacy-deciduous'] as const;
+const GRID_COLUMNS = { 5: 'grid-cols-5', 8: 'grid-cols-8' } as const;
 
-/** Compact three-part odontogram: arch SVG, labelled crosshair grid and dentition radios. */
+/** Full-width odontogram: anatomical arch, synced cross-hair matrix and dentition radios. */
 export default function OdontogramBar({
   tLocationRaw,
   dentition,
@@ -50,215 +49,304 @@ export default function OdontogramBar({
   onCommit,
 }: OdontogramBarProps) {
   const [dentitionChoice, setDentitionChoice] = useState<Dentition>(dentition);
+  const [hovered, setHovered] = useState<string | null>(null);
 
   useEffect(() => {
     setDentitionChoice(dentition);
   }, [dentition, tLocationRaw]);
 
-  const selection = decodeTLocation(tLocationRaw);
-  const readOnly = selection.dentition === 'legacy-deciduous'
-    || dentitionChoice === 'legacy-deciduous';
-  const selected = useMemo(() => new Set(selection.teeth), [tLocationRaw]);
-  const labels = useMemo(() => quadrantLabels(notation), [notation]);
+  const matrixDentition = dentitionChoice === 'legacy-deciduous' ? 'deciduous' : 'permanent';
+  const matrix = useMemo(
+    () => quadrantMatrix(notation, matrixDentition),
+    [notation, matrixDentition],
+  );
+  const upperArch = useMemo(() => anatomicalArch(matrix.upper, 'upper'), [matrix]);
+  const lowerArch = useMemo(() => anatomicalArch(matrix.lower, 'lower'), [matrix]);
+  const selection = useMemo(() => decodeTLocation(tLocationRaw), [tLocationRaw]);
+  const readOnly = selection.dentition === 'legacy-deciduous' || matrixDentition === 'deciduous';
+  const selected = useMemo(
+    () => new Set(matrixDentition === 'permanent' ? selection.teeth.map(String) : []),
+    [matrixDentition, selection],
+  );
+  const labelByKey = useMemo(
+    () => new Map([...matrix.upper, ...matrix.lower].map(cell => [cell.key, cell.label])),
+    [matrix],
+  );
 
-  function toggle(tooth: number) {
+  function syncHandlers(key: string) {
+    return {
+      onMouseEnter: () => setHovered(key),
+      onMouseLeave: () => setHovered(current => (current === key ? null : current)),
+      onFocus: () => setHovered(key),
+      onBlur: () => setHovered(current => (current === key ? null : current)),
+    };
+  }
+
+  function toggle(key: string) {
     if (readOnly) return;
-    const teeth = selected.has(tooth)
+    const tooth = Number(key);
+    if (!Number.isInteger(tooth)) return;
+    const teeth = selected.has(key)
       ? selection.teeth.filter(value => value !== tooth)
       : [...selection.teeth, tooth].sort((a, b) => a - b);
     onCommit(encodeTLocation({ ...selection, teeth }));
   }
 
-  function handleToothKey(event: KeyboardEvent<SVGGElement>, tooth: number) {
+  function handleToothKey(event: KeyboardEvent<SVGGElement>, key: string) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      toggle(tooth);
+      toggle(key);
     }
+  }
+
+  function renderTooth(placement: AnatomicalPlacement) {
+    const isSelected = selected.has(placement.key);
+    const isHovered = hovered === placement.key;
+    const stroke = isSelected ? '#0284c7' : isHovered ? '#f59e0b' : '#94a3b8';
+    const crownFill = isSelected
+      ? 'url(#ds-selected-enamel)'
+      : isHovered
+        ? 'url(#ds-hover-enamel)'
+        : 'url(#ds-enamel)';
+    const rootFill = isSelected
+      ? 'url(#ds-selected-root)'
+      : isHovered
+        ? 'url(#ds-hover-root)'
+        : 'url(#ds-root)';
+    const strokeWidth = isSelected || isHovered ? 2 : 1.1;
+
+    return (
+      <g
+        key={placement.key}
+        role="button"
+        tabIndex={readOnly ? -1 : 0}
+        data-tooth={placement.key}
+        aria-label={`Tooth ${labelByKey.get(placement.key)} (${placement.key})`}
+        aria-pressed={isSelected}
+        aria-disabled={readOnly || undefined}
+        onClick={() => toggle(placement.key)}
+        onKeyDown={event => handleToothKey(event, placement.key)}
+        {...syncHandlers(placement.key)}
+        className="cursor-pointer outline-none focus-visible:opacity-80"
+      >
+        <title>{`Tooth ${labelByKey.get(placement.key)} (${placement.key})`}</title>
+        <g transform={placement.transform}>
+          {placement.tooth.rootPaths.map((path, index) => (
+            <path
+              key={index}
+              d={path}
+              fill={rootFill}
+              stroke={stroke}
+              strokeWidth={strokeWidth}
+              strokeLinejoin="round"
+            />
+          ))}
+          <path
+            d={placement.tooth.crownPath}
+            fill={crownFill}
+            stroke={stroke}
+            strokeWidth={strokeWidth}
+            strokeLinejoin="round"
+          />
+          <path
+            d="M-7 20 Q0 24 7 20"
+            fill="none"
+            stroke={stroke}
+            strokeOpacity="0.45"
+            strokeWidth="0.8"
+          />
+        </g>
+      </g>
+    );
+  }
+
+  function NumberRow({ cells, label }: { cells: readonly MatrixCell[]; label: string }) {
+    return (
+      <div
+        role="row"
+        aria-label={label}
+        className={`grid ${GRID_COLUMNS[matrix.columns]} gap-1`}
+      >
+        {cells.map(cell => (
+          <span
+            key={cell.key}
+            role="cell"
+            className="text-center text-[0.6rem] font-semibold tabular-nums text-clinical-muted"
+            {...syncHandlers(cell.key)}
+          >
+            {cell.label}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  function CheckboxRow({ cells, label }: { cells: readonly MatrixCell[]; label: string }) {
+    return (
+      <div
+        role="row"
+        aria-label={label}
+        className={`grid ${GRID_COLUMNS[matrix.columns]} gap-1`}
+      >
+        {cells.map(cell => {
+          const isSelected = selected.has(cell.key);
+          const isHovered = hovered === cell.key;
+          return (
+            <button
+              key={cell.key}
+              type="button"
+              data-tooth={cell.key}
+              aria-label={`Toggle tooth ${cell.label} (${cell.key})`}
+              aria-pressed={isSelected}
+              aria-disabled={readOnly || undefined}
+              tabIndex={readOnly ? -1 : 0}
+              onClick={() => toggle(cell.key)}
+              {...syncHandlers(cell.key)}
+              className={`grid h-6 w-full place-items-center rounded-md border text-[0.6rem] font-bold outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
+                isSelected
+                  ? 'border-clinical-accent bg-clinical-accent/20 text-clinical-accent'
+                  : isHovered
+                    ? 'border-amber-500 bg-amber-300/20 text-amber-600'
+                    : 'border-clinical-rim/40 bg-clinical-surface/50 text-transparent hover:border-amber-500'
+              }`}
+            >
+              <span aria-hidden="true">✓</span>
+            </button>
+          );
+        })}
+      </div>
+    );
   }
 
   return (
     <section className={ODONTOGRAM_BAR_CLASSES} aria-label="Odontogram">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div>
-          <h2 className="text-sm font-semibold text-clinical-ink">Odontogram</h2>
-          <p className="ds-floating-label">CH · R/L · Permanent / Deciduous</p>
+      <div className={ODONTOGRAM_PARTS_CLASSES}>
+        <div className={ODONTOGRAM_ARCH_CLASSES}>
+          <svg
+            viewBox="0 0 640 150"
+            className="h-auto w-full rounded-xl bg-clinical-surface/40"
+            role="group"
+            aria-label="Tooth arch"
+          >
+            <defs>
+              <linearGradient id="ds-enamel" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#ffffff" />
+                <stop offset="100%" stopColor="#dbeafe" />
+              </linearGradient>
+              <linearGradient id="ds-root" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#cbd5e1" />
+                <stop offset="100%" stopColor="#94a3b8" />
+              </linearGradient>
+              <linearGradient id="ds-selected-enamel" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#bae6fd" />
+                <stop offset="100%" stopColor="#0284c7" />
+              </linearGradient>
+              <linearGradient id="ds-selected-root" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#7dd3fc" />
+                <stop offset="100%" stopColor="#0369a1" />
+              </linearGradient>
+              <linearGradient id="ds-hover-enamel" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fef3c7" />
+                <stop offset="100%" stopColor="#f59e0b" />
+              </linearGradient>
+              <linearGradient id="ds-hover-root" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fde68a" />
+                <stop offset="100%" stopColor="#d97706" />
+              </linearGradient>
+            </defs>
+            <line
+              x1="320"
+              y1="6"
+              x2="320"
+              y2="144"
+              className="stroke-clinical-rim/20"
+              strokeDasharray="2 5"
+            />
+            {upperArch.map(renderTooth)}
+            {lowerArch.map(renderTooth)}
+          </svg>
         </div>
-        <div
-          className="ds-rim inline-flex rounded-lg p-0.5"
-          role="group"
-          aria-label="Tooth notation"
-        >
-          {(['ch', 'fdi', 'universal'] as const).map(option => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => onNotationChange(option)}
-              aria-pressed={notation === option}
-              className={`rounded-md px-2 py-1 text-[0.65rem] font-medium uppercase outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
-                notation === option
-                  ? 'bg-clinical-accent/20 text-clinical-ink'
-                  : 'text-clinical-muted hover:text-clinical-ink'
-              }`}
+
+        <div className={ODONTOGRAM_MATRIX_CLASSES} role="group" aria-label="Tooth number matrix">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-clinical-ink">
+              {NOTATION_LABELS[notation]}
+            </h2>
+            <div
+              className="ds-rim inline-flex shrink-0 rounded-lg p-0.5"
+              role="group"
+              aria-label="Tooth notation"
             >
-              {option}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className={`mt-2 ${ODONTOGRAM_PARTS_CLASSES}`}>
-        <svg
-          viewBox="0 0 256 112"
-          className="h-[112px] min-w-0 rounded-xl bg-clinical-surface/40"
-          role="group"
-          aria-label="Tooth arch"
-        >
-          <line
-            x1="128"
-            y1="8"
-            x2="128"
-            y2="104"
-            className="stroke-clinical-rim/40"
-            strokeDasharray="2 3"
-          />
-          {UPPER_ARCH.map((tooth, index) => {
-            const isSelected = selected.has(tooth);
-            const x = 8 + index * 15;
-            const y = 22 + (8 - Math.abs(index - 7.5)) * 1.2;
-            const shape = toothShape(tooth);
-            return (
-              <g
-                key={tooth}
-                role="button"
-                tabIndex={readOnly ? -1 : 0}
-                aria-label={`Tooth ${formatTooth(tooth, notation)} (Universal ${tooth})`}
-                aria-pressed={isSelected}
-                onClick={() => toggle(tooth)}
-                onKeyDown={event => handleToothKey(event, tooth)}
-                className="cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-clinical-accent"
-              >
-                <path
-                  d={CROWN_PATHS[shape]}
-                  transform={`translate(${x} ${y})`}
-                  fill={isSelected ? 'var(--clinical-accent, #38bdf8)' : 'transparent'}
-                  fillOpacity={isSelected ? 0.45 : 1}
-                  stroke={isSelected ? 'var(--clinical-accent, #38bdf8)' : 'currentColor'}
-                  strokeWidth="1.2"
-                  className="text-clinical-muted"
-                />
-              </g>
-            );
-          })}
-          {LOWER_ARCH.map((tooth, index) => {
-            const isSelected = selected.has(tooth);
-            const x = 8 + index * 15;
-            const y = 70 - (8 - Math.abs(index - 7.5)) * 1.2;
-            const shape = toothShape(tooth);
-            return (
-              <g
-                key={tooth}
-                role="button"
-                tabIndex={readOnly ? -1 : 0}
-                aria-label={`Tooth ${formatTooth(tooth, notation)} (Universal ${tooth})`}
-                aria-pressed={isSelected}
-                onClick={() => toggle(tooth)}
-                onKeyDown={event => handleToothKey(event, tooth)}
-                className="cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-clinical-accent"
-              >
-                <path
-                  d={CROWN_PATHS[shape]}
-                  transform={`translate(${x} ${y})`}
-                  fill={isSelected ? 'var(--clinical-accent, #38bdf8)' : 'transparent'}
-                  fillOpacity={isSelected ? 0.45 : 1}
-                  stroke={isSelected ? 'var(--clinical-accent, #38bdf8)' : 'currentColor'}
-                  strokeWidth="1.2"
-                  className="text-clinical-muted"
-                />
-              </g>
-            );
-          })}
-        </svg>
-
-        <div className="min-w-0" role="group" aria-label="Tooth number grid">
-          <div className="grid gap-1">
-            {QUADRANT_ORDER.map((quadrant, rowIndex) => {
-              const side = quadrant.endsWith('r') ? 'R' : 'L';
-              return (
-                <div
-                  key={quadrant}
-                  className={`grid grid-cols-[1rem_minmax(10rem,1fr)_1rem] items-center gap-1 ${
-                    rowIndex === 2 ? 'border-t border-clinical-rim/40 pt-1' : ''
+              {NOTATIONS.map(option => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => onNotationChange(option)}
+                  aria-pressed={notation === option}
+                  className={`rounded-md px-2 py-0.5 text-[0.62rem] font-semibold uppercase outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
+                    notation === option
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
                   }`}
                 >
-                  <span
-                    className={`text-center text-[0.6rem] font-bold ${
-                      side === 'R' ? 'text-clinical-accent' : 'text-clinical-muted'
-                    }`}
-                  >
-                    {side === 'R' ? 'R' : ''}
-                  </span>
-                  <div className="relative grid grid-cols-8 gap-0.5">
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-clinical-rim/30"
-                    />
-                    {labels[quadrant].map((label, column) => {
-                      const tooth = QUADRANT_TEETH[quadrant][column]!;
-                      const isSelected = selected.has(tooth);
-                      return (
-                        <button
-                          key={tooth}
-                          type="button"
-                          onClick={() => toggle(tooth)}
-                          aria-label={`Tooth ${label} (Universal ${tooth})`}
-                          aria-pressed={isSelected}
-                          className={`relative h-6 rounded border text-[0.58rem] font-medium tabular-nums outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
-                            isSelected
-                              ? 'border-clinical-accent bg-clinical-accent/20 text-clinical-ink'
-                              : 'border-clinical-rim/40 bg-clinical-surface/50 text-clinical-muted hover:border-clinical-accent hover:text-clinical-ink'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <span
-                    className={`text-center text-[0.6rem] font-bold ${
-                      side === 'L' ? 'text-clinical-accent' : 'text-clinical-muted'
-                    }`}
-                  >
-                    {side === 'L' ? 'L' : ''}
-                  </span>
-                </div>
-              );
-            })}
+                  {NOTATION_LABELS[option]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-[1rem_minmax(0,1fr)_1rem] items-stretch gap-2">
+            <span className="flex items-center justify-center text-xs font-bold text-clinical-accent">
+              R
+            </span>
+            <div className="relative min-w-0">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-clinical-rim/30"
+              />
+              <NumberRow cells={matrix.upper} label="Upper tooth numbers" />
+              <div className="mt-1">
+                <CheckboxRow cells={matrix.upper} label="Upper tooth checkboxes" />
+              </div>
+              <div className="my-1.5 border-t border-clinical-rim/50" aria-hidden="true" />
+              <CheckboxRow cells={matrix.lower} label="Lower tooth checkboxes" />
+              <div className="mt-1">
+                <NumberRow cells={matrix.lower} label="Lower tooth numbers" />
+              </div>
+            </div>
+            <span className="flex items-center justify-center text-xs font-bold text-clinical-accent">
+              L
+            </span>
           </div>
         </div>
 
-        <fieldset className="flex flex-col gap-1 px-1">
-          <legend className="ds-floating-label">Dentition</legend>
-          {(['permanent', 'legacy-deciduous'] as const).map(value => (
-            <label
-              key={value}
-              className="flex items-center gap-1.5 whitespace-nowrap text-xs text-clinical-ink"
-            >
-              <input
-                type="radio"
-                name="odontogram-dentition"
-                value={value}
-                checked={dentitionChoice === value}
-                onChange={() => setDentitionChoice(value)}
-                className="accent-clinical-accent"
-              />
-              {value === 'permanent' ? 'Permanent' : 'Deciduous'}
-            </label>
-          ))}
+        <fieldset className={ODONTOGRAM_DENTITION_CLASSES}>
+          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-clinical-muted">
+            Dentition
+          </legend>
+          <div className="flex flex-col gap-2">
+            {DENTITIONS.map(value => (
+              <label
+                key={value}
+                className="flex items-center gap-1.5 whitespace-nowrap text-xs text-clinical-ink"
+              >
+                <input
+                  type="radio"
+                  name="odontogram-dentition"
+                  value={value}
+                  checked={dentitionChoice === value}
+                  onChange={() => setDentitionChoice(value)}
+                  className="accent-clinical-accent"
+                />
+                {value === 'permanent' ? 'Permanent' : 'Deciduous'}
+              </label>
+            ))}
+          </div>
         </fieldset>
       </div>
 
       {readOnly && (
-        <div className="ds-rim mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-clinical-surface/60 p-2">
+        <div className="ds-rim mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-clinical-surface/60 p-2">
           <span className="text-xs text-clinical-muted">Legacy raw value (read-only):</span>
           <code className="break-all rounded bg-clinical-canvas/70 px-2 py-1 font-mono text-sm text-clinical-ink">
             {tLocationRaw}
