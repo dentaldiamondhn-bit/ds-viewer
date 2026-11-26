@@ -29,9 +29,9 @@ export default function LocalCockpit() {
       setStudies(storedStudies);
       setImages(storedImages);
       setFixtureStudyIds(result.fixtureStudyIds);
-      setSyncMessage(result.skipped
-        ? `Using existing offline mirror (${result.studies} studies, ${result.images} images)`
-        : `Loaded ${result.studies} studies and ${result.images} images from local fixtures`);
+      setSyncMessage(
+        `Loaded ${result.studies} studies and ${result.images} images from local fixtures (${result.removed} stale rows removed)`,
+      );
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : 'unknown error';
       try {
