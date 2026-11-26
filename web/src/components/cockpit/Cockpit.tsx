@@ -1,15 +1,15 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import StudyGrid from '../fmx/StudyGrid.tsx';
-import OdontogramBar from './OdontogramBar.tsx';
-import { resolveLayout } from '../../lib/ds-viewer/layouts.ts';
 import type { ToothNotation } from '../../lib/ds-viewer/notation.ts';
-import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
-import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
+import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
+import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
 import Drawer from './Drawer.tsx';
+import EditorDrawer from './EditorDrawer.tsx';
+import OdontogramBar from './OdontogramBar.tsx';
 import PatientStudyTree from './PatientStudyTree.tsx';
+import StudyViewport from './StudyViewport.tsx';
 import Toolbar from './Toolbar.tsx';
 import { toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
 
@@ -36,6 +36,7 @@ export default function Cockpit({
   const [notation, setNotation] = useState<ToothNotation>('universal');
   const [dentition, setDentition] = useState<Dentition>('permanent');
   const [toothOverrides, setToothOverrides] = useState<Record<string, string>>({});
+  const [annotationOverrides, setAnnotationOverrides] = useState<Record<string, ImageAnnotations>>({});
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -45,7 +46,17 @@ export default function Cockpit({
   const pinnedKey = fixtureStudyIds.join('|');
   const pinnedIds = useMemo(() => new Set(fixtureStudyIds), [pinnedKey]);
   const visibleStudies = useMemo(() => filterVisibleStudies(studies), [studies]);
-  const visibleImages = useMemo(() => filterVisibleImages(images), [images]);
+  const visibleImages = useMemo(
+    () => filterVisibleImages(images).map(image => {
+      const saved = annotationOverrides[image.imageId];
+      return saved ? { ...image, annotations: saved } : image;
+    }),
+    [images, annotationOverrides],
+  );
+  const pinnedStudies = useMemo(
+    () => visibleStudies.filter(study => pinnedIds.has(study.studyId)),
+    [visibleStudies, pinnedIds],
+  );
   const activeStudy = visibleStudies.find(study => study.studyId === selectedStudyId) ?? null;
   const studyImages = useMemo(
     () => visibleImages.filter(image => image.studyId === selectedStudyId),
@@ -197,26 +208,19 @@ export default function Cockpit({
               }}
             />
 
-            {activeStudy && studyImages.length > 0 ? (
-              <div onDoubleClick={() => activeImage && setEditorOpen(true)}>
-                <StudyGrid
-                  study={activeStudy}
-                  images={studyImages}
-                  selectedImageId={selectedImageId}
-                  onSelect={setSelectedImageId}
-                />
-                <p className="ds-floating-label mt-2">
-                  Double-click a radiograph to edit · {resolveLayout(activeStudy.sAlignment).label}
-                  {slideshow ? ' · Slideshow running' : ''}
-                </p>
-              </div>
-            ) : (
-              <div className="ds-glass rounded-2xl p-8 text-center text-sm text-clinical-muted">
-                {visibleStudies.length === 0
-                  ? 'No studies are available offline yet.'
-                  : 'Select a study from Recent History to load its radiographs.'}
-              </div>
-            )}
+            <StudyViewport
+              study={activeStudy}
+              images={studyImages}
+              selectedImageId={selectedImageId}
+              pinnedStudies={pinnedStudies}
+              onSelect={setSelectedImageId}
+              onEdit={(imageId) => {
+                setSelectedImageId(imageId);
+                setEditorOpen(true);
+              }}
+              onOpenStudy={openStudy}
+            />
+            {slideshow && <p className="ds-floating-label">Slideshow running.</p>}
           </section>
 
           <div className="hidden min-h-0 lg:block">{inspectorPanel}</div>
@@ -231,23 +235,14 @@ export default function Cockpit({
       </Drawer>
 
       {editorOpen && activeImage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="X-ray editor">
-          <div className="ds-glass max-h-full w-full max-w-5xl overflow-y-auto rounded-2xl p-5">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold text-clinical-ink">X-ray editor — {activeImage.imageId}</h2>
-              <button
-                type="button"
-                onClick={() => setEditorOpen(false)}
-                className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink"
-              >
-                Close
-              </button>
-            </div>
-            <p className="mt-4 rounded-xl bg-black/80 p-8 text-center text-sm text-white/80">
-              Canvas editor placeholder — the full enhancement pipeline is mounted in the next integration step.
-            </p>
-          </div>
-        </div>
+        <EditorDrawer
+          image={activeImage}
+          mode={mode}
+          onClose={() => setEditorOpen(false)}
+          onSaved={(annotations) => {
+            setAnnotationOverrides(current => ({ ...current, [activeImage.imageId]: annotations }));
+          }}
+        />
       )}
     </main>
   );
