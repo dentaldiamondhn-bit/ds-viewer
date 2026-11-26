@@ -1,10 +1,37 @@
-import { groupBySlot, resolveLayout, type SortableImage } from '../../lib/ds-viewer/layouts.ts';
+import {
+  groupBySlot,
+  resolveLayout,
+  type LayoutDefinition,
+  type SortableImage,
+} from '../../lib/ds-viewer/layouts.ts';
 import { filterVisibleImages } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage } from '../../lib/ds-viewer/types.ts';
 
 export interface ImageSlotGroup {
   slot: number;
   images: ClinicImage[];
+}
+
+/** Exact templates expose every numbered slot; the responsive fallback does not. */
+export function templateSlots(layout: LayoutDefinition): number[] {
+  if (layout.kind === 'responsive' || layout.slots <= 0) return [];
+  return Array.from({ length: layout.slots }, (_, index) => index);
+}
+
+/** Overlay real image groups onto the template, keeping ascending stable slots. */
+export function mergeTemplateSlots(
+  layout: LayoutDefinition,
+  grouped: readonly ImageSlotGroup[],
+): ImageSlotGroup[] {
+  const bySlot = new Map(grouped.map(group => [group.slot, group]));
+  const indices = new Set([
+    ...templateSlots(layout),
+    ...grouped.map(group => group.slot),
+  ]);
+
+  return [...indices]
+    .sort((a, b) => a - b)
+    .map(slot => ({ slot, images: bySlot.get(slot)?.images ?? [] }));
 }
 
 /**
