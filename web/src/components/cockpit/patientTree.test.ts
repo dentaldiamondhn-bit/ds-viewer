@@ -42,6 +42,15 @@ test('groups sort by pinned count then patient name, with pinned studies first',
   assert.equal(groups[0]?.fixtureCount, 2);
 });
 
+test('reverseOrder flips patient and study order without changing grouping', () => {
+  const groups = buildPatientTree(STUDIES, []);
+  assert.deepEqual(groups.map(group => group.key), ['legacy-10', 'legacy-20']);
+
+  const reversed = buildPatientTree(STUDIES, [], true);
+  assert.deepEqual(reversed.map(group => group.key), ['legacy-20', 'legacy-10']);
+  assert.deepEqual(reversed[0]?.studies.map(study => study.studyId), ['legacy-20-4', 'legacy-20-3']);
+});
+
 test('ISO timestamps are rendered in a stable clinical format', () => {
   assert.equal(formatStudyTimestamp('2026-01-02T03:04:05'), '2026-01-02 03:04:05');
 });

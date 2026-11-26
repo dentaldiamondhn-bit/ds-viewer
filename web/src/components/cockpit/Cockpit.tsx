@@ -13,8 +13,8 @@ import {
   COCKPIT_INNER_CLASSES,
   COCKPIT_SHELL_CLASSES,
   COCKPIT_TOOLBAR_CLASSES,
-  COCKPIT_WORKSPACE_CLASSES,
   WORKSTATION_CLASSES,
+  workspaceClasses,
 } from './layoutClasses.ts';
 import OdontogramBar from './OdontogramBar.tsx';
 import PatientStudyTree from './PatientStudyTree.tsx';
@@ -52,6 +52,11 @@ export default function Cockpit({
   const [editorOpen, setEditorOpen] = useState(false);
   const [slideshow, setSlideshow] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [leftVisible, setLeftVisible] = useState(true);
+  const [rightVisible, setRightVisible] = useState(true);
+  const [odontogramVisible, setOdontogramVisible] = useState(true);
+  const [reverseOrder, setReverseOrder] = useState(false);
+  const [tiled, setTiled] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const pinnedKey = fixtureStudyIds.join('|');
@@ -121,6 +126,7 @@ export default function Cockpit({
 
   function handleAction(id: string) {
     const action = toolbarActions(mode, activeImage !== null).find(item => item.id === id);
+    if (id === 'search') return;
     if (id === 'refresh') {
       onRefresh();
       setStatusMessage('Studies refreshed.');
@@ -136,6 +142,40 @@ export default function Cockpit({
     }
     if (id === 'print') {
       window.print();
+      return;
+    }
+    if (id === 'flip-order') {
+      setReverseOrder(value => !value);
+      setStatusMessage('Patient order flipped.');
+      return;
+    }
+    if (id === 'tile-grid') {
+      setTiled(value => !value);
+      setStatusMessage(tiled ? 'Tile grid restored.' : 'Dense tile grid enabled.');
+      return;
+    }
+    if (id === 'toggle-left') {
+      setLeftVisible(value => !value);
+      return;
+    }
+    if (id === 'toggle-right') {
+      setRightVisible(value => !value);
+      return;
+    }
+    if (id === 'toggle-odontogram') {
+      setOdontogramVisible(value => !value);
+      return;
+    }
+    if (id === 'reset-view') {
+      setLeftVisible(true);
+      setRightVisible(true);
+      setOdontogramVisible(true);
+      setReverseOrder(false);
+      setTiled(false);
+      setLeftDrawerOpen(false);
+      setRightDrawerOpen(false);
+      setSlideshow(false);
+      setStatusMessage('View reset.');
       return;
     }
     setStatusMessage(
@@ -155,6 +195,7 @@ export default function Cockpit({
       studies={visibleStudies}
       selectedStudyId={selectedStudyId}
       fixtureStudyIds={fixtureStudyIds}
+      reverseOrder={reverseOrder}
       query={searchQuery}
       onQueryChange={setSearchQuery}
       onSelectStudy={openStudy}
@@ -210,19 +251,21 @@ export default function Cockpit({
           </div>
         </div>
 
-        <div className={COCKPIT_WORKSPACE_CLASSES}>
-          <div className="hidden min-h-0 lg:block">{historyPanel}</div>
+        <div className={workspaceClasses(leftVisible, rightVisible)}>
+          {leftVisible && <div className="hidden min-h-0 lg:block">{historyPanel}</div>}
 
           <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
-            <OdontogramBar
-              tLocationRaw={tLocationRaw}
-              dentition={dentition}
-              notation={notation}
-              onNotationChange={setNotation}
-              onCommit={(raw) => {
-                if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
-              }}
-            />
+            {odontogramVisible && (
+              <OdontogramBar
+                tLocationRaw={tLocationRaw}
+                dentition={dentition}
+                notation={notation}
+                onNotationChange={setNotation}
+                onCommit={(raw) => {
+                  if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
+                }}
+              />
+            )}
 
             <StudyViewport
               study={activeStudy}
@@ -235,11 +278,12 @@ export default function Cockpit({
                 setEditorOpen(true);
               }}
               onOpenStudy={openStudy}
+              tileLayout={tiled}
             />
             {slideshow && <p className="ds-floating-label">Slideshow running.</p>}
           </section>
 
-          <div className="hidden min-h-0 lg:block">{inspectorPanel}</div>
+          {rightVisible && <div className="hidden min-h-0 lg:block">{inspectorPanel}</div>}
         </div>
       </div>
 

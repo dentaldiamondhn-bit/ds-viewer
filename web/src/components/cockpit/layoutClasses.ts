@@ -23,6 +23,20 @@ export const TOOLBAR_DIVIDER_CLASSES =
 export const COCKPIT_WORKSPACE_CLASSES =
   'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]';
 
+/** Literal grid variants keep Tailwind's scanner happy when panes are hidden. */
+export function workspaceClasses(leftVisible: boolean, rightVisible: boolean): string {
+  if (leftVisible && rightVisible) {
+    return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]';
+  }
+  if (leftVisible) {
+    return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)]';
+  }
+  if (rightVisible) {
+    return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_18rem]';
+  }
+  return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)]';
+}
+
 export const HISTORY_CARD_CLASSES =
   'ds-glass flex max-h-full flex-col rounded-2xl p-4 lg:h-full lg:flex lg:flex-col lg:min-h-0';
 

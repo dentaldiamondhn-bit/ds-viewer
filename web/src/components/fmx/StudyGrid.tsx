@@ -12,6 +12,7 @@ export interface StudyGridProps {
   selectedImageId: string | null;
   onSelect: (imageId: string) => void;
   className?: string;
+  tileLayout?: boolean;
 }
 
 export default function StudyGrid({
@@ -20,10 +21,12 @@ export default function StudyGrid({
   selectedImageId,
   onSelect,
   className = 'ds-glass rounded-2xl p-5 sm:p-6',
+  tileLayout = false,
 }: StudyGridProps) {
   const layout = resolveLayout(study.sAlignment);
   const slots = getSlotImages(images, study.sAlignment);
   const responsive = layout.kind === 'responsive';
+  const tileAspect = tileLayout ? 'aspect-square' : 'aspect-[4/3]';
   const gridStyle: CSSProperties | undefined = responsive ? undefined : {
     gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`,
     gridTemplateRows: `repeat(${layout.rows}, auto)`,
@@ -44,7 +47,9 @@ export default function StudyGrid({
         </p>
       ) : (
         <div
-          className={`mt-4 grid gap-3 ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
+          className={`mt-4 grid ${tileLayout ? 'gap-2' : 'gap-3'} ${
+            responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''
+          }`}
           style={gridStyle}
         >
           {slots.map((slot, index) => {
@@ -72,7 +77,7 @@ export default function StudyGrid({
                       <div
                         role="img"
                         aria-label={`Image unavailable: ${label}`}
-                        className="ds-radiograph flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 text-center text-white"
+                        className={`ds-radiograph flex ${tileAspect} w-full flex-col items-center justify-center gap-1 text-center text-white`}
                       >
                         <span className="text-sm font-medium">Image unavailable</span>
                         <span className="text-xs text-white/70">No JPEG synced for this row</span>
@@ -82,7 +87,7 @@ export default function StudyGrid({
                         src={active.publicUrl}
                         alt={`Radiograph: ${label}`}
                         loading="lazy"
-                        className="ds-radiograph aspect-[4/3] w-full object-contain"
+                        className={`ds-radiograph ${tileAspect} w-full object-contain`}
                       />
                     )}
                   </button>

@@ -15,6 +15,7 @@ export interface PatientStudyTreeProps {
   studies: readonly ClinicStudy[];
   selectedStudyId: string | null;
   fixtureStudyIds: readonly string[];
+  reverseOrder?: boolean;
   query: string;
   onQueryChange: (value: string) => void;
   onSelectStudy: (studyId: string) => void;
@@ -25,6 +26,7 @@ export default function PatientStudyTree({
   studies,
   selectedStudyId,
   fixtureStudyIds,
+  reverseOrder = false,
   query,
   onQueryChange,
   onSelectStudy,
@@ -32,8 +34,8 @@ export default function PatientStudyTree({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const pinned = useMemo(() => new Set(fixtureStudyIds), [fixtureStudyIds.join('|')]);
   const groups = useMemo(
-    () => filterPatientTree(buildPatientTree(studies, fixtureStudyIds), query),
-    [studies, fixtureStudyIds.join('|'), query],
+    () => filterPatientTree(buildPatientTree(studies, fixtureStudyIds, reverseOrder), query),
+    [studies, fixtureStudyIds.join('|'), reverseOrder, query],
   );
 
   function toggleGroup(key: string) {

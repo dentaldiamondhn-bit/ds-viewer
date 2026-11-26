@@ -17,6 +17,7 @@ export interface StudyViewportProps {
   onSelect: (imageId: string) => void;
   onEdit: (imageId: string) => void;
   onOpenStudy: (studyId: string) => void;
+  tileLayout?: boolean;
 }
 
 /** Center pane: active study grid, selection, double-click editing and empty state. */
@@ -28,6 +29,7 @@ export default function StudyViewport({
   onSelect,
   onEdit,
   onOpenStudy,
+  tileLayout = false,
 }: StudyViewportProps) {
   if (!study || images.length === 0) {
     return (
@@ -72,6 +74,7 @@ export default function StudyViewport({
         selectedImageId={selectedImageId}
         onSelect={onSelect}
         className={RADIOGRAPH_CARD_CLASSES}
+        tileLayout={tileLayout}
       />
       <p className="ds-floating-label mt-2">
         Double-click a radiograph to edit · {resolveLayout(study.sAlignment).label}

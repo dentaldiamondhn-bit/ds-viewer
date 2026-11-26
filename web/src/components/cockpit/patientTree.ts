@@ -20,18 +20,25 @@ export function formatStudyTimestamp(value: string): string {
   return trimmed.replace('T', ' ');
 }
 
-function compareStudies(pinned: ReadonlySet<string>) {
-  return (a: ClinicStudy, b: ClinicStudy): number =>
+function compareStudies(pinned: ReadonlySet<string>, reverseOrder: boolean) {
+  const direction = reverseOrder ? -1 : 1;
+  return (a: ClinicStudy, b: ClinicStudy): number => direction * (
     Number(pinned.has(b.studyId)) - Number(pinned.has(a.studyId)) ||
     a.studyDate.localeCompare(b.studyDate) ||
     a.legacyStudyId - b.legacyStudyId ||
-    a.studyId.localeCompare(b.studyId);
+    a.studyId.localeCompare(b.studyId)
+  );
+}
+
+function compareGroups(a: PatientGroup, b: PatientGroup): number {
+  return b.fixtureCount - a.fixtureCount || a.label.localeCompare(b.label);
 }
 
 /** Group by legacy patient id; pinned groups and studies float to the top. */
 export function buildPatientTree(
   studies: readonly ClinicStudy[],
   fixtureStudyIds: readonly string[],
+  reverseOrder = false,
 ): PatientGroup[] {
   const pinned = new Set(fixtureStudyIds);
   const groups = new Map<number, PatientGroup>();
@@ -54,8 +61,11 @@ export function buildPatientTree(
   }
 
   return [...groups.values()]
-    .map(group => ({ ...group, studies: [...group.studies].sort(compareStudies(pinned)) }))
-    .sort((a, b) => b.fixtureCount - a.fixtureCount || a.label.localeCompare(b.label));
+    .map(group => ({
+      ...group,
+      studies: [...group.studies].sort(compareStudies(pinned, reverseOrder)),
+    }))
+    .sort((a, b) => reverseOrder ? -compareGroups(a, b) : compareGroups(a, b));
 }
 
 /** Case-insensitive search over patient ID, last name and first name. */

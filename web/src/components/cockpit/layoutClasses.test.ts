@@ -6,6 +6,7 @@ import {
   COCKPIT_TOOLBAR_CLASSES,
   COCKPIT_MENUBAR_CLASSES,
   COCKPIT_WORKSPACE_CLASSES,
+  workspaceClasses,
   HISTORY_CARD_CLASSES,
   HISTORY_HEADER_CLASSES,
   HISTORY_SEARCH_CLASSES,
@@ -42,6 +43,18 @@ test('scroll class contracts lock the desktop shell without trapping mobile flow
   assertClasses(COCKPIT_INNER_CLASSES, ['lg:h-full', 'lg:min-h-0']);
   assertClasses(COCKPIT_TOOLBAR_CLASSES, ['shrink-0']);
   assertClasses(COCKPIT_WORKSPACE_CLASSES, ['lg:flex-1', 'lg:min-h-0']);
+});
+
+test('workspace variants keep the visible panes viewport-locked', () => {
+  const both = workspaceClasses(true, true);
+  const leftOnly = workspaceClasses(true, false);
+  const rightOnly = workspaceClasses(false, true);
+  const centreOnly = workspaceClasses(false, false);
+
+  assertClasses(both, ['lg:flex-1', 'lg:min-h-0', 'lg:grid-cols-[15rem_minmax(0,1fr)_18rem]']);
+  assertClasses(leftOnly, ['lg:flex-1', 'lg:min-h-0', 'lg:grid-cols-[15rem_minmax(0,1fr)]']);
+  assertClasses(rightOnly, ['lg:flex-1', 'lg:min-h-0', 'lg:grid-cols-[minmax(0,1fr)_18rem]']);
+  assertClasses(centreOnly, ['lg:flex-1', 'lg:min-h-0', 'lg:grid-cols-[minmax(0,1fr)]']);
 });
 
 test('menu bar and action toolbar keep the fixed clinical chrome size', () => {
