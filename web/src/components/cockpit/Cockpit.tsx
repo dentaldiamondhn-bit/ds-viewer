@@ -295,6 +295,7 @@ export default function Cockpit({
             <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
               {odontogramVisible && (
                 <OdontogramBar
+                  key={selectedImageId ?? 'no-image'}
                   tLocationRaw={tLocationRaw}
                   dentition={dentition}
                   notation={notation}

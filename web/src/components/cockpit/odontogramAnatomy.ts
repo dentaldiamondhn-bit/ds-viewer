@@ -20,10 +20,16 @@ export interface AnatomyCell {
 export interface AnatomicalPlacement {
   key: string;
   shape: ToothShape;
+  arch: 'upper' | 'lower';
   x: number;
   y: number;
   transform: string;
   tooth: AnatomicalTooth;
+}
+
+export interface VerticalBounds {
+  top: number;
+  bottom: number;
 }
 
 const CROWN_PATHS: Record<ToothShape, string> = {
@@ -33,31 +39,39 @@ const CROWN_PATHS: Record<ToothShape, string> = {
   molar: 'M-18 4 Q-13 -3 -6 2 Q0 -4 6 2 Q13 -3 18 4 L17 24 Q0 32 -17 24 Z',
 };
 
+/** Local crown y-extents, used to keep upper and lower crowns from overlapping. */
+const CROWN_Y_EXTENT: Record<ToothShape, { min: number; max: number }> = {
+  incisor: { min: -2, max: 27 },
+  canine: { min: -6, max: 29 },
+  premolar: { min: -2, max: 30 },
+  molar: { min: -4, max: 32 },
+};
+
 const ROOTS: Record<ToothShape, { upper: readonly string[]; lower: readonly string[] }> = {
   incisor: {
-    upper: ['M-4 23 Q-5 40 -1 55 Q0 59 1 55 Q5 40 4 23 Z'],
-    lower: ['M-4 23 Q-5 42 -1 58 Q0 62 1 58 Q5 42 4 23 Z'],
+    upper: ['M-4 23 Q-5 34 -1 43 Q0 47 1 43 Q5 34 4 23 Z'],
+    lower: ['M-4 23 Q-5 36 -1 44 Q0 47 1 44 Q5 36 4 23 Z'],
   },
   canine: {
-    upper: ['M-5 24 Q-6 52 -1 73 Q0 78 1 73 Q6 52 5 24 Z'],
-    lower: ['M-5 24 Q-6 54 -1 75 Q0 80 1 75 Q6 54 5 24 Z'],
+    upper: ['M-5 24 Q-6 40 -1 48 Q0 50 1 48 Q6 40 5 24 Z'],
+    lower: ['M-5 24 Q-6 40 -1 48 Q0 50 1 48 Q6 40 5 24 Z'],
   },
   premolar: {
     upper: [
-      'M-10 24 Q-12 40 -7 56 Q-3 46 -3 24 Z',
-      'M3 24 Q3 46 7 56 Q12 40 10 24 Z',
+      'M-10 24 Q-12 35 -7 46 Q-3 38 -3 24 Z',
+      'M3 24 Q3 38 7 46 Q12 35 10 24 Z',
     ],
-    lower: ['M-4 24 Q-5 46 -1 62 Q0 66 1 62 Q5 46 4 24 Z'],
+    lower: ['M-4 24 Q-5 37 -1 46 Q0 49 1 46 Q5 37 4 24 Z'],
   },
   molar: {
     upper: [
-      'M-16 25 Q-19 41 -14 57 Q-9 46 -9 25 Z',
-      'M-5 25 Q-6 48 0 63 Q6 48 5 25 Z',
-      'M9 25 Q9 46 14 57 Q19 41 16 25 Z',
+      'M-16 25 Q-18 37 -14 48 Q-9 40 -9 25 Z',
+      'M-5 25 Q-6 40 0 52 Q6 40 5 25 Z',
+      'M9 25 Q9 40 14 48 Q18 37 16 25 Z',
     ],
     lower: [
-      'M-14 25 Q-17 46 -10 60 Q-4 47 -4 25 Z',
-      'M4 25 Q4 47 10 60 Q17 46 14 25 Z',
+      'M-14 25 Q-16 38 -10 48 Q-4 39 -4 25 Z',
+      'M4 25 Q4 39 10 48 Q16 38 14 25 Z',
     ],
   },
 };
@@ -69,21 +83,21 @@ const CROWN_WIDTHS: Record<ToothShape, number> = {
   molar: 36,
 };
 
-const ROOT_HEIGHTS: Record<ToothShape, number> = {
-  incisor: 56,
-  canine: 78,
-  premolar: 56,
-  molar: 63,
+const ROOT_HEIGHTS: Record<ToothShape, { upper: number; lower: number }> = {
+  incisor: { upper: 47, lower: 47 },
+  canine: { upper: 50, lower: 50 },
+  premolar: { upper: 46, lower: 49 },
+  molar: { upper: 52, lower: 48 },
 };
 
-/** Upper molars show three roots; lower molars and premolars bifurcate. */
+/** Upper molars show three roots; lower molars and lower premolars bifurcate. */
 export function anatomicalTooth(shape: ToothShape, arch: 'upper' | 'lower'): AnatomicalTooth {
   return {
     shape,
     crownPath: CROWN_PATHS[shape],
     rootPaths: ROOTS[shape][arch],
     crownWidth: CROWN_WIDTHS[shape],
-    rootHeight: ROOT_HEIGHTS[shape],
+    rootHeight: ROOT_HEIGHTS[shape][arch],
   };
 }
 
@@ -91,7 +105,15 @@ function rounded(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-/** Positions are mirrored around x=320; upper crowns face the occlusal line. */
+/** Screen bounds of the crown after the arch's vertical transform. */
+export function crownBounds(placement: AnatomicalPlacement): VerticalBounds {
+  const extent = CROWN_Y_EXTENT[placement.shape];
+  return placement.arch === 'upper'
+    ? { top: placement.y - extent.max, bottom: placement.y - extent.min }
+    : { top: placement.y + extent.min, bottom: placement.y + extent.max };
+}
+
+/** Anchors are mirrored around x=320 and curve toward the occlusal line at the incisors. */
 export function anatomicalArch(
   cells: readonly AnatomyCell[],
   arch: 'upper' | 'lower',
@@ -106,11 +128,12 @@ export function anatomicalArch(
     const x = rounded(margin + index * step);
     const distance = middle === 0 ? 0 : Math.abs(index - middle) / middle;
     const y = arch === 'upper'
-      ? rounded(92 - distance * 14)
-      : rounded(56 + distance * 8);
+      ? rounded(84 - distance * 12)
+      : rounded(94 + distance * 6);
     return {
       key: cell.key,
       shape: cell.shape,
+      arch,
       x,
       y,
       transform: arch === 'upper'

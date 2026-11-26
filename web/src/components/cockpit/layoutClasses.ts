@@ -63,15 +63,15 @@ export const ODONTOGRAM_CLASSES = 'ds-glass shrink-0 rounded-2xl p-3 sm:p-4';
 
 export const ODONTOGRAM_BAR_CLASSES = 'ds-glass w-full shrink-0 rounded-2xl p-3 sm:p-4';
 
-/** Full-width three-section strip: anatomical arch, cross-hair matrix, dentition radios. */
+/** Full-width three-section strip on desktop; stacks cleanly on narrow screens. */
 export const ODONTOGRAM_PARTS_CLASSES =
-  'flex w-full items-center justify-between gap-6';
+  'flex w-full flex-col items-stretch gap-3 xl:flex-row xl:items-center xl:justify-between xl:gap-6';
 
-export const ODONTOGRAM_ARCH_CLASSES = 'w-[52%] min-w-0';
+export const ODONTOGRAM_ARCH_CLASSES = 'w-full min-w-0 xl:w-[52%]';
 
-export const ODONTOGRAM_MATRIX_CLASSES = 'w-[36%] min-w-0';
+export const ODONTOGRAM_MATRIX_CLASSES = 'w-full min-w-0 xl:w-[36%]';
 
-export const ODONTOGRAM_DENTITION_CLASSES = 'w-[12%] min-w-0';
+export const ODONTOGRAM_DENTITION_CLASSES = 'w-full min-w-0 xl:w-[12%]';
 
 export const STUDY_VIEWPORT_EMPTY_CLASSES =
   'ds-glass flex min-h-[24rem] flex-col items-center justify-center rounded-2xl p-8 text-center lg:min-h-0 lg:flex-1 lg:overflow-y-auto';

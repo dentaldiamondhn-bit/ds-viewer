@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANATOMICAL_VIEWBOX, anatomicalArch, anatomicalTooth } from './odontogramAnatomy.ts';
+import {
+  ANATOMICAL_VIEWBOX,
+  anatomicalArch,
+  anatomicalTooth,
+  crownBounds,
+} from './odontogramAnatomy.ts';
 import { quadrantMatrix } from './quadrantMatrix.ts';
 
 test('anatomical tooth geometry differentiates crowns and root bifurcations', () => {
@@ -54,6 +59,21 @@ test('arch curvature brings incisors toward the occlusal line', () => {
   assert.ok(upper[8]!.y > upper[15]!.y);
   assert.ok(lower[7]!.y < lower[0]!.y);
   assert.ok(lower[8]!.y < lower[15]!.y);
+});
+
+test('upper and lower crowns face each other without overlapping', () => {
+  const matrix = quadrantMatrix('ch', 'permanent');
+  const upper = anatomicalArch(matrix.upper, 'upper');
+  const lower = anatomicalArch(matrix.lower, 'lower');
+
+  const upperBounds = upper.map(crownBounds);
+  const lowerBounds = lower.map(crownBounds);
+  const upperBottom = Math.max(...upperBounds.map(bounds => bounds.bottom));
+  const lowerTop = Math.min(...lowerBounds.map(bounds => bounds.top));
+
+  assert.ok(upperBottom < lowerTop, `upper bottom ${upperBottom} must precede lower top ${lowerTop}`);
+  assert.ok(lowerTop - upperBottom <= 12, 'occlusal gap should remain visually tight');
+  assert.ok([...upperBounds, ...lowerBounds].every(bounds => bounds.top >= 0 && bounds.bottom <= 150));
 });
 
 test('deciduous arch lays out ten primary teeth per arch with matching keys', () => {
