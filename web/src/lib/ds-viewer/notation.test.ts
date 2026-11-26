@@ -34,6 +34,25 @@ test('formatTooth honours the display toggle without changing storage', () => {
   assert.equal(formatTooth(3, 'fdi'), '13');
 });
 
+test('CH/Palmer notation repeats digits 1-8 in each quadrant', () => {
+  assert.equal(formatTooth(1, 'ch'), '1');
+  assert.equal(formatTooth(8, 'ch'), '8');
+  assert.equal(formatTooth(9, 'ch'), '1');
+  assert.equal(formatTooth(16, 'ch'), '8');
+});
+
+test('CH notation covers all 32 Universal teeth without gaps', () => {
+  for (let tooth = 1; tooth <= 32; tooth++) {
+    assert.equal(formatTooth(tooth, 'ch'), String(((tooth - 1) % 8) + 1));
+  }
+});
+
+test('notation toggle changes labels without changing the Universal tooth', () => {
+  assert.equal(formatTooth(3, 'universal'), '3');
+  assert.equal(formatTooth(3, 'fdi'), '13');
+  assert.equal(formatTooth(3, 'ch'), '3');
+});
+
 test('invalid codes are rejected', () => {
   assert.throws(() => universalToFdi(0), /out of range/);
   assert.throws(() => universalToFdi(33), /out of range/);

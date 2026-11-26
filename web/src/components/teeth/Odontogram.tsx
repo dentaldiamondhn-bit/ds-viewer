@@ -58,7 +58,7 @@ export default function Odontogram({ tLocationRaw, notation, onCommit }: Odontog
           </p>
         </div>
         <div className="ds-rim inline-flex rounded-lg p-0.5" role="group" aria-label="Tooth notation">
-          {(['universal', 'fdi'] as const).map(option => (
+          {(['ch', 'fdi', 'universal'] as const).map(option => (
             <button
               key={option}
               type="button"
@@ -70,7 +70,7 @@ export default function Odontogram({ tLocationRaw, notation, onCommit }: Odontog
                   : 'text-clinical-muted hover:text-clinical-ink'
               }`}
             >
-              {option === 'universal' ? 'Universal' : 'FDI'}
+              {option === 'universal' ? 'Universal' : option === 'fdi' ? 'FDI' : 'CH'}
             </button>
           ))}
         </div>

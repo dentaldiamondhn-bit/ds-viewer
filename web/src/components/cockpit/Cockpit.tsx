@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import StudyGrid from '../fmx/StudyGrid.tsx';
-import Odontogram from '../teeth/Odontogram.tsx';
+import OdontogramBar from './OdontogramBar.tsx';
 import { resolveLayout } from '../../lib/ds-viewer/layouts.ts';
 import type { ToothNotation } from '../../lib/ds-viewer/notation.ts';
 import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
@@ -187,47 +187,15 @@ export default function Cockpit({
           <div className="hidden min-h-0 lg:block">{historyPanel}</div>
 
           <section className="min-w-0 space-y-3" aria-label="Clinical workstation">
-            <div className="ds-glass rounded-2xl p-3" aria-label="Odontogram">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-clinical-ink">Odontogram</h2>
-                  <p className="ds-floating-label">CH · R/L · Permanent / Deciduous</p>
-                </div>
-                <div className="ds-rim flex items-center gap-1 rounded-lg p-0.5" role="group" aria-label="Tooth notation">
-                  {(['universal', 'fdi'] as const).map(value => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setNotation(value)}
-                      aria-pressed={notation === value}
-                      className={`rounded-md px-2 py-1 text-[0.65rem] uppercase outline-none ${
-                        notation === value ? 'bg-clinical-accent/20 text-clinical-ink' : 'text-clinical-muted'
-                      }`}
-                    >
-                      {value}
-                    </button>
-                  ))}
-                </div>
-                <select
-                  aria-label="Dentition"
-                  value={dentition}
-                  onChange={event => setDentition(event.target.value as Dentition)}
-                  className="ds-rim rounded-lg bg-clinical-surface/60 px-2 py-1 text-xs text-clinical-ink"
-                >
-                  <option value="permanent">Permanent</option>
-                  <option value="legacy-deciduous">Deciduous</option>
-                </select>
-              </div>
-              <div className="mt-2 overflow-x-auto">
-                <Odontogram
-                  tLocationRaw={tLocationRaw}
-                  notation={notation}
-                  onCommit={(raw) => {
-                    if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
-                  }}
-                />
-              </div>
-            </div>
+            <OdontogramBar
+              tLocationRaw={tLocationRaw}
+              dentition={dentition}
+              notation={notation}
+              onNotationChange={setNotation}
+              onCommit={(raw) => {
+                if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
+              }}
+            />
 
             {activeStudy && studyImages.length > 0 ? (
               <div onDoubleClick={() => activeImage && setEditorOpen(true)}>
