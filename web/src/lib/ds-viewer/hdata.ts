@@ -24,6 +24,9 @@ export interface StudyRow {
   SDeleted: number | null;
   FirstName?: string | null;
   LastName?: string | null;
+  /** Selected alongside the study for cockpit display; absent in older callers. */
+  PatientNo?: string | null;
+  SComments?: string | null;
 }
 
 export interface ImageRow {
@@ -52,6 +55,14 @@ export interface ResolvedImage extends ImageRow {
 
 export function openHData(dbPath: string): DatabaseSync {
   return new DatabaseSync(dbPath, { readOnly: true });
+}
+
+/** Non-deleted patient rows in stable legacy order. */
+export function listPatients(db: DatabaseSync): PatientRow[] {
+  return db.prepare(
+    'SELECT PatientID, PatientNo, FirstName, LastName, PDeleted FROM Patient ' +
+    'WHERE COALESCE(PDeleted, 0) = 0 ORDER BY PatientID',
+  ).all().map((row) => ({ ...row })) as unknown as PatientRow[];
 }
 
 /** Build the legacy relative path for one image. */
@@ -87,7 +98,7 @@ export function listStudies(db: DatabaseSync, query: StudyQuery = {}): StudyRow[
     params.push(query.patientId);
   }
   const sql =
-    'SELECT s.*, p.FirstName, p.LastName FROM Study s ' +
+    'SELECT s.*, p.FirstName, p.LastName, p.PatientNo FROM Study s ' +
     'JOIN Patient p ON p.PatientID = s.PatientID ' +
     (where.length ? `WHERE ${where.join(' AND ')} ` : '') +
     'ORDER BY s.StudyDate, s.StudyID';
