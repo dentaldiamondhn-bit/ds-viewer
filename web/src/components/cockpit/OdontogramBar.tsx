@@ -8,6 +8,7 @@ import {
   type Dentition,
 } from '../../lib/ds-viewer/tlocation.ts';
 import { displayTeeth } from '../teeth/Odontogram.teeth.ts';
+import { ODONTOGRAM_QUADRANTS } from './odontogramQuadrants.ts';
 
 export interface OdontogramBarProps {
   tLocationRaw: string;
@@ -17,13 +18,7 @@ export interface OdontogramBarProps {
   onCommit: (raw: string) => void;
 }
 
-// Screen order: R side 8-1, L side 1-8. Internal storage remains Universal.
-const UPPER_LEFT = [8, 7, 6, 5, 4, 3, 2, 1];
-const UPPER_RIGHT = [9, 10, 11, 12, 13, 14, 15, 16];
-const LOWER_LEFT = [32, 31, 30, 29, 28, 27, 26, 25];
-const LOWER_RIGHT = [17, 18, 19, 20, 21, 22, 23, 24];
-
-/** Wide tooth-selection bar: CH/FDI/Universal display over 33-char storage. */
+/** Compact tooth-selection arch: CH/FDI/Universal display over 33-char storage. */
 export default function OdontogramBar({
   tLocationRaw,
   dentition,
@@ -99,57 +94,35 @@ export default function OdontogramBar({
           </code>
         </div>
       ) : (
-        <div className="mt-3 overflow-x-auto">
-          <div className="mx-auto max-w-3xl space-y-1">
-            <MarkerRow />
-            <ToothRow teeth={UPPER_LEFT} />
-            <ToothRow teeth={UPPER_RIGHT} />
-            <div className="flex items-center gap-2 py-0.5" aria-hidden="true">
-              <span className="h-px flex-1 bg-clinical-rim/40" />
-              <span className="ds-floating-label text-[0.6rem] uppercase">Occlusal</span>
-              <span className="h-px flex-1 bg-clinical-rim/40" />
+        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">
+          {ODONTOGRAM_QUADRANTS.map(quadrant => (
+            <div key={quadrant.id}>
+              <p className="ds-floating-label mb-1 text-[0.6rem] uppercase">{quadrant.label}</p>
+              <div className="grid grid-cols-4 gap-1">
+                {quadrant.teeth.map(tooth => {
+                  const isSelected = selected.has(tooth);
+                  return (
+                    <button
+                      key={tooth}
+                      type="button"
+                      onClick={() => toggle(tooth)}
+                      aria-label={`Tooth ${formatTooth(tooth, notation)} (Universal ${tooth})`}
+                      aria-pressed={isSelected}
+                      className={`flex h-7 items-center justify-center rounded-md border text-[0.6rem] font-medium tabular-nums outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
+                        isSelected
+                          ? 'border-clinical-accent bg-clinical-accent/20 text-clinical-ink'
+                          : 'border-clinical-rim/40 bg-clinical-surface/40 text-clinical-muted hover:border-clinical-accent hover:text-clinical-ink'
+                      }`}
+                    >
+                      {labels.get(tooth) ?? formatTooth(tooth, notation)}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <ToothRow teeth={LOWER_LEFT} />
-            <ToothRow teeth={LOWER_RIGHT} />
-            <MarkerRow />
-          </div>
+          ))}
         </div>
       )}
     </section>
   );
-
-  function MarkerRow() {
-    return (
-      <div className="ds-floating-label flex justify-between px-1 text-[0.6rem] font-semibold">
-        <span>R</span>
-        <span>L</span>
-      </div>
-    );
-  }
-
-  function ToothRow({ teeth }: { teeth: readonly number[] }) {
-    return (
-      <div className="grid grid-cols-8 gap-1">
-        {teeth.map(tooth => {
-          const isSelected = selected.has(tooth);
-          return (
-            <button
-              key={tooth}
-              type="button"
-              onClick={() => toggle(tooth)}
-              aria-label={`Tooth ${formatTooth(tooth, notation)} (Universal ${tooth})`}
-              aria-pressed={isSelected}
-              className={`flex h-8 items-center justify-center rounded-md border text-[0.65rem] font-medium tabular-nums outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
-                isSelected
-                  ? 'border-clinical-accent bg-clinical-accent/20 text-clinical-ink'
-                  : 'border-clinical-rim/40 bg-clinical-surface/40 text-clinical-muted hover:border-clinical-accent hover:text-clinical-ink'
-              }`}
-            >
-              {labels.get(tooth) ?? formatTooth(tooth, notation)}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
 }
