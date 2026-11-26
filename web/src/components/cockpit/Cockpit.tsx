@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ToothNotation } from '../../lib/ds-viewer/notation.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
 import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
@@ -8,6 +8,7 @@ import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../lib/ds-vi
 import Drawer from './Drawer.tsx';
 import EditorDrawer from './EditorDrawer.tsx';
 import ImageInspector from './ImageInspector.tsx';
+import MenuBar from './MenuBar.tsx';
 import {
   COCKPIT_INNER_CLASSES,
   COCKPIT_SHELL_CLASSES,
@@ -19,7 +20,7 @@ import OdontogramBar from './OdontogramBar.tsx';
 import PatientStudyTree from './PatientStudyTree.tsx';
 import StudyViewport from './StudyViewport.tsx';
 import Toolbar from './Toolbar.tsx';
-import { toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
+import { statusMessageFor, toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
 
 export interface CockpitProps {
   mode: CockpitMode;
@@ -51,6 +52,7 @@ export default function Cockpit({
   const [editorOpen, setEditorOpen] = useState(false);
   const [slideshow, setSlideshow] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const pinnedKey = fixtureStudyIds.join('|');
   const pinnedIds = useMemo(() => new Set(fixtureStudyIds), [pinnedKey]);
@@ -137,7 +139,8 @@ export default function Cockpit({
       return;
     }
     setStatusMessage(
-      `${action?.label ?? id} is not available in ${mode === 'local' ? 'local fixture mode' : 'this workstation preview'}.`,
+      statusMessageFor(id, mode, activeImage !== null)
+        || `${action?.label ?? id} is not available in ${mode === 'local' ? 'local fixture mode' : 'this workstation preview'}.`,
     );
   }
 
@@ -173,11 +176,18 @@ export default function Cockpit({
     <main className={COCKPIT_SHELL_CLASSES}>
       <div className={COCKPIT_INNER_CLASSES}>
         <div className={COCKPIT_TOOLBAR_CLASSES}>
+          <MenuBar
+            mode={mode}
+            hasImage={activeImage !== null}
+            onAction={handleAction}
+          />
+
           <Toolbar
             mode={mode}
             hasImage={activeImage !== null}
             searchQuery={searchQuery}
             syncMessage={syncMessage ?? statusMessage}
+            searchRef={searchRef}
             onSearchChange={setSearchQuery}
             onAction={handleAction}
           />

@@ -8,6 +8,18 @@ export const COCKPIT_INNER_CLASSES =
 
 export const COCKPIT_TOOLBAR_CLASSES = 'shrink-0';
 
+export const COCKPIT_MENUBAR_CLASSES =
+  'ds-glass flex shrink-0 flex-wrap items-center gap-1 rounded-xl px-2 py-1';
+
+export const TOOLBAR_CLASSES =
+  'ds-glass flex shrink-0 min-h-10 max-h-11 items-center gap-2 rounded-2xl px-3 py-1.5';
+
+export const TOOLBAR_BUTTON_CLASSES =
+  'ds-rim relative grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg text-sm text-clinical-ink outline-none transition hover:border-clinical-accent hover:bg-clinical-accent/10 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-clinical-rim';
+
+export const TOOLBAR_DIVIDER_CLASSES =
+  'mx-1 h-6 w-px shrink-0 bg-clinical-rim/40';
+
 export const COCKPIT_WORKSPACE_CLASSES =
   'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]';
 

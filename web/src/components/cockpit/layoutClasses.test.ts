@@ -4,6 +4,7 @@ import {
   COCKPIT_SHELL_CLASSES,
   COCKPIT_INNER_CLASSES,
   COCKPIT_TOOLBAR_CLASSES,
+  COCKPIT_MENUBAR_CLASSES,
   COCKPIT_WORKSPACE_CLASSES,
   HISTORY_CARD_CLASSES,
   HISTORY_HEADER_CLASSES,
@@ -15,6 +16,9 @@ import {
   STUDY_VIEWPORT_CLASSES,
   RADIOGRAPH_CARD_CLASSES,
   INSPECTOR_CLASSES,
+  TOOLBAR_CLASSES,
+  TOOLBAR_BUTTON_CLASSES,
+  TOOLBAR_DIVIDER_CLASSES,
 } from './layoutClasses.ts';
 
 const tokens = (classes: string) => new Set(classes.split(/\s+/).filter(Boolean));
@@ -38,6 +42,14 @@ test('scroll class contracts lock the desktop shell without trapping mobile flow
   assertClasses(COCKPIT_INNER_CLASSES, ['lg:h-full', 'lg:min-h-0']);
   assertClasses(COCKPIT_TOOLBAR_CLASSES, ['shrink-0']);
   assertClasses(COCKPIT_WORKSPACE_CLASSES, ['lg:flex-1', 'lg:min-h-0']);
+});
+
+test('menu bar and action toolbar keep the fixed clinical chrome size', () => {
+  assertClasses(COCKPIT_MENUBAR_CLASSES, ['shrink-0']);
+  assertClasses(COCKPIT_TOOLBAR_CLASSES, ['shrink-0']);
+  assertClasses(TOOLBAR_CLASSES, ['shrink-0', 'flex', 'min-h-10', 'max-h-11']);
+  assertClasses(TOOLBAR_BUTTON_CLASSES, ['h-[34px]', 'w-[34px]', 'focus-visible:ring-2']);
+  assertClasses(TOOLBAR_DIVIDER_CLASSES, ['w-px']);
 });
 
 test('scroll class contracts pin the history header and isolate tree scrolling', () => {
