@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import type { ToothNotation } from '../../lib/ds-viewer/notation.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
 import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
@@ -8,6 +8,7 @@ import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../lib/ds-vi
 import Drawer from './Drawer.tsx';
 import EditorDrawer from './EditorDrawer.tsx';
 import ImageInspector from './ImageInspector.tsx';
+import { downloadRadiograph } from './importExport.ts';
 import MenuBar from './MenuBar.tsx';
 import {
   COCKPIT_INNER_CLASSES,
@@ -57,7 +58,9 @@ export default function Cockpit({
   const [odontogramVisible, setOdontogramVisible] = useState(true);
   const [reverseOrder, setReverseOrder] = useState(false);
   const [tiled, setTiled] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const pinnedKey = fixtureStudyIds.join('|');
   const pinnedIds = useMemo(() => new Set(fixtureStudyIds), [pinnedKey]);
@@ -85,6 +88,9 @@ export default function Cockpit({
   );
   const activeImage = studyImages.find(image => image.imageId === selectedImageId) ?? null;
   const tLocationRaw = activeImage ? toothOverrides[activeImage.imageId] ?? activeImage.tLocationRaw : '';
+  const editorImage = activeImage && previewUrl
+    ? { ...activeImage, publicUrl: previewUrl }
+    : activeImage;
 
   useEffect(() => {
     if (visibleStudies.length === 0) {
@@ -124,6 +130,10 @@ export default function Cockpit({
     return () => window.clearInterval(timer);
   }, [slideshow, studyImages]);
 
+  useEffect(() => () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
   function handleAction(id: string) {
     const action = toolbarActions(mode, activeImage !== null).find(item => item.id === id);
     if (id === 'search') return;
@@ -142,6 +152,22 @@ export default function Cockpit({
     }
     if (id === 'print') {
       window.print();
+      return;
+    }
+    if (id === 'export') {
+      setStatusMessage(
+        activeImage && downloadRadiograph(activeImage)
+          ? `Downloaded ${activeImage.storagePath.split(/[\\/]/).pop() || activeImage.imageId}.`
+          : statusMessageFor('export', mode, activeImage !== null),
+      );
+      return;
+    }
+    if (id === 'import') {
+      if (!activeImage) {
+        setStatusMessage(statusMessageFor('import', mode, false));
+        return;
+      }
+      fileInputRef.current?.click();
       return;
     }
     if (id === 'flip-order') {
@@ -182,6 +208,16 @@ export default function Cockpit({
       statusMessageFor(id, mode, activeImage !== null)
         || `${action?.label ?? id} is not available in ${mode === 'local' ? 'local fixture mode' : 'this workstation preview'}.`,
     );
+  }
+
+  function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !activeImage) return;
+
+    setPreviewUrl(URL.createObjectURL(file));
+    setEditorOpen(true);
+    setStatusMessage('Imported radiograph preview opened; nothing was saved.');
   }
 
   function openStudy(studyId: string) {
@@ -294,13 +330,26 @@ export default function Cockpit({
         {inspectorPanel}
       </Drawer>
 
-      {editorOpen && activeImage && (
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        aria-label="Import radiograph preview"
+        className="hidden"
+        onChange={handleImportFile}
+      />
+
+      {editorOpen && editorImage && (
         <EditorDrawer
-          image={activeImage}
+          image={editorImage}
           mode={mode}
-          onClose={() => setEditorOpen(false)}
+          readOnly={previewUrl !== null}
+          onClose={() => {
+            setEditorOpen(false);
+            setPreviewUrl(null);
+          }}
           onSaved={(annotations) => {
-            setAnnotationOverrides(current => ({ ...current, [activeImage.imageId]: annotations }));
+            setAnnotationOverrides(current => ({ ...current, [editorImage.imageId]: annotations }));
           }}
         />
       )}

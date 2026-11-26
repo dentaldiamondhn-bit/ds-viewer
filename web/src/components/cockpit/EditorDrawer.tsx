@@ -13,14 +13,22 @@ export interface EditorDrawerProps {
   mode: CockpitMode;
   onClose: () => void;
   onSaved?: (annotations: ImageAnnotations) => void;
+  readOnly?: boolean;
 }
 
 /** Full-screen glass editor wrapper; persistence choice depends on mode. */
-export default function EditorDrawer({ image, mode, onClose, onSaved }: EditorDrawerProps) {
+export default function EditorDrawer({
+  image,
+  mode,
+  onClose,
+  onSaved,
+  readOnly = false,
+}: EditorDrawerProps) {
   const [annotations, setAnnotations] = useState<ImageAnnotations>(image.annotations);
   const [message, setMessage] = useState('');
 
   async function persist(next: ImageAnnotations) {
+    if (readOnly) return;
     setAnnotations(next);
     const db = openViewerDb();
     try {
@@ -44,7 +52,9 @@ export default function EditorDrawer({ image, mode, onClose, onSaved }: EditorDr
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold text-clinical-ink">X-ray editor</h2>
-            <p className="ds-floating-label">{image.imageId} · {mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}</p>
+            <p className="ds-floating-label">
+              {image.imageId} · {readOnly ? 'Preview only' : mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}
+            </p>
           </div>
           <button
             type="button"
@@ -59,12 +69,16 @@ export default function EditorDrawer({ image, mode, onClose, onSaved }: EditorDr
           <XrayCanvas
             image={image}
             annotations={annotations}
-            onChange={(next) => { void persist(next); }}
+            onChange={(next) => {
+              if (!readOnly) void persist(next);
+            }}
           />
         </div>
 
         <p className="ds-floating-label border-t border-clinical-rim/30 px-4 py-2" aria-live="polite">
-          {message || 'Filters are transient; ruler lines, calibration and presets are saved.'}
+          {readOnly
+            ? 'Preview only — not saved'
+            : message || 'Filters are transient; ruler lines, calibration and presets are saved.'}
         </p>
       </div>
     </div>
