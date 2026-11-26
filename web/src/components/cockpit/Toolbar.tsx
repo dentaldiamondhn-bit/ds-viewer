@@ -53,12 +53,12 @@ export default function Toolbar({
   return (
     <header className={TOOLBAR_CLASSES} aria-label="Clinical toolbar">
       <div className="flex shrink-0 items-center gap-2 px-1">
-        <span className="grid h-[34px] w-[34px] place-items-center rounded-lg bg-clinical-accent/20 text-sm font-bold text-clinical-accent">
+        <span className="grid h-[34px] w-[34px] place-items-center rounded-lg bg-white/15 text-sm font-bold text-white ring-1 ring-white/25">
           DS
         </span>
         <div className="hidden sm:block">
-          <p className="text-sm font-semibold leading-tight text-clinical-ink">DS Viewer</p>
-          <p className="ds-floating-label leading-tight">Clinical workstation</p>
+          <p className="text-sm font-semibold leading-tight text-white">DS Viewer</p>
+          <p className="text-[0.7rem] leading-tight text-sky-100/80">Clinical workstation</p>
         </div>
       </div>
 
@@ -81,14 +81,14 @@ export default function Toolbar({
                   }}
                   className={`${TOOLBAR_BUTTON_CLASSES} ${
                     action.id === 'capture-sensor'
-                      ? 'border-clinical-accent bg-clinical-accent/20 text-clinical-accent ring-1 ring-clinical-accent/50'
+                      ? 'bg-white/25 text-sky-50 ring-1 ring-sky-200/70'
                       : ''
                   }`}
                 >
                   {action.glyph}
                   {action.id === 'capture-sensor' && (
                     <span
-                      className="absolute -right-1 -top-1 rounded-full bg-clinical-accent px-1 text-[0.55rem] font-bold leading-[1.1] text-white"
+                      className="absolute -right-1 -top-1 rounded-full bg-sky-200 px-1 text-[0.55rem] font-bold leading-[1.1] text-[#0f3f7a]"
                       aria-hidden="true"
                     >
                       ON
@@ -107,11 +107,11 @@ export default function Toolbar({
         onChange={handleSearch}
         placeholder="Search studies"
         aria-label="Search studies"
-        className="ds-rim ml-auto hidden h-8 w-36 shrink-0 rounded-lg bg-clinical-surface/60 px-3 text-xs text-clinical-ink outline-none placeholder:text-clinical-muted focus:border-clinical-accent sm:block xl:w-52"
+        className="ml-auto hidden h-8 w-36 shrink-0 rounded-lg bg-white/10 px-3 text-xs text-white outline-none ring-1 ring-inset ring-white/20 placeholder:text-white/60 focus:bg-white/20 focus:ring-white/50 sm:block xl:w-52"
       />
 
       {syncMessage && (
-        <p className="ds-floating-label hidden min-w-0 max-w-[18rem] truncate lg:block" aria-live="polite">
+        <p className="hidden min-w-0 max-w-[18rem] truncate text-[0.7rem] text-sky-100/90 lg:block" aria-live="polite">
           {syncMessage}
         </p>
       )}

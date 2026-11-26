@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   COCKPIT_SHELL_CLASSES,
   COCKPIT_INNER_CLASSES,
-  COCKPIT_TOOLBAR_CLASSES,
+  COCKPIT_HEADER_CLASSES,
+  COCKPIT_CONTENT_CLASSES,
   COCKPIT_MENUBAR_CLASSES,
+  MENU_TRIGGER_CLASSES,
   COCKPIT_WORKSPACE_CLASSES,
   workspaceClasses,
   HISTORY_CARD_CLASSES,
@@ -43,7 +45,7 @@ test('scroll class contracts lock the desktop shell without trapping mobile flow
     ['h-dvh', 'overflow-hidden'],
   );
   assertClasses(COCKPIT_INNER_CLASSES, ['lg:h-full', 'lg:min-h-0']);
-  assertClasses(COCKPIT_TOOLBAR_CLASSES, ['shrink-0']);
+  assertClasses(COCKPIT_CONTENT_CLASSES, ['min-h-0', 'flex-1', 'p-3']);
   assertClasses(COCKPIT_WORKSPACE_CLASSES, ['lg:flex-1', 'lg:min-h-0']);
 });
 
@@ -59,12 +61,29 @@ test('workspace variants keep the visible panes viewport-locked', () => {
   assertClasses(centreOnly, ['lg:flex-1', 'lg:min-h-0', 'lg:grid-cols-[minmax(0,1fr)]']);
 });
 
-test('menu bar and action toolbar keep the fixed clinical chrome size', () => {
-  assertClasses(COCKPIT_MENUBAR_CLASSES, ['shrink-0']);
-  assertClasses(COCKPIT_TOOLBAR_CLASSES, ['shrink-0']);
-  assertClasses(TOOLBAR_CLASSES, ['shrink-0', 'flex', 'min-h-10', 'max-h-11']);
-  assertClasses(TOOLBAR_BUTTON_CLASSES, ['h-[34px]', 'w-[34px]', 'focus-visible:ring-2']);
-  assertClasses(TOOLBAR_DIVIDER_CLASSES, ['w-px']);
+test('menu strip and action toolbar form one fixed blue header band', () => {
+  assertClasses(
+    COCKPIT_HEADER_CLASSES,
+    ['w-full', 'shrink-0', 'bg-gradient-to-b', 'from-[#16529a]', 'to-[#0f3f7a]', 'border-b', 'border-blue-400/25', 'text-white'],
+    ['ds-glass', 'rounded-xl', 'rounded-2xl'],
+  );
+  assertClasses(
+    COCKPIT_MENUBAR_CLASSES,
+    ['h-7', 'shrink-0', 'border-b', 'border-white/10', 'px-3', 'text-xs', 'font-medium'],
+    ['ds-glass', 'rounded-xl'],
+  );
+  assertClasses(MENU_TRIGGER_CLASSES, ['hover:bg-white/15', 'focus-visible:ring-white/60'], ['ds-rim', 'rounded-lg']);
+  assertClasses(
+    TOOLBAR_CLASSES,
+    ['shrink-0', 'flex', 'min-h-10', 'max-h-12', 'px-3', 'py-1.5'],
+    ['ds-glass', 'rounded-2xl'],
+  );
+  assertClasses(
+    TOOLBAR_BUTTON_CLASSES,
+    ['h-[34px]', 'w-[34px]', 'bg-white/10', 'hover:bg-white/20', 'focus-visible:ring-white/70'],
+    ['ds-rim', 'border-clinical-rim'],
+  );
+  assertClasses(TOOLBAR_DIVIDER_CLASSES, ['w-px', 'bg-white/20']);
 });
 
 test('scroll class contracts pin the history header and isolate tree scrolling', () => {

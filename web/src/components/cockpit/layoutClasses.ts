@@ -1,24 +1,31 @@
 /** Tailwind class contracts for the viewport-locked desktop cockpit. */
 
 export const COCKPIT_SHELL_CLASSES =
-  'min-h-screen bg-clinical-canvas p-3 sm:p-4 lg:min-h-0 lg:h-dvh lg:flex lg:flex-col lg:overflow-hidden';
+  'min-h-screen bg-clinical-canvas lg:min-h-0 lg:h-dvh lg:flex lg:flex-col lg:overflow-hidden';
+
+/** Full-bleed clinical header band; the two chrome rows share this one surface. */
+export const COCKPIT_HEADER_CLASSES =
+  'w-full shrink-0 border-b border-blue-400/25 bg-gradient-to-b from-[#16529a] to-[#0f3f7a] text-white';
+
+export const COCKPIT_CONTENT_CLASSES = 'flex min-h-0 flex-1 flex-col p-3 sm:p-4';
 
 export const COCKPIT_INNER_CLASSES =
-  'mx-auto flex max-w-[1800px] flex-col gap-3 lg:h-full lg:min-h-0';
-
-export const COCKPIT_TOOLBAR_CLASSES = 'shrink-0';
+  'mx-auto flex w-full max-w-[1800px] flex-col gap-3 lg:h-full lg:min-h-0';
 
 export const COCKPIT_MENUBAR_CLASSES =
-  'ds-glass flex shrink-0 flex-wrap items-center gap-1 rounded-xl px-2 py-1';
+  'flex h-7 shrink-0 items-center gap-1 border-b border-white/10 px-3 text-xs font-medium';
+
+export const MENU_TRIGGER_CLASSES =
+  'rounded-md px-2 py-0.5 text-xs font-medium text-white/90 outline-none transition hover:bg-white/15 focus-visible:bg-white/15 focus-visible:ring-2 focus-visible:ring-white/60';
 
 export const TOOLBAR_CLASSES =
-  'ds-glass flex shrink-0 min-h-10 max-h-11 items-center gap-2 rounded-2xl px-3 py-1.5';
+  'flex min-h-10 max-h-12 shrink-0 items-center gap-2 px-3 py-1.5';
 
 export const TOOLBAR_BUTTON_CLASSES =
-  'ds-rim relative grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg text-sm text-clinical-ink outline-none transition hover:border-clinical-accent hover:bg-clinical-accent/10 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-clinical-rim';
+  'relative grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg bg-white/10 text-sm text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/10';
 
 export const TOOLBAR_DIVIDER_CLASSES =
-  'mx-1 h-6 w-px shrink-0 bg-clinical-rim/40';
+  'mx-1 h-6 w-px shrink-0 bg-white/20';
 
 export const COCKPIT_WORKSPACE_CLASSES =
   'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]';

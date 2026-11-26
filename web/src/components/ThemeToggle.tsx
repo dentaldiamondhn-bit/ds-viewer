@@ -23,7 +23,7 @@ export default function ThemeToggle() {
       onClick={toggle}
       aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
       aria-pressed={theme === 'dark'}
-      className="ds-glass ds-rim shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+      className="shrink-0 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white outline-none ring-1 ring-inset ring-white/20 transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70"
     >
       {theme === 'dark' ? 'Light mode' : 'Dark mode'}
     </button>

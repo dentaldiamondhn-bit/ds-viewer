@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
-import { COCKPIT_MENUBAR_CLASSES } from './layoutClasses.ts';
+import { COCKPIT_MENUBAR_CLASSES, MENU_TRIGGER_CLASSES } from './layoutClasses.ts';
 import { MENUS } from './MenuBar.commands.ts';
 import { allCommands, statusMessageFor, type CockpitMode } from './Toolbar.actions.ts';
 
@@ -51,9 +51,7 @@ export default function MenuBar({ mode, hasImage, onAction }: MenuBarProps) {
               aria-expanded={isOpen}
               aria-controls={isOpen ? menuId : undefined}
               onClick={() => setOpenMenu(isOpen ? null : menu.label)}
-              className={`ds-rim rounded-lg px-2.5 py-1 text-xs font-medium text-clinical-ink outline-none transition hover:border-clinical-accent hover:bg-clinical-accent/10 focus-visible:ring-2 focus-visible:ring-clinical-accent ${
-                isOpen ? 'border-clinical-accent bg-clinical-accent/15 text-clinical-accent' : ''
-              }`}
+              className={`${MENU_TRIGGER_CLASSES} ${isOpen ? 'bg-white/20 text-white' : ''}`}
             >
               {menu.label}
             </button>

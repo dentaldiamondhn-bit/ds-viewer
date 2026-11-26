@@ -11,9 +11,10 @@ import ImageInspector from './ImageInspector.tsx';
 import { downloadRadiograph } from './importExport.ts';
 import MenuBar from './MenuBar.tsx';
 import {
+  COCKPIT_CONTENT_CLASSES,
+  COCKPIT_HEADER_CLASSES,
   COCKPIT_INNER_CLASSES,
   COCKPIT_SHELL_CLASSES,
-  COCKPIT_TOOLBAR_CLASSES,
   WORKSTATION_CLASSES,
   workspaceClasses,
 } from './layoutClasses.ts';
@@ -251,24 +252,26 @@ export default function Cockpit({
 
   return (
     <main className={COCKPIT_SHELL_CLASSES}>
-      <div className={COCKPIT_INNER_CLASSES}>
-        <div className={COCKPIT_TOOLBAR_CLASSES}>
-          <MenuBar
-            mode={mode}
-            hasImage={activeImage !== null}
-            onAction={handleAction}
-          />
+      <div className={COCKPIT_HEADER_CLASSES}>
+        <MenuBar
+          mode={mode}
+          hasImage={activeImage !== null}
+          onAction={handleAction}
+        />
 
-          <Toolbar
-            mode={mode}
-            hasImage={activeImage !== null}
-            searchQuery={searchQuery}
-            syncMessage={statusMessage || syncMessage}
-            searchRef={searchRef}
-            onSearchChange={setSearchQuery}
-            onAction={handleAction}
-          />
+        <Toolbar
+          mode={mode}
+          hasImage={activeImage !== null}
+          searchQuery={searchQuery}
+          syncMessage={statusMessage || syncMessage}
+          searchRef={searchRef}
+          onSearchChange={setSearchQuery}
+          onAction={handleAction}
+        />
+      </div>
 
+      <div className={COCKPIT_CONTENT_CLASSES}>
+        <div className={COCKPIT_INNER_CLASSES}>
           <div className="flex gap-2 lg:hidden">
             <button
               type="button"
@@ -285,41 +288,41 @@ export default function Cockpit({
               ImageInfo
             </button>
           </div>
-        </div>
 
-        <div className={workspaceClasses(leftVisible, rightVisible)}>
-          {leftVisible && <div className="hidden min-h-0 lg:block">{historyPanel}</div>}
+          <div className={workspaceClasses(leftVisible, rightVisible)}>
+            {leftVisible && <div className="hidden min-h-0 lg:block">{historyPanel}</div>}
 
-          <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
-            {odontogramVisible && (
-              <OdontogramBar
-                tLocationRaw={tLocationRaw}
-                dentition={dentition}
-                notation={notation}
-                onNotationChange={setNotation}
-                onCommit={(raw) => {
-                  if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
+            <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
+              {odontogramVisible && (
+                <OdontogramBar
+                  tLocationRaw={tLocationRaw}
+                  dentition={dentition}
+                  notation={notation}
+                  onNotationChange={setNotation}
+                  onCommit={(raw) => {
+                    if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
+                  }}
+                />
+              )}
+
+              <StudyViewport
+                study={activeStudy}
+                images={studyImages}
+                selectedImageId={selectedImageId}
+                pinnedStudies={pinnedStudies}
+                onSelect={setSelectedImageId}
+                onEdit={(imageId) => {
+                  setSelectedImageId(imageId);
+                  setEditorOpen(true);
                 }}
+                onOpenStudy={openStudy}
+                tileLayout={tiled}
               />
-            )}
+              {slideshow && <p className="ds-floating-label">Slideshow running.</p>}
+            </section>
 
-            <StudyViewport
-              study={activeStudy}
-              images={studyImages}
-              selectedImageId={selectedImageId}
-              pinnedStudies={pinnedStudies}
-              onSelect={setSelectedImageId}
-              onEdit={(imageId) => {
-                setSelectedImageId(imageId);
-                setEditorOpen(true);
-              }}
-              onOpenStudy={openStudy}
-              tileLayout={tiled}
-            />
-            {slideshow && <p className="ds-floating-label">Slideshow running.</p>}
-          </section>
-
-          {rightVisible && <div className="hidden min-h-0 lg:block">{inspectorPanel}</div>}
+            {rightVisible && <div className="hidden min-h-0 lg:block">{inspectorPanel}</div>}
+          </div>
         </div>
       </div>
 
