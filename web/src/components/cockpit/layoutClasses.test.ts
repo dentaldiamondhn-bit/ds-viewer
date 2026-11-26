@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COCKPIT_SHELL_CLASSES,
+  COCKPIT_INNER_CLASSES,
+  COCKPIT_TOOLBAR_CLASSES,
+  COCKPIT_WORKSPACE_CLASSES,
+  HISTORY_CARD_CLASSES,
+  HISTORY_HEADER_CLASSES,
+  HISTORY_SEARCH_CLASSES,
+  HISTORY_LIST_CLASSES,
+  WORKSTATION_CLASSES,
+  ODONTOGRAM_CLASSES,
+  STUDY_VIEWPORT_EMPTY_CLASSES,
+  STUDY_VIEWPORT_CLASSES,
+  RADIOGRAPH_CARD_CLASSES,
+  INSPECTOR_CLASSES,
+} from './layoutClasses.ts';
+
+const tokens = (classes: string) => new Set(classes.split(/\s+/).filter(Boolean));
+
+function assertClasses(actual: string, required: readonly string[], forbidden: readonly string[] = []) {
+  const actualTokens = tokens(actual);
+  for (const token of required) {
+    assert.ok(actualTokens.has(token), `missing required class: ${token}`);
+  }
+  for (const token of forbidden) {
+    assert.ok(!actualTokens.has(token), `forbidden class present: ${token}`);
+  }
+}
+
+test('scroll class contracts lock the desktop shell without trapping mobile flow', () => {
+  assertClasses(
+    COCKPIT_SHELL_CLASSES,
+    ['min-h-screen', 'lg:h-dvh', 'lg:flex', 'lg:flex-col', 'lg:overflow-hidden'],
+    ['h-dvh', 'overflow-hidden'],
+  );
+  assertClasses(COCKPIT_INNER_CLASSES, ['lg:h-full', 'lg:min-h-0']);
+  assertClasses(COCKPIT_TOOLBAR_CLASSES, ['shrink-0']);
+  assertClasses(COCKPIT_WORKSPACE_CLASSES, ['lg:flex-1', 'lg:min-h-0']);
+});
+
+test('scroll class contracts pin the history header and isolate tree scrolling', () => {
+  assertClasses(HISTORY_CARD_CLASSES, ['lg:h-full', 'lg:flex', 'lg:flex-col', 'lg:min-h-0']);
+  assertClasses(HISTORY_HEADER_CLASSES, ['shrink-0']);
+  assertClasses(HISTORY_SEARCH_CLASSES, ['shrink-0']);
+  assertClasses(HISTORY_LIST_CLASSES, ['flex-1', 'min-h-0', 'overflow-y-auto']);
+});
+
+test('scroll class contracts pin the odontogram and isolate radiograph scrolling', () => {
+  assertClasses(ODONTOGRAM_CLASSES, ['shrink-0']);
+  assertClasses(WORKSTATION_CLASSES, ['lg:min-h-0']);
+  assertClasses(STUDY_VIEWPORT_EMPTY_CLASSES, ['lg:min-h-0', 'lg:flex-1', 'lg:overflow-y-auto']);
+  assertClasses(STUDY_VIEWPORT_CLASSES, ['lg:min-h-0', 'lg:flex-1']);
+  assertClasses(RADIOGRAPH_CARD_CLASSES, ['lg:min-h-0', 'lg:flex-1', 'lg:overflow-y-auto']);
+});
+
+test('scroll class contracts isolate inspector scrolling without trapping mobile flow', () => {
+  assertClasses(INSPECTOR_CLASSES, ['lg:h-full', 'lg:overflow-y-auto'], ['h-full', 'overflow-y-auto']);
+});

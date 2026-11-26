@@ -1,0 +1,41 @@
+/** Tailwind class contracts for the viewport-locked desktop cockpit. */
+
+export const COCKPIT_SHELL_CLASSES =
+  'min-h-screen bg-clinical-canvas p-3 sm:p-4 lg:h-dvh lg:flex lg:flex-col lg:overflow-hidden';
+
+export const COCKPIT_INNER_CLASSES =
+  'mx-auto flex max-w-[1800px] flex-col gap-3 lg:h-full lg:min-h-0';
+
+export const COCKPIT_TOOLBAR_CLASSES = 'shrink-0';
+
+export const COCKPIT_WORKSPACE_CLASSES =
+  'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]';
+
+export const HISTORY_CARD_CLASSES =
+  'ds-glass flex max-h-full flex-col rounded-2xl p-4 lg:h-full lg:flex lg:flex-col lg:min-h-0';
+
+export const HISTORY_HEADER_CLASSES =
+  'flex shrink-0 items-baseline justify-between gap-2';
+
+export const HISTORY_SEARCH_CLASSES =
+  'ds-rim mt-3 h-8 w-full shrink-0 rounded-lg bg-clinical-surface/60 px-3 text-xs text-clinical-ink outline-none placeholder:text-clinical-muted focus:border-clinical-accent';
+
+export const HISTORY_LIST_CLASSES =
+  'mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1';
+
+export const WORKSTATION_CLASSES =
+  'flex min-w-0 flex-col gap-3 lg:min-h-0';
+
+export const ODONTOGRAM_CLASSES = 'ds-glass shrink-0 rounded-2xl p-3 sm:p-4';
+
+export const STUDY_VIEWPORT_EMPTY_CLASSES =
+  'ds-glass flex min-h-[24rem] flex-col items-center justify-center rounded-2xl p-8 text-center lg:min-h-0 lg:flex-1 lg:overflow-y-auto';
+
+export const STUDY_VIEWPORT_CLASSES =
+  'flex min-w-0 flex-col gap-2 lg:min-h-0 lg:flex-1';
+
+export const RADIOGRAPH_CARD_CLASSES =
+  'ds-glass rounded-2xl p-5 sm:p-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto';
+
+export const INSPECTOR_CLASSES =
+  'ds-glass rounded-2xl p-4 lg:h-full lg:overflow-y-auto';
