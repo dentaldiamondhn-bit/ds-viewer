@@ -7,6 +7,7 @@ import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
 import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
 import Drawer from './Drawer.tsx';
 import EditorDrawer from './EditorDrawer.tsx';
+import ImageInspector from './ImageInspector.tsx';
 import OdontogramBar from './OdontogramBar.tsx';
 import PatientStudyTree from './PatientStudyTree.tsx';
 import StudyViewport from './StudyViewport.tsx';
@@ -37,6 +38,7 @@ export default function Cockpit({
   const [dentition, setDentition] = useState<Dentition>('permanent');
   const [toothOverrides, setToothOverrides] = useState<Record<string, string>>({});
   const [annotationOverrides, setAnnotationOverrides] = useState<Record<string, ImageAnnotations>>({});
+  const [commentOverrides, setCommentOverrides] = useState<Record<string, string>>({});
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -48,10 +50,15 @@ export default function Cockpit({
   const visibleStudies = useMemo(() => filterVisibleStudies(studies), [studies]);
   const visibleImages = useMemo(
     () => filterVisibleImages(images).map(image => {
-      const saved = annotationOverrides[image.imageId];
-      return saved ? { ...image, annotations: saved } : image;
+      const savedAnnotations = annotationOverrides[image.imageId];
+      const savedComments = commentOverrides[image.imageId];
+      return {
+        ...image,
+        ...(savedAnnotations ? { annotations: savedAnnotations } : {}),
+        ...(savedComments !== undefined ? { iComments: savedComments } : {}),
+      };
     }),
-    [images, annotationOverrides],
+    [images, annotationOverrides, commentOverrides],
   );
   const pinnedStudies = useMemo(
     () => visibleStudies.filter(study => pinnedIds.has(study.studyId)),
@@ -145,24 +152,14 @@ export default function Cockpit({
   );
 
   const inspectorPanel: ReactNode = (
-    <section className="ds-glass rounded-2xl p-4" aria-label="ImageInfo">
-      <h2 className="text-sm font-semibold text-clinical-ink">ImageInfo</h2>
-      <dl className="mt-3 space-y-2 text-xs">
-        <div><dt className="ds-floating-label">Patient ID</dt><dd>{activeStudy?.patientNo ?? '—'}</dd></div>
-        <div><dt className="ds-floating-label">Description</dt><dd>{activeStudy?.sDescription || '—'}</dd></div>
-        <div><dt className="ds-floating-label">Comments</dt><dd>{activeImage?.iComments || '—'}</dd></div>
-        <div><dt className="ds-floating-label">Image Type</dt><dd>{activeImage?.acquireMode ?? '—'}</dd></div>
-        <div><dt className="ds-floating-label">Image Date</dt><dd>{activeImage?.storagePath ? 'Available' : '—'}</dd></div>
-      </dl>
-      <button
-        type="button"
-        onClick={() => activeImage && setEditorOpen(true)}
-        disabled={!activeImage}
-        className="ds-rim mt-4 rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent disabled:opacity-40"
-      >
-        Edit
-      </button>
-    </section>
+    <ImageInspector
+      study={activeStudy}
+      image={activeImage}
+      onEdit={() => setEditorOpen(true)}
+      onSaved={(comments) => {
+        if (activeImage) setCommentOverrides(current => ({ ...current, [activeImage.imageId]: comments }));
+      }}
+    />
   );
 
   return (
