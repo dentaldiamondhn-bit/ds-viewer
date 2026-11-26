@@ -1,7 +1,7 @@
 /** Tailwind class contracts for the viewport-locked desktop cockpit. */
 
 export const COCKPIT_SHELL_CLASSES =
-  'min-h-screen bg-clinical-canvas p-3 sm:p-4 lg:h-dvh lg:flex lg:flex-col lg:overflow-hidden';
+  'min-h-screen bg-clinical-canvas p-3 sm:p-4 lg:min-h-0 lg:h-dvh lg:flex lg:flex-col lg:overflow-hidden';
 
 export const COCKPIT_INNER_CLASSES =
   'mx-auto flex max-w-[1800px] flex-col gap-3 lg:h-full lg:min-h-0';

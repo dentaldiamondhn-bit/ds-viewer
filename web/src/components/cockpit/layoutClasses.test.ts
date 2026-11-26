@@ -32,7 +32,7 @@ function assertClasses(actual: string, required: readonly string[], forbidden: r
 test('scroll class contracts lock the desktop shell without trapping mobile flow', () => {
   assertClasses(
     COCKPIT_SHELL_CLASSES,
-    ['min-h-screen', 'lg:h-dvh', 'lg:flex', 'lg:flex-col', 'lg:overflow-hidden'],
+    ['min-h-screen', 'lg:min-h-0', 'lg:h-dvh', 'lg:flex', 'lg:flex-col', 'lg:overflow-hidden'],
     ['h-dvh', 'overflow-hidden'],
   );
   assertClasses(COCKPIT_INNER_CLASSES, ['lg:h-full', 'lg:min-h-0']);
