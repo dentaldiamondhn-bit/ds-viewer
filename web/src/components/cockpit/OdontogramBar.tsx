@@ -109,7 +109,7 @@ export default function OdontogramBar({
       <div className={`mt-2 ${ODONTOGRAM_PARTS_CLASSES}`}>
         <svg
           viewBox="0 0 256 112"
-          className="min-w-0 rounded-xl bg-clinical-surface/40"
+          className="h-[112px] min-w-0 rounded-xl bg-clinical-surface/40"
           role="group"
           aria-label="Tooth arch"
         >

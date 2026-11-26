@@ -263,7 +263,7 @@ export default function Cockpit({
             mode={mode}
             hasImage={activeImage !== null}
             searchQuery={searchQuery}
-            syncMessage={syncMessage ?? statusMessage}
+            syncMessage={statusMessage || syncMessage}
             searchRef={searchRef}
             onSearchChange={setSearchQuery}
             onAction={handleAction}
