@@ -6,17 +6,17 @@ function source(relativeUrl: string): string {
   return readFileSync(new URL(relativeUrl, import.meta.url), 'utf8');
 }
 
-test('home page uses Clerk auth with the dental client and clinic-free sync', () => {
-  const page = source('../../app/page.tsx');
-  assert.match(page, /useAuth/);
-  assert.match(page, /createDentalClient/);
-  assert.match(page, /pullMetadata\(client, openViewerDb\(\)\)/);
-  assert.doesNotMatch(page, /getClinicId/);
-  assert.doesNotMatch(page, /filterStudiesForClinic/);
+test('authenticated cockpit uses Clerk auth with the dental client and clinic-free sync', () => {
+  const cockpit = source('../../components/cockpit/AuthenticatedCockpit.tsx');
+  assert.match(cockpit, /useAuth/);
+  assert.match(cockpit, /createDentalClient/);
+  assert.match(cockpit, /pullMetadata\(client, openViewerDb\(\)\)/);
+  assert.doesNotMatch(cockpit, /getClinicId/);
+  assert.doesNotMatch(cockpit, /filterStudiesForClinic/);
 });
 
-test('home page verifies a fresh Clerk token before touching the offline mirror', () => {
-  const page = source('../../app/page.tsx');
+test('authenticated cockpit verifies a fresh Clerk token before touching the offline mirror', () => {
+  const page = source('../../components/cockpit/AuthenticatedCockpit.tsx');
   assert.match(page, /getDentalSupabaseAccessToken/);
   const tokenCheck = page.indexOf('await getDentalSupabaseAccessToken()');
   const pull = page.indexOf('pullMetadata(client, openViewerDb())');
@@ -24,6 +24,31 @@ test('home page verifies a fresh Clerk token before touching the offline mirror'
   assert.notEqual(pull, -1);
   assert.ok(tokenCheck < pull, 'token must be checked before pullMetadata');
   assert.match(page, /if \(!token\) return offline\(/);
+});
+
+test('home page selects local fixture mode without calling Clerk auth', () => {
+  const page = source('../../app/page.tsx');
+  assert.match(page, /isLocalFixtureMode\(\)/);
+  assert.doesNotMatch(page, /useAuth\(/);
+});
+
+test('sign-in page short-circuits local fixture mode', () => {
+  const page = source('../../app/sign-in/page.tsx');
+  assert.match(page, /isLocalFixtureMode\(\)/);
+});
+
+test('middleware bypasses Clerk in local mode and keeps the fixture API public', () => {
+  const middleware = source('../../middleware.ts');
+  assert.match(middleware, /isLocalFixtureMode\(\)/);
+  assert.match(middleware, /NextResponse\.next\(\)/);
+  assert.match(middleware, /'\/api\/local-fixtures\(\.\*\)'/);
+});
+
+test('layout omits the Clerk bridge in local mode but keeps the worker', () => {
+  const layout = source('../../app/layout.tsx');
+  assert.match(layout, /if \(isLocalFixtureMode\(\)\) return shell\(\);/);
+  assert.match(layout, /shell\(<ClerkSupabaseBridge \/>\)/);
+  assert.match(layout, /ServiceWorkerRegistrar/);
 });
 
 test('StudyList has no clinicId identifier', () => {

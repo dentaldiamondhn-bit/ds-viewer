@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import ClerkSupabaseBridge from '../components/ClerkSupabaseBridge.tsx';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar.tsx';
-import ThemeToggle from '../components/ThemeToggle.tsx';
+import { isLocalFixtureMode } from '../lib/ds-viewer/localMode.ts';
 import 'tailwindcss/tailwind.css';
 
 export const metadata: Metadata = {
@@ -45,6 +45,26 @@ body { background-color: rgb(var(--ds-canvas)); color: rgb(var(--ds-ink)); }
 `;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
+  const shell = (bridge?: ReactNode) => (
+    <html lang="en" className="dark">
+      <head>
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content="#0ea5e9" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="apple-mobile-web-app-title" content="DS Viewer" />
+        <style>{themeStyles}</style>
+      </head>
+      <body className="min-h-screen bg-clinical-canvas text-clinical-ink antialiased">
+        {bridge}
+        <ServiceWorkerRegistrar />
+        {children}
+      </body>
+    </html>
+  );
+
+  if (isLocalFixtureMode()) return shell();
+
   return (
     <ClerkProvider
       publishableKey={process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
@@ -52,24 +72,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       signInFallbackRedirectUrl="/"
       afterSignOutUrl="/sign-in"
     >
-      <html lang="en" className="dark">
-        <head>
-          <link rel="manifest" href="/manifest.json" />
-          <meta name="theme-color" content="#0ea5e9" />
-          <meta name="apple-mobile-web-app-capable" content="yes" />
-          <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-          <meta name="apple-mobile-web-app-title" content="DS Viewer" />
-          <style>{themeStyles}</style>
-        </head>
-        <body className="min-h-screen bg-clinical-canvas text-clinical-ink antialiased">
-          <div className="fixed right-4 top-4 z-50">
-            <ThemeToggle />
-          </div>
-          <ClerkSupabaseBridge />
-          <ServiceWorkerRegistrar />
-          {children}
-        </body>
-      </html>
+      {shell(<ClerkSupabaseBridge />)}
     </ClerkProvider>
   );
 }

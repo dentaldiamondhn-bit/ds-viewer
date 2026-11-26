@@ -1,5 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 import { NextResponse } from 'next/server';
+import { isLocalFixtureMode } from './lib/ds-viewer/localMode.ts';
 
 const isPublicRoute = createRouteMatcher([
   '/sign-in(.*)',
@@ -7,9 +8,17 @@ const isPublicRoute = createRouteMatcher([
   '/icon.svg',
   '/sw.js',
   '/api/health(.*)',
+  '/api/local-fixtures(.*)',
 ]);
 
 export default clerkMiddleware(async (auth, request) => {
+  if (isLocalFixtureMode()) {
+    if (request.nextUrl.pathname.startsWith('/sign-in')) {
+      return NextResponse.redirect(new URL('/', request.url));
+    }
+    return NextResponse.next();
+  }
+
   if (isPublicRoute(request)) return;
 
   const { userId } = await auth();
