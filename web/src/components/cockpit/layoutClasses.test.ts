@@ -12,7 +12,9 @@ import {
   HISTORY_SEARCH_CLASSES,
   HISTORY_LIST_CLASSES,
   WORKSTATION_CLASSES,
+  ODONTOGRAM_BAR_CLASSES,
   ODONTOGRAM_CLASSES,
+  ODONTOGRAM_PARTS_CLASSES,
   STUDY_VIEWPORT_EMPTY_CLASSES,
   STUDY_VIEWPORT_CLASSES,
   RADIOGRAPH_CARD_CLASSES,
@@ -74,6 +76,8 @@ test('scroll class contracts pin the history header and isolate tree scrolling',
 
 test('scroll class contracts pin the odontogram and isolate radiograph scrolling', () => {
   assertClasses(ODONTOGRAM_CLASSES, ['shrink-0']);
+  assertClasses(ODONTOGRAM_BAR_CLASSES, ['shrink-0', 'p-2', 'sm:p-3']);
+  assertClasses(ODONTOGRAM_PARTS_CLASSES, ['lg:grid-cols-[minmax(0,1fr)_auto_auto]']);
   assertClasses(WORKSTATION_CLASSES, ['lg:min-h-0']);
   assertClasses(STUDY_VIEWPORT_EMPTY_CLASSES, ['lg:min-h-0', 'lg:flex-1', 'lg:overflow-y-auto']);
   assertClasses(STUDY_VIEWPORT_CLASSES, ['lg:min-h-0', 'lg:flex-1']);

@@ -54,6 +54,11 @@ export const WORKSTATION_CLASSES =
 
 export const ODONTOGRAM_CLASSES = 'ds-glass shrink-0 rounded-2xl p-3 sm:p-4';
 
+export const ODONTOGRAM_BAR_CLASSES = 'ds-glass shrink-0 rounded-2xl p-2 sm:p-3';
+
+export const ODONTOGRAM_PARTS_CLASSES =
+  'grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]';
+
 export const STUDY_VIEWPORT_EMPTY_CLASSES =
   'ds-glass flex min-h-[24rem] flex-col items-center justify-center rounded-2xl p-8 text-center lg:min-h-0 lg:flex-1 lg:overflow-y-auto';
 
