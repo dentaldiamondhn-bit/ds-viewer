@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyAnnotations } from './annotations.ts';
+import type { LocalFixturePayload } from './fixtureRows.ts';
+import type { ViewerDatabase } from './db.ts';
+import type { ClinicImage, ClinicPatient, ClinicStudy } from './types.ts';
+import { saveImageAnnotations, saveImageComments, seedLocalFixtures } from './localFixtures.ts';
+
+interface FakeTable<T> {
+  rows: Map<string, T>;
+  count(): Promise<number>;
+  get(key: string): Promise<T | undefined>;
+  bulkPut(rows: readonly T[]): Promise<void>;
+  update(key: string, changes: Partial<T>): Promise<number>;
+}
+
+function fakeTable<T>(key: (row: T) => string): FakeTable<T> {
+  const rows = new Map<string, T>();
+  return {
+    rows,
+    async count() { return rows.size; },
+    async get(id) { return rows.get(id) ? structuredClone(rows.get(id)!) : undefined; },
+    async bulkPut(next) {
+      for (const row of next) rows.set(key(row), structuredClone(row));
+    },
+    async update(id, changes) {
+      const existing = rows.get(id);
+      if (!existing) return 0;
+      rows.set(id, { ...existing, ...changes });
+      return 1;
+    },
+  };
+}
+
+function makeDb(images: readonly ClinicImage[] = []) {
+  const patients = fakeTable<ClinicPatient>(row => String(row.legacyPatientId));
+  const studies = fakeTable<ClinicStudy>(row => row.studyId);
+  const imageTable = fakeTable<ClinicImage>(row => row.imageId);
+  void imageTable.bulkPut(images);
+  let pendingSyncCount = 0;
+  const db = {
+    patients,
+    studies,
+    images: imageTable,
+    pendingSync: {
+      async count() { return pendingSyncCount; },
+      async add() { pendingSyncCount += 1; },
+      async clear() { throw new Error('seeder must not clear pendingSync'); },
+    },
+    jpegs: {
+      async count() { return 0; },
+      async clear() { throw new Error('seeder must not clear jpegs'); },
+    },
+    async transaction(...args: unknown[]) {
+      const callback = args[args.length - 1] as () => Promise<void>;
+      await callback();
+    },
+  };
+  return db as unknown as ViewerDatabase & { fake: typeof db };
+}
+
+function makePayload(): LocalFixturePayload {
+  const patient: ClinicPatient = {
+    legacyPatientId: 1, patientNo: 'P-1', firstName: 'Ada', lastName: 'Lovelace', isDeleted: false,
+  };
+  const study: ClinicStudy = {
+    studyId: 'legacy-1-1', clinicId: '', legacyPatientId: 1, legacyStudyId: 1,
+    patientNo: 'P-1', patientName: 'Lovelace, Ada', studyDate: '2026-01-01 08:00:00',
+    sAlignment: 2, sDescription: 'Fixture study', sComments: '', isDeleted: false,
+  };
+  const image: ClinicImage = {
+    imageId: 'legacy-1-1-1', studyId: study.studyId, clinicId: '', legacyImageId: 1,
+    iArrayPos: 0, tLocationRaw: '', teethUniversal: [], dentition: 'permanent',
+    iComments: '', acquireMode: 1, isDeleted: false, annotations: emptyAnnotations(),
+    storagePath: '1/1/1-1-1.jpg', publicUrl: '/api/local-fixtures/image?path=1%2F1%2F1-1-1.jpg',
+  };
+  return {
+    patients: [patient],
+    studies: [study],
+    images: [image],
+    fixtureStudyIds: [study.studyId],
+  };
+}
+
+test('first seed inserts every fixture row', async () => {
+  const db = makeDb();
+  const result = await seedLocalFixtures(db, makePayload());
+
+  assert.deepEqual(result, {
+    studies: 1, images: 1, fixtureStudyIds: ['legacy-1-1'], skipped: false,
+  });
+  assert.equal(await db.patients.count(), 1);
+  assert.equal(await db.studies.count(), 1);
+  assert.equal(await db.images.count(), 1);
+});
+
+test('second seed is skipped and leaves existing counts unchanged', async () => {
+  const db = makeDb();
+  await seedLocalFixtures(db, makePayload());
+  const result = await seedLocalFixtures(db, makePayload());
+
+  assert.equal(result.skipped, true);
+  assert.equal(await db.patients.count(), 1);
+  assert.equal(await db.studies.count(), 1);
+  assert.equal(await db.images.count(), 1);
+});
+
+test('saveImageComments changes only the target image', async () => {
+  const first = makePayload().images[0]!;
+  const other = { ...first, imageId: 'legacy-1-1-2' };
+  const db = makeDb([first, other]);
+
+  await saveImageComments(db, first.imageId, 'Caries');
+
+  assert.equal((await db.images.get(first.imageId))?.iComments, 'Caries');
+  assert.equal((await db.images.get(other.imageId))?.iComments, '');
+});
+
+test('saveImageAnnotations does not touch pending sync or the JPEG cache', async () => {
+  const image = makePayload().images[0]!;
+  const db = makeDb([image]);
+  await db.pendingSync.add({
+    id: 'pending-1',
+    imageId: image.imageId,
+    annotations: emptyAnnotations(),
+    updatedAt: 1,
+  });
+  const next = {
+    ...emptyAnnotations(),
+    calibration: { pixelDistance: 10, mmDistance: 2, ratio: 0.2 },
+  };
+
+  await saveImageAnnotations(db, image.imageId, next);
+
+  assert.deepEqual((await db.images.get(image.imageId))?.annotations, next);
+  assert.equal(await db.pendingSync.count(), 1);
+  assert.equal(await db.jpegs.count(), 0);
+});
