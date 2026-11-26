@@ -5,6 +5,7 @@ import { openViewerDb } from '../../lib/ds-viewer/db.ts';
 import { saveImageComments } from '../../lib/ds-viewer/localFixtures.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import { COMMENT_TEMPLATES, insertTemplate } from './commentTemplates.ts';
+import { INSPECTOR_CLASSES } from './layoutClasses.ts';
 import { formatStudyTimestamp } from './patientTree.ts';
 
 export interface ImageInspectorProps {
@@ -44,7 +45,7 @@ export default function ImageInspector({ study, image, onEdit, onSaved }: ImageI
   }
 
   return (
-    <section className="ds-glass rounded-2xl p-4" aria-label="ImageInfo">
+    <section className={INSPECTOR_CLASSES} aria-label="ImageInfo">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-clinical-ink">ImageInfo</h2>
         <button

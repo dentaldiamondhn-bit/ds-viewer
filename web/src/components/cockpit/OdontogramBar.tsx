@@ -8,6 +8,7 @@ import {
   type Dentition,
 } from '../../lib/ds-viewer/tlocation.ts';
 import { displayTeeth } from '../teeth/Odontogram.teeth.ts';
+import { ODONTOGRAM_CLASSES } from './layoutClasses.ts';
 import { ODONTOGRAM_QUADRANTS } from './odontogramQuadrants.ts';
 
 export interface OdontogramBarProps {
@@ -50,7 +51,7 @@ export default function OdontogramBar({
   }
 
   return (
-    <section className="ds-glass rounded-2xl p-3 sm:p-4" aria-label="Odontogram">
+    <section className={ODONTOGRAM_CLASSES} aria-label="Odontogram">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-clinical-ink">Odontogram</h2>

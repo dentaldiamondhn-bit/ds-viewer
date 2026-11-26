@@ -11,9 +11,16 @@ export interface StudyGridProps {
   images: readonly ClinicImage[];
   selectedImageId: string | null;
   onSelect: (imageId: string) => void;
+  className?: string;
 }
 
-export default function StudyGrid({ study, images, selectedImageId, onSelect }: StudyGridProps) {
+export default function StudyGrid({
+  study,
+  images,
+  selectedImageId,
+  onSelect,
+  className = 'ds-glass rounded-2xl p-5 sm:p-6',
+}: StudyGridProps) {
   const layout = resolveLayout(study.sAlignment);
   const slots = getSlotImages(images, study.sAlignment);
   const responsive = layout.kind === 'responsive';
@@ -23,7 +30,7 @@ export default function StudyGrid({ study, images, selectedImageId, onSelect }: 
   };
 
   return (
-    <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Study images">
+    <section className={className} aria-label="Study images">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-clinical-ink">Radiographs</h2>
         <p className="ds-floating-label">

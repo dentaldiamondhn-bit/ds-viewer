@@ -3,6 +3,11 @@
 import StudyGrid from '../fmx/StudyGrid.tsx';
 import { resolveLayout } from '../../lib/ds-viewer/layouts.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
+import {
+  RADIOGRAPH_CARD_CLASSES,
+  STUDY_VIEWPORT_CLASSES,
+  STUDY_VIEWPORT_EMPTY_CLASSES,
+} from './layoutClasses.ts';
 
 export interface StudyViewportProps {
   study: ClinicStudy | null;
@@ -27,7 +32,7 @@ export default function StudyViewport({
   if (!study || images.length === 0) {
     return (
       <section
-        className="ds-glass flex min-h-[24rem] flex-col items-center justify-center rounded-2xl p-8 text-center"
+        className={STUDY_VIEWPORT_EMPTY_CLASSES}
         aria-label="Study viewport"
       >
         <div className="ds-radiograph grid h-16 w-16 place-items-center rounded-2xl border border-clinical-accent/40 text-2xl font-semibold text-clinical-accent">
@@ -56,12 +61,17 @@ export default function StudyViewport({
   }
 
   return (
-    <section aria-label="Study viewport" onDoubleClick={() => selectedImageId && onEdit(selectedImageId)}>
+    <section
+      className={STUDY_VIEWPORT_CLASSES}
+      aria-label="Study viewport"
+      onDoubleClick={() => selectedImageId && onEdit(selectedImageId)}
+    >
       <StudyGrid
         study={study}
         images={images}
         selectedImageId={selectedImageId}
         onSelect={onSelect}
+        className={RADIOGRAPH_CARD_CLASSES}
       />
       <p className="ds-floating-label mt-2">
         Double-click a radiograph to edit · {resolveLayout(study.sAlignment).label}

@@ -3,6 +3,12 @@
 import { useMemo, useState } from 'react';
 import { resolveLayout } from '../../lib/ds-viewer/layouts.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
+import {
+  HISTORY_CARD_CLASSES,
+  HISTORY_HEADER_CLASSES,
+  HISTORY_LIST_CLASSES,
+  HISTORY_SEARCH_CLASSES,
+} from './layoutClasses.ts';
 import { buildPatientTree, filterPatientTree, formatStudyTimestamp } from './patientTree.ts';
 
 export interface PatientStudyTreeProps {
@@ -40,8 +46,8 @@ export default function PatientStudyTree({
   }
 
   return (
-    <section className="ds-glass flex max-h-full flex-col rounded-2xl p-4" aria-label="Recent History">
-      <div className="flex items-baseline justify-between gap-2">
+    <section className={HISTORY_CARD_CLASSES} aria-label="Recent History">
+      <div className={HISTORY_HEADER_CLASSES}>
         <h2 className="text-sm font-semibold text-clinical-ink">Recent History</h2>
         <span className="ds-floating-label">Patient Data</span>
       </div>
@@ -51,10 +57,10 @@ export default function PatientStudyTree({
         onChange={event => onQueryChange(event.target.value)}
         placeholder="Search Patient ID, Last Name, First Name..."
         aria-label="Search Patient ID, Last Name, First Name..."
-        className="ds-rim mt-3 h-8 w-full rounded-lg bg-clinical-surface/60 px-3 text-xs text-clinical-ink outline-none placeholder:text-clinical-muted focus:border-clinical-accent"
+        className={HISTORY_SEARCH_CLASSES}
       />
 
-      <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+      <div className={HISTORY_LIST_CLASSES}>
         {groups.map((group) => {
           const isCollapsed = collapsed.has(group.key);
           return (

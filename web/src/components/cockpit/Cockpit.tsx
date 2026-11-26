@@ -8,6 +8,13 @@ import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../lib/ds-vi
 import Drawer from './Drawer.tsx';
 import EditorDrawer from './EditorDrawer.tsx';
 import ImageInspector from './ImageInspector.tsx';
+import {
+  COCKPIT_INNER_CLASSES,
+  COCKPIT_SHELL_CLASSES,
+  COCKPIT_TOOLBAR_CLASSES,
+  COCKPIT_WORKSPACE_CLASSES,
+  WORKSTATION_CLASSES,
+} from './layoutClasses.ts';
 import OdontogramBar from './OdontogramBar.tsx';
 import PatientStudyTree from './PatientStudyTree.tsx';
 import StudyViewport from './StudyViewport.tsx';
@@ -163,38 +170,40 @@ export default function Cockpit({
   );
 
   return (
-    <main className="min-h-screen bg-clinical-canvas p-3 sm:p-4">
-      <div className="mx-auto flex max-w-[1800px] flex-col gap-3">
-        <Toolbar
-          mode={mode}
-          hasImage={activeImage !== null}
-          searchQuery={searchQuery}
-          syncMessage={syncMessage ?? statusMessage}
-          onSearchChange={setSearchQuery}
-          onAction={handleAction}
-        />
+    <main className={COCKPIT_SHELL_CLASSES}>
+      <div className={COCKPIT_INNER_CLASSES}>
+        <div className={COCKPIT_TOOLBAR_CLASSES}>
+          <Toolbar
+            mode={mode}
+            hasImage={activeImage !== null}
+            searchQuery={searchQuery}
+            syncMessage={syncMessage ?? statusMessage}
+            onSearchChange={setSearchQuery}
+            onAction={handleAction}
+          />
 
-        <div className="flex gap-2 lg:hidden">
-          <button
-            type="button"
-            onClick={() => setLeftDrawerOpen(true)}
-            className="ds-glass ds-rim flex-1 rounded-lg px-3 py-2 text-xs text-clinical-ink"
-          >
-            Recent History
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightDrawerOpen(true)}
-            className="ds-glass ds-rim flex-1 rounded-lg px-3 py-2 text-xs text-clinical-ink"
-          >
-            ImageInfo
-          </button>
+          <div className="flex gap-2 lg:hidden">
+            <button
+              type="button"
+              onClick={() => setLeftDrawerOpen(true)}
+              className="ds-glass ds-rim flex-1 rounded-lg px-3 py-2 text-xs text-clinical-ink"
+            >
+              Recent History
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightDrawerOpen(true)}
+              className="ds-glass ds-rim flex-1 rounded-lg px-3 py-2 text-xs text-clinical-ink"
+            >
+              ImageInfo
+            </button>
+          </div>
         </div>
 
-        <div className="grid min-h-0 gap-3 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]">
+        <div className={COCKPIT_WORKSPACE_CLASSES}>
           <div className="hidden min-h-0 lg:block">{historyPanel}</div>
 
-          <section className="min-w-0 space-y-3" aria-label="Clinical workstation">
+          <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
             <OdontogramBar
               tLocationRaw={tLocationRaw}
               dentition={dentition}
