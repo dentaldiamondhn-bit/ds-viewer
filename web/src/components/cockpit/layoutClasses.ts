@@ -61,7 +61,7 @@ export const WORKSTATION_CLASSES =
 
 export const ODONTOGRAM_CLASSES = 'ds-glass shrink-0 rounded-2xl p-3 sm:p-4';
 
-export const ODONTOGRAM_BAR_CLASSES = 'ds-glass w-full shrink-0 rounded-2xl p-3 sm:p-4';
+export const ODONTOGRAM_BAR_CLASSES = 'ds-glass w-full shrink-0 rounded-2xl px-4 py-2';
 
 /** Full-width three-section strip on desktop; stacks cleanly on narrow screens. */
 export const ODONTOGRAM_PARTS_CLASSES =
@@ -72,6 +72,19 @@ export const ODONTOGRAM_ARCH_CLASSES = 'w-full min-w-0 xl:w-[52%]';
 export const ODONTOGRAM_MATRIX_CLASSES = 'w-full min-w-0 xl:w-[36%]';
 
 export const ODONTOGRAM_DENTITION_CLASSES = 'w-full min-w-0 xl:w-[12%]';
+
+/** One continuous row per arch: 16 permanent or 10 primary cells, no column gap. */
+export const ODONTOGRAM_MATRIX_16_CLASSES =
+  'grid grid-cols-[repeat(16,minmax(0,1fr))] gap-x-0 gap-y-0.5';
+
+export const ODONTOGRAM_MATRIX_10_CLASSES =
+  'grid grid-cols-[repeat(10,minmax(0,1fr))] gap-x-0 gap-y-0.5';
+
+export const ODONTOGRAM_MATRIX_CHECKBOX_CLASSES =
+  'grid h-3.5 w-4 place-items-center rounded-[3px] border text-[0.5rem] font-bold leading-none outline-none transition focus-visible:ring-1 focus-visible:ring-clinical-accent';
+
+export const ODONTOGRAM_MATRIX_LABEL_CLASSES =
+  'text-center text-[0.55rem] font-semibold leading-none tabular-nums text-clinical-muted';
 
 export const STUDY_VIEWPORT_EMPTY_CLASSES =
   'ds-glass flex min-h-[24rem] flex-col items-center justify-center rounded-2xl p-8 text-center lg:min-h-0 lg:flex-1 lg:overflow-y-auto';

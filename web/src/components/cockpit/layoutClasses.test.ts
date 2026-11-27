@@ -20,6 +20,10 @@ import {
   ODONTOGRAM_ARCH_CLASSES,
   ODONTOGRAM_MATRIX_CLASSES,
   ODONTOGRAM_DENTITION_CLASSES,
+  ODONTOGRAM_MATRIX_16_CLASSES,
+  ODONTOGRAM_MATRIX_10_CLASSES,
+  ODONTOGRAM_MATRIX_CHECKBOX_CLASSES,
+  ODONTOGRAM_MATRIX_LABEL_CLASSES,
   STUDY_VIEWPORT_EMPTY_CLASSES,
   STUDY_VIEWPORT_CLASSES,
   RADIOGRAPH_CARD_CLASSES,
@@ -96,9 +100,29 @@ test('scroll class contracts pin the history header and isolate tree scrolling',
   assertClasses(HISTORY_LIST_CLASSES, ['flex-1', 'min-h-0', 'overflow-y-auto']);
 });
 
+test('odontogram matrix keeps one compact continuous row per arch', () => {
+  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'shrink-0', 'px-4', 'py-2'], ['p-3', 'sm:p-4']);
+  assertClasses(
+    ODONTOGRAM_MATRIX_16_CLASSES,
+    ['grid', 'grid-cols-[repeat(16,minmax(0,1fr))]', 'gap-x-0'],
+    ['grid-cols-8'],
+  );
+  assertClasses(ODONTOGRAM_MATRIX_10_CLASSES, [
+    'grid',
+    'grid-cols-[repeat(10,minmax(0,1fr))]',
+    'gap-x-0',
+  ]);
+  assertClasses(
+    ODONTOGRAM_MATRIX_CHECKBOX_CLASSES,
+    ['h-3.5', 'w-4', 'rounded-[3px]'],
+    ['h-6', 'rounded-md'],
+  );
+  assertClasses(ODONTOGRAM_MATRIX_LABEL_CLASSES, ['text-center', 'leading-none']);
+});
+
 test('scroll class contracts pin the odontogram and isolate radiograph scrolling', () => {
   assertClasses(ODONTOGRAM_CLASSES, ['shrink-0']);
-  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'shrink-0', 'p-3', 'sm:p-4']);
+  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'shrink-0', 'px-4', 'py-2']);
   assertClasses(
     ODONTOGRAM_PARTS_CLASSES,
     ['flex', 'w-full', 'flex-col', 'xl:flex-row', 'xl:items-center', 'xl:justify-between', 'xl:gap-6'],

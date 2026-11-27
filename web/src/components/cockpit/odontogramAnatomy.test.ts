@@ -5,6 +5,8 @@ import {
   anatomicalArch,
   anatomicalTooth,
   crownBounds,
+  ODONTOGRAM_PALETTE,
+  ROOT_FILL_OPACITY,
 } from './odontogramAnatomy.ts';
 import { quadrantMatrix } from './quadrantMatrix.ts';
 
@@ -25,8 +27,36 @@ test('anatomical tooth geometry differentiates crowns and root bifurcations', ()
   assert.ok(upperMolar.rootPaths.length >= 3);
   assert.ok(lowerMolar.rootPaths.length >= 2);
   assert.ok(upperMolar.rootPaths.length > lowerMolar.rootPaths.length);
-  assert.ok(incisor.crownPath.includes('Q'));
-  assert.ok(canine.crownPath.includes('L'));
+  assert.ok(incisor.crownPath.includes('L-7 22'), 'incisors keep a flat incisal edge');
+  assert.ok(canine.crownPath.includes('0 -7'), 'canines keep a pointed cusp');
+});
+
+test('tooth anatomy uses warm ivory enamel and gently curved translucent roots', () => {
+  assert.deepEqual(ODONTOGRAM_PALETTE, {
+    enamel: '#f5efe0',
+    enamelShade: '#e8dec3',
+    outline: '#cbbd99',
+    root: '#e6d8b5',
+    rootShade: '#d4c39a',
+    selectedEnamel: '#bae6fd',
+    selectedRoot: '#e0f2fe',
+    selectedOutline: '#38bdf8',
+    hoverEnamel: '#fef3c7',
+    hoverRoot: '#fde68a',
+    hoverOutline: '#f59e0b',
+  });
+  assert.equal(ROOT_FILL_OPACITY, 0.85);
+
+  for (const arch of ['upper', 'lower'] as const) {
+    for (const shape of ['incisor', 'canine', 'premolar', 'molar'] as const) {
+      const tooth = anatomicalTooth(shape, arch);
+      assert.match(tooth.crownPath, /C/, `${arch} ${shape} crown should use smooth curves`);
+      for (const root of tooth.rootPaths) {
+        assert.match(root, /C/, `${arch} ${shape} root should curve gently`);
+        assert.doesNotMatch(root, /L/, `${arch} ${shape} root should not use sharp segments`);
+      }
+    }
+  }
 });
 
 test('permanent arch fills the 640x150 viewBox with synced upper and lower teeth', () => {

@@ -11,11 +11,17 @@ import {
   ODONTOGRAM_ARCH_CLASSES,
   ODONTOGRAM_BAR_CLASSES,
   ODONTOGRAM_DENTITION_CLASSES,
+  ODONTOGRAM_MATRIX_10_CLASSES,
+  ODONTOGRAM_MATRIX_16_CLASSES,
+  ODONTOGRAM_MATRIX_CHECKBOX_CLASSES,
+  ODONTOGRAM_MATRIX_LABEL_CLASSES,
   ODONTOGRAM_MATRIX_CLASSES,
   ODONTOGRAM_PARTS_CLASSES,
 } from './layoutClasses.ts';
 import {
   ANATOMICAL_VIEWBOX,
+  ODONTOGRAM_PALETTE,
+  ROOT_FILL_OPACITY,
   anatomicalArch,
   type AnatomicalPlacement,
 } from './odontogramAnatomy.ts';
@@ -39,7 +45,6 @@ const NOTATION_LABELS: Record<ToothNotation, string> = {
   universal: 'UNIVERSAL',
 };
 const DENTITIONS = ['permanent', 'legacy-deciduous'] as const;
-const GRID_COLUMNS = { 5: 'grid-cols-5', 8: 'grid-cols-8' } as const;
 
 interface SyncHandlers {
   onMouseEnter: () => void;
@@ -48,14 +53,15 @@ interface SyncHandlers {
   onBlur: () => void;
 }
 
-interface NumberRowProps {
+interface MatrixRowProps {
   cells: readonly MatrixCell[];
   label: string;
-  columns: 5 | 8;
+  rowClasses: string;
+  midlineIndex: number;
   handlers: (key: string) => SyncHandlers;
 }
 
-interface CheckboxRowProps extends NumberRowProps {
+interface CheckboxRowProps extends MatrixRowProps {
   selected: ReadonlySet<string>;
   hovered: string | null;
   readOnly: boolean;
@@ -63,21 +69,20 @@ interface CheckboxRowProps extends NumberRowProps {
 }
 
 function checkboxClasses(isSelected: boolean, isHovered: boolean, readOnly: boolean): string {
-  const base = 'grid h-6 w-full place-items-center rounded-md border text-[0.6rem] font-bold outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent';
-  if (readOnly) return `${base} border-clinical-rim/40 bg-clinical-surface/50 text-transparent`;
-  if (isSelected) return `${base} border-clinical-accent bg-clinical-accent/20 text-clinical-accent`;
-  if (isHovered) return `${base} border-amber-500 bg-amber-300/20 text-amber-600`;
-  return `${base} border-clinical-rim/40 bg-clinical-surface/50 text-transparent hover:border-amber-500`;
+  if (readOnly) return `${ODONTOGRAM_MATRIX_CHECKBOX_CLASSES} border-clinical-rim/40 bg-clinical-surface/50 text-transparent`;
+  if (isSelected) return `${ODONTOGRAM_MATRIX_CHECKBOX_CLASSES} border-clinical-accent bg-clinical-accent/20 text-clinical-accent`;
+  if (isHovered) return `${ODONTOGRAM_MATRIX_CHECKBOX_CLASSES} border-amber-500 bg-amber-300/20 text-amber-600`;
+  return `${ODONTOGRAM_MATRIX_CHECKBOX_CLASSES} border-clinical-rim/40 bg-clinical-surface/50 text-transparent hover:border-amber-500`;
 }
 
 /** Kept at module scope so hover/focus updates update props instead of remounting cells. */
-function NumberRow({ cells, label, columns, handlers }: NumberRowProps) {
+function NumberRow({ cells, label, rowClasses, midlineIndex, handlers }: MatrixRowProps) {
   return (
-    <div aria-label={label} className={`grid ${GRID_COLUMNS[columns]} gap-1`}>
-      {cells.map(cell => (
+    <div aria-label={label} className={rowClasses}>
+      {cells.map((cell, index) => (
         <span
           key={cell.key}
-          className="text-center text-[0.6rem] font-semibold tabular-nums text-clinical-muted"
+          className={`${ODONTOGRAM_MATRIX_LABEL_CLASSES} ${index === midlineIndex ? 'border-r border-clinical-rim/40' : ''}`}
           {...handlers(cell.key)}
         >
           {cell.label}
@@ -90,7 +95,8 @@ function NumberRow({ cells, label, columns, handlers }: NumberRowProps) {
 function CheckboxRow({
   cells,
   label,
-  columns,
+  rowClasses,
+  midlineIndex,
   selected,
   hovered,
   readOnly,
@@ -98,8 +104,8 @@ function CheckboxRow({
   onToggle,
 }: CheckboxRowProps) {
   return (
-    <div aria-label={label} className={`grid ${GRID_COLUMNS[columns]} gap-1`}>
-      {cells.map(cell => {
+    <div aria-label={label} className={rowClasses}>
+      {cells.map((cell, index) => {
         const isSelected = selected.has(cell.key);
         return (
           <button
@@ -112,7 +118,7 @@ function CheckboxRow({
             tabIndex={readOnly ? -1 : 0}
             onClick={() => onToggle(cell.key)}
             {...handlers(cell.key)}
-            className={checkboxClasses(isSelected, hovered === cell.key, readOnly)}
+            className={`${checkboxClasses(isSelected, hovered === cell.key, readOnly)} ${index === midlineIndex ? 'border-r border-clinical-rim/40' : ''}`}
           >
             <span aria-hidden="true">✓</span>
           </button>
@@ -142,6 +148,10 @@ export default function OdontogramBar({
     () => quadrantMatrix(notation, matrixDentition),
     [notation, matrixDentition],
   );
+  const rowClasses = matrix.columns === 8
+    ? ODONTOGRAM_MATRIX_16_CLASSES
+    : ODONTOGRAM_MATRIX_10_CLASSES;
+  const midlineIndex = matrix.columns - 1;
   const upperArch = useMemo(() => anatomicalArch(matrix.upper, 'upper'), [matrix]);
   const lowerArch = useMemo(() => anatomicalArch(matrix.lower, 'lower'), [matrix]);
   const selection = useMemo(() => decodeTLocation(tLocationRaw), [tLocationRaw]);
@@ -184,7 +194,11 @@ export default function OdontogramBar({
   function renderTooth(placement: AnatomicalPlacement) {
     const isSelected = selected.has(placement.key);
     const isHovered = !readOnly && hovered === placement.key;
-    const stroke = isSelected ? '#0284c7' : isHovered ? '#f59e0b' : '#94a3b8';
+    const stroke = isSelected
+      ? ODONTOGRAM_PALETTE.selectedOutline
+      : isHovered
+        ? ODONTOGRAM_PALETTE.hoverOutline
+        : ODONTOGRAM_PALETTE.outline;
     const crownFill = isSelected
       ? 'url(#ds-selected-enamel)'
       : isHovered
@@ -195,7 +209,7 @@ export default function OdontogramBar({
       : isHovered
         ? 'url(#ds-hover-root)'
         : 'url(#ds-root)';
-    const strokeWidth = isSelected || isHovered ? 2 : 1.1;
+    const strokeWidth = isSelected || isHovered ? 1.8 : 0.9;
 
     return (
       <g
@@ -218,6 +232,7 @@ export default function OdontogramBar({
               key={index}
               d={path}
               fill={rootFill}
+              fillOpacity={ROOT_FILL_OPACITY}
               stroke={stroke}
               strokeWidth={strokeWidth}
               strokeLinejoin="round"
@@ -231,11 +246,11 @@ export default function OdontogramBar({
             strokeLinejoin="round"
           />
           <path
-            d="M-7 20 Q0 24 7 20"
+            d="M-7 19 Q0 23 7 19"
             fill="none"
-            stroke={stroke}
-            strokeOpacity="0.45"
-            strokeWidth="0.8"
+            stroke={ODONTOGRAM_PALETTE.outline}
+            strokeOpacity="0.35"
+            strokeWidth="0.7"
           />
         </g>
       </g>
@@ -248,34 +263,34 @@ export default function OdontogramBar({
         <div className={ODONTOGRAM_ARCH_CLASSES}>
           <svg
             viewBox={`0 0 ${ANATOMICAL_VIEWBOX.width} ${ANATOMICAL_VIEWBOX.height}`}
-            className="h-auto w-full rounded-xl bg-clinical-surface/40"
+            className="h-auto max-h-[96px] w-full rounded-xl"
             role="group"
             aria-label="Tooth arch"
           >
             <defs>
               <linearGradient id="ds-enamel" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#ffffff" />
-                <stop offset="100%" stopColor="#dbeafe" />
+                <stop offset="0%" stopColor={ODONTOGRAM_PALETTE.enamel} />
+                <stop offset="100%" stopColor={ODONTOGRAM_PALETTE.enamelShade} />
               </linearGradient>
               <linearGradient id="ds-root" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#cbd5e1" />
-                <stop offset="100%" stopColor="#94a3b8" />
+                <stop offset="0%" stopColor={ODONTOGRAM_PALETTE.root} />
+                <stop offset="100%" stopColor={ODONTOGRAM_PALETTE.rootShade} />
               </linearGradient>
               <linearGradient id="ds-selected-enamel" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#bae6fd" />
-                <stop offset="100%" stopColor="#0284c7" />
+                <stop offset="0%" stopColor={ODONTOGRAM_PALETTE.selectedEnamel} />
+                <stop offset="100%" stopColor={ODONTOGRAM_PALETTE.selectedRoot} />
               </linearGradient>
               <linearGradient id="ds-selected-root" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#7dd3fc" />
-                <stop offset="100%" stopColor="#0369a1" />
+                <stop offset="0%" stopColor={ODONTOGRAM_PALETTE.selectedRoot} />
+                <stop offset="100%" stopColor={ODONTOGRAM_PALETTE.selectedEnamel} />
               </linearGradient>
               <linearGradient id="ds-hover-enamel" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#fef3c7" />
-                <stop offset="100%" stopColor="#f59e0b" />
+                <stop offset="0%" stopColor={ODONTOGRAM_PALETTE.hoverEnamel} />
+                <stop offset="100%" stopColor={ODONTOGRAM_PALETTE.hoverRoot} />
               </linearGradient>
               <linearGradient id="ds-hover-root" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#fde68a" />
-                <stop offset="100%" stopColor="#d97706" />
+                <stop offset="0%" stopColor={ODONTOGRAM_PALETTE.hoverRoot} />
+                <stop offset="100%" stopColor={ODONTOGRAM_PALETTE.hoverEnamel} />
               </linearGradient>
             </defs>
             <line
@@ -292,12 +307,12 @@ export default function OdontogramBar({
         </div>
 
         <div className={ODONTOGRAM_MATRIX_CLASSES} role="group" aria-label="Tooth number matrix">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-xs font-bold uppercase tracking-[0.12em] text-clinical-ink">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <h2 className="text-[0.65rem] font-bold uppercase tracking-[0.12em] text-clinical-ink">
               {NOTATION_LABELS[notation]}
             </h2>
             <div
-              className="ds-rim inline-flex shrink-0 rounded-lg p-0.5"
+              className="ds-rim inline-flex shrink-0 rounded-md p-0.5"
               role="group"
               aria-label="Tooth notation"
             >
@@ -307,7 +322,7 @@ export default function OdontogramBar({
                   type="button"
                   onClick={() => onNotationChange(option)}
                   aria-pressed={notation === option}
-                  className={`rounded-md px-2 py-0.5 text-[0.62rem] font-semibold uppercase outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
+                  className={`rounded px-1.5 py-0.5 text-[0.55rem] font-semibold uppercase outline-none transition focus-visible:ring-1 focus-visible:ring-clinical-accent ${
                     notation === option
                       ? 'bg-clinical-accent/20 text-clinical-ink'
                       : 'text-clinical-muted hover:text-clinical-ink'
@@ -319,68 +334,64 @@ export default function OdontogramBar({
             </div>
           </div>
 
-          <div className="grid grid-cols-[1rem_minmax(0,1fr)_1rem] items-stretch gap-2">
-            <span className="flex items-center justify-center text-xs font-bold text-clinical-accent">
+          <div className="grid grid-cols-[0.75rem_minmax(0,1fr)_0.75rem] items-center gap-1">
+            <span className="flex items-center justify-center text-[0.65rem] font-bold text-clinical-accent">
               R
             </span>
             <div className="relative min-w-0">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-clinical-rim/30"
-              />
               <NumberRow
                 cells={matrix.upper}
                 label="Upper tooth numbers"
-                columns={matrix.columns}
+                rowClasses={rowClasses}
+                midlineIndex={midlineIndex}
                 handlers={syncHandlers}
               />
-              <div className="mt-1">
-                <CheckboxRow
-                  cells={matrix.upper}
-                  label="Upper tooth checkboxes"
-                  columns={matrix.columns}
-                  selected={selected}
-                  hovered={hovered}
-                  readOnly={readOnly}
-                  handlers={syncHandlers}
-                  onToggle={toggle}
-                />
-              </div>
-              <div className="my-1.5 border-t border-clinical-rim/50" aria-hidden="true" />
               <CheckboxRow
-                cells={matrix.lower}
-                label="Lower tooth checkboxes"
-                columns={matrix.columns}
+                cells={matrix.upper}
+                label="Upper tooth checkboxes"
+                rowClasses={rowClasses}
+                midlineIndex={midlineIndex}
                 selected={selected}
                 hovered={hovered}
                 readOnly={readOnly}
                 handlers={syncHandlers}
                 onToggle={toggle}
               />
-              <div className="mt-1">
-                <NumberRow
-                  cells={matrix.lower}
-                  label="Lower tooth numbers"
-                  columns={matrix.columns}
-                  handlers={syncHandlers}
-                />
-              </div>
+              <div className="my-0.5 border-b border-clinical-rim/50" aria-hidden="true" />
+              <CheckboxRow
+                cells={matrix.lower}
+                label="Lower tooth checkboxes"
+                rowClasses={rowClasses}
+                midlineIndex={midlineIndex}
+                selected={selected}
+                hovered={hovered}
+                readOnly={readOnly}
+                handlers={syncHandlers}
+                onToggle={toggle}
+              />
+              <NumberRow
+                cells={matrix.lower}
+                label="Lower tooth numbers"
+                rowClasses={rowClasses}
+                midlineIndex={midlineIndex}
+                handlers={syncHandlers}
+              />
             </div>
-            <span className="flex items-center justify-center text-xs font-bold text-clinical-accent">
+            <span className="flex items-center justify-center text-[0.65rem] font-bold text-clinical-accent">
               L
             </span>
           </div>
         </div>
 
         <fieldset className={ODONTOGRAM_DENTITION_CLASSES}>
-          <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-clinical-muted">
+          <legend className="mb-1 text-[0.6rem] font-semibold uppercase tracking-wide text-clinical-muted">
             Dentition
           </legend>
-          <div className="flex flex-row gap-4 xl:flex-col xl:gap-2">
+          <div className="flex flex-row gap-2 xl:flex-col xl:gap-1">
             {DENTITIONS.map(value => (
               <label
                 key={value}
-                className="flex items-center gap-1.5 whitespace-nowrap text-xs text-clinical-ink"
+                className="flex items-center gap-1 whitespace-nowrap text-[0.65rem] text-clinical-ink"
               >
                 <input
                   type="radio"
@@ -398,9 +409,9 @@ export default function OdontogramBar({
       </div>
 
       {readOnly && (
-        <div className="ds-rim mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-clinical-surface/60 p-2">
-          <span className="text-xs text-clinical-muted">Legacy raw value (read-only):</span>
-          <code className="break-all rounded bg-clinical-canvas/70 px-2 py-1 font-mono text-sm text-clinical-ink">
+        <div className="ds-rim mt-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-clinical-surface/60 p-1.5">
+          <span className="text-[0.65rem] text-clinical-muted">Legacy raw value (read-only):</span>
+          <code className="break-all rounded bg-clinical-canvas/70 px-1.5 py-0.5 font-mono text-xs text-clinical-ink">
             {tLocationRaw}
           </code>
         </div>
