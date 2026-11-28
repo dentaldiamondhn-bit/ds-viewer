@@ -20,6 +20,7 @@ import {
 } from './layoutClasses.ts';
 import OdontogramBar from './OdontogramBar.tsx';
 import PatientStudyTree from './PatientStudyTree.tsx';
+import SensorCapturePanel from './SensorCapturePanel.tsx';
 import StudyViewport from './StudyViewport.tsx';
 import Toolbar from './Toolbar.tsx';
 import { statusMessageFor, toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
@@ -52,6 +53,7 @@ export default function Cockpit({
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
   const [slideshow, setSlideshow] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [leftVisible, setLeftVisible] = useState(true);
@@ -141,6 +143,13 @@ export default function Cockpit({
     if (id === 'refresh') {
       onRefresh();
       setStatusMessage('Studies refreshed.');
+      return;
+    }
+    if (id === 'capture-sensor') {
+      setCaptureOpen(true);
+      setStatusMessage(activeStudy
+        ? `Sensor capture opened for ${activeStudy.patientName}.`
+        : 'Sensor capture opened; select a study before saving.');
       return;
     }
     if (id === 'slideshow') {
@@ -354,6 +363,19 @@ export default function Cockpit({
           }}
           onSaved={(annotations) => {
             setAnnotationOverrides(current => ({ ...current, [editorImage.imageId]: annotations }));
+          }}
+        />
+      )}
+
+      {captureOpen && (
+        <SensorCapturePanel
+          study={activeStudy}
+          images={images}
+          mode={mode}
+          onClose={() => setCaptureOpen(false)}
+          onSaved={(saved) => {
+            onRefresh();
+            setStatusMessage(`Saved local radiograph ${saved.storagePath.split(/[\\/]/).pop() || saved.imageId}.`);
           }}
         />
       )}

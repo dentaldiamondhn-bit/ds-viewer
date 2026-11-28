@@ -1,5 +1,7 @@
 import Dexie, { type Table } from 'dexie';
+import type { Window } from '../../../../packages/handy-sensor/src/index.ts';
 import { IMAGE_CACHE_MAX_BYTES, pruneImageCache, type CacheEntry } from './imageCache.ts';
+import { isProtectedLocalCapture } from './localCaptureGuard.ts';
 import type { ClinicImage, ClinicPatient, ClinicStudy, ImageAnnotations } from './types.ts';
 
 export interface CachedJpeg extends CacheEntry {
@@ -13,6 +15,17 @@ export interface PendingSyncRecord {
   updatedAt: number;
 }
 
+/** Raw calibrated words retained so editor window sliders stay non-destructive. */
+export interface StoredSensorFrame {
+  imageId: string;
+  width: number;
+  height: number;
+  corrected: Uint16Array;
+  autoWindow: Window;
+  gamma: number;
+  updatedAt: number;
+}
+
 /**
  * Offline mirror schema only. Constructing this class does not touch IndexedDB;
  * Dexie opens the database lazily on the first table operation.
@@ -23,6 +36,7 @@ export class ViewerDatabase extends Dexie {
   images!: Table<ClinicImage, string>;
   jpegs!: Table<CachedJpeg, string>;
   pendingSync!: Table<PendingSyncRecord, string>;
+  sensorFrames!: Table<StoredSensorFrame, string>;
 
   constructor() {
     super('ds-viewer');
@@ -33,11 +47,26 @@ export class ViewerDatabase extends Dexie {
       jpegs: 'imageId, lastUsed',
       pendingSync: 'id, updatedAt',
     });
+    this.version(2).stores({
+      patients: 'legacyPatientId',
+      studies: 'studyId, legacyPatientId, patientNo',
+      images: 'imageId, studyId, [studyId+iArrayPos]',
+      jpegs: 'imageId, lastUsed',
+      pendingSync: 'id, updatedAt',
+      sensorFrames: 'imageId, updatedAt',
+    });
   }
 }
 
 export function openViewerDb(): ViewerDatabase {
   return new ViewerDatabase();
+}
+
+export async function getSensorFrame(
+  db: ViewerDatabase,
+  imageId: string,
+): Promise<StoredSensorFrame | undefined> {
+  return db.sensorFrames.get(imageId);
 }
 
 /** Store an on-demand JPEG and shrink the cache back under its hard cap. */
@@ -73,9 +102,15 @@ async function enforceCacheLimit(
   db: ViewerDatabase,
   protectedIds: ReadonlySet<string>,
 ): Promise<void> {
-  const entries = await db.jpegs.toArray();
+  const [entries, images] = await Promise.all([db.jpegs.toArray(), db.images.toArray()]);
+  // Local captures have publicUrl=null, so an evicted JPEG cannot be fetched again.
+  const localCaptureIds = images.filter(isProtectedLocalCapture).map(image => image.imageId);
   const keptIds = new Set(
-    pruneImageCache(entries, IMAGE_CACHE_MAX_BYTES, protectedIds).map(entry => entry.imageId),
+    pruneImageCache(
+      entries,
+      IMAGE_CACHE_MAX_BYTES,
+      new Set([...protectedIds, ...localCaptureIds]),
+    ).map(entry => entry.imageId),
   );
   const staleIds = entries.filter(entry => !keptIds.has(entry.imageId)).map(entry => entry.imageId);
   if (staleIds.length > 0) await db.jpegs.bulkDelete(staleIds);

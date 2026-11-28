@@ -66,4 +66,7 @@ export interface ClinicImage {
   annotations: ImageAnnotations;
   storagePath: string;
   publicUrl: string | null;
+  /** Set on captures that exist only in Dexie until Supabase upload is wired. */
+  localCapture?: boolean;
+  pendingSync?: boolean;
 }

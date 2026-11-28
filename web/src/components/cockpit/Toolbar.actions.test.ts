@@ -9,7 +9,7 @@ const TOOLBAR_IDS = [
 ];
 const LOCAL_DISABLED = [
   'new-study', 'edit-patient', 'delete', 'delete-image',
-  'capture-camera', 'capture-sensor', 'capture-twain', 'capture-panorama',
+  'capture-camera', 'capture-twain', 'capture-panorama',
 ];
 
 test('toolbar exposes the seventeen grouped clinical actions in order', () => {
@@ -78,8 +78,15 @@ test('implemented commands have no unavailable status message', () => {
   }
 });
 
+test('sensor capture is available in both cockpit modes', () => {
+  for (const mode of ['local', 'remote'] as const) {
+    assert.equal(toolbarActions(mode, false).find(a => a.id === 'capture-sensor')?.disabled, false);
+    assert.equal(statusMessageFor('capture-sensor', mode, false), '');
+  }
+});
+
 test('hardware capture explains that it is unavailable in the web viewer', () => {
-  for (const id of ['capture-sensor', 'capture-camera', 'capture-twain', 'capture-scan', 'capture-panorama']) {
+  for (const id of ['capture-camera', 'capture-twain', 'capture-scan', 'capture-panorama']) {
     assert.match(statusMessageFor(id, 'remote', true), /not available in web viewer/i);
   }
 });
@@ -95,7 +102,6 @@ test('unavailable help commands explain that they are unavailable in the web vie
 });
 
 test('local mode adds the read-only reason to unavailable commands', () => {
-  assert.match(statusMessageFor('capture-sensor', 'local', true), /local fixture mode/i);
   assert.match(statusMessageFor('new-study', 'local', true), /local fixture mode/i);
 });
 

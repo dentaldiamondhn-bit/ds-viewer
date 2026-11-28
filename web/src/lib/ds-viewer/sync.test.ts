@@ -134,6 +134,7 @@ function fakeDb(seed: {
   const db = {
     studies: {
       count: async () => studyRows.size,
+      toArray: async () => [...studyRows.values()],
       clear: async () => { writes.push('studies.clear'); studyRows.clear(); },
       bulkPut: async (rows: ClinicStudy[]) => {
         writes.push(`studies.bulkPut:${rows.length}`);
@@ -142,6 +143,7 @@ function fakeDb(seed: {
     },
     images: {
       count: async () => imageRows.size,
+      toArray: async () => [...imageRows.values()],
       clear: async () => { writes.push('images.clear'); imageRows.clear(); },
       bulkPut: async (rows: ClinicImage[]) => {
         writes.push(`images.bulkPut:${rows.length}`);
@@ -217,6 +219,52 @@ test('pullMetadata still swaps rows when the server returns metadata', async () 
   assert.deepEqual(writes, [
     'transaction', 'studies.clear', 'images.clear', 'studies.bulkPut:1', 'images.bulkPut:1',
   ]);
+});
+
+test('pullMetadata preserves a pending local capture across the server swap', async () => {
+  const localCapture = image({
+    imageId: 'local-1',
+    studyId: 's-1',
+    localCapture: true,
+    pendingSync: true,
+  });
+  const { db, imageRows, writes } = fakeDb({
+    studies: [study({ studyId: 'old-study' })],
+    images: [localCapture],
+  });
+  const { client } = fakeClient([serverStudyRow], [serverImageRow]);
+
+  assert.deepEqual(await pullMetadata(client, db), { studies: 1, images: 2 });
+  assert.deepEqual([...imageRows.keys()], ['i-1', 'local-1']);
+  assert.deepEqual(imageRows.get('local-1'), localCapture);
+  assert.deepEqual(writes, [
+    'transaction', 'studies.clear', 'images.clear', 'studies.bulkPut:1', 'images.bulkPut:2',
+  ]);
+});
+
+test('pullMetadata keeps the study that owns a pending local capture', async () => {
+  const localStudy = study({
+    studyId: 'local-study',
+    legacyPatientId: 9,
+    legacyStudyId: 9,
+    patientNo: 'P9',
+    patientName: 'Local, Capture',
+  });
+  const localCapture = image({
+    imageId: 'local-1',
+    studyId: localStudy.studyId,
+    localCapture: true,
+    pendingSync: true,
+  });
+  const { db, studyRows, imageRows } = fakeDb({
+    studies: [localStudy],
+    images: [localCapture],
+  });
+  const { client } = fakeClient([serverStudyRow], [serverImageRow]);
+
+  assert.deepEqual(await pullMetadata(client, db), { studies: 2, images: 2 });
+  assert.deepEqual([...studyRows.keys()], ['s-1', 'local-study']);
+  assert.deepEqual([...imageRows.keys()], ['i-1', 'local-1']);
 });
 
 test('pullMetadata keeps a queued annotation visible and still flushable', async () => {

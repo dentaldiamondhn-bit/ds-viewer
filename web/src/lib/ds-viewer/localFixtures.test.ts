@@ -7,17 +7,17 @@ import type { ClinicImage, ClinicPatient, ClinicStudy } from './types.ts';
 import { saveImageAnnotations, saveImageComments, seedLocalFixtures } from './localFixtures.ts';
 
 interface FakeTable<T> {
-  rows: Map<string, T>;
+  rows: Map<string | number, T>;
   count(): Promise<number>;
-  get(key: string): Promise<T | undefined>;
+  get(key: string | number): Promise<T | undefined>;
   toArray(): Promise<T[]>;
   bulkPut(rows: readonly T[]): Promise<void>;
-  bulkDelete(keys: readonly string[]): Promise<void>;
-  update(key: string, changes: Partial<T>): Promise<number>;
+  bulkDelete(keys: readonly (string | number)[]): Promise<void>;
+  update(key: string | number, changes: Partial<T>): Promise<number>;
 }
 
-function fakeTable<T>(key: (row: T) => string): FakeTable<T> {
-  const rows = new Map<string, T>();
+function fakeTable<T>(key: (row: T) => string | number): FakeTable<T> {
+  const rows = new Map<string | number, T>();
   return {
     rows,
     async count() { return rows.size; },
@@ -27,7 +27,7 @@ function fakeTable<T>(key: (row: T) => string): FakeTable<T> {
       for (const row of next) rows.set(key(row), structuredClone(row));
     },
     async bulkDelete(ids) {
-      for (const id of ids) rows.delete(String(id));
+      for (const id of ids) rows.delete(id);
     },
     async update(id, changes) {
       const existing = rows.get(id);
@@ -39,7 +39,7 @@ function fakeTable<T>(key: (row: T) => string): FakeTable<T> {
 }
 
 function makeDb(images: readonly ClinicImage[] = []) {
-  const patients = fakeTable<ClinicPatient>(row => String(row.legacyPatientId));
+  const patients = fakeTable<ClinicPatient>(row => row.legacyPatientId);
   const studies = fakeTable<ClinicStudy>(row => row.studyId);
   const imageTable = fakeTable<ClinicImage>(row => row.imageId);
   void imageTable.bulkPut(images);
@@ -139,6 +139,62 @@ test('reconcile deletes payload-absent rows but keeps jpegs and pendingSync', as
   assert.equal(await db.patients.count(), 1);
   assert.equal(await db.pendingSync.count(), 1);
   assert.equal(await db.jpegs.count(), 0);
+});
+
+test('reconcile preserves and does not overwrite a pending local capture', async () => {
+  const payload = makePayload();
+  const localCapture = {
+    ...payload.images[0]!,
+    imageId: 'legacy-9-9-9',
+    studyId: 'legacy-9-9',
+    legacyImageId: 9,
+    iArrayPos: 9,
+    iComments: 'Captured locally',
+    localCapture: true,
+    pendingSync: true,
+  };
+  const db = makeDb([localCapture]);
+  await db.studies.bulkPut([{
+    ...payload.studies[0]!, studyId: 'legacy-9-9', legacyPatientId: 9, legacyStudyId: 9,
+  }]);
+  await db.patients.bulkPut([{ ...payload.patients[0]!, legacyPatientId: 9 }]);
+
+  const result = await seedLocalFixtures(db, payload);
+  const stored = await db.images.get(localCapture.imageId);
+
+  assert.equal(result.removed, 0, 'the local image and its parents are excluded from stale-row removal');
+  assert.equal(await db.images.count(), 2);
+  assert.deepEqual(stored, localCapture);
+  assert.equal(stored?.iComments, 'Captured locally');
+});
+
+test('reconcile keeps the study and patient that own a pending local capture', async () => {
+  const payload = makePayload();
+  const localCapture = {
+    ...payload.images[0]!,
+    imageId: 'legacy-9-9-9',
+    studyId: 'legacy-9-9',
+    legacyImageId: 9,
+    iArrayPos: 9,
+    localCapture: true,
+    pendingSync: true,
+  };
+  const localStudy = {
+    ...payload.studies[0]!,
+    studyId: 'legacy-9-9',
+    legacyPatientId: 9,
+    legacyStudyId: 9,
+  };
+  const localPatient = { ...payload.patients[0]!, legacyPatientId: 9 };
+  const db = makeDb([localCapture]);
+  await db.studies.bulkPut([localStudy]);
+  await db.patients.bulkPut([localPatient]);
+
+  const result = await seedLocalFixtures(db, payload);
+
+  assert.equal(result.removed, 0, 'the local capture parents are not stale');
+  assert.deepEqual(await db.studies.get(localStudy.studyId), localStudy);
+  assert.deepEqual(await db.patients.get(localPatient.legacyPatientId), localPatient);
 });
 
 test('reconcile carries locally saved comments, teeth and annotations forward', async () => {

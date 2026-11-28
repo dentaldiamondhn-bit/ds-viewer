@@ -20,7 +20,6 @@ const LOCAL_DISABLED = new Set([
   'delete-image',
   'capture-scan',
   'capture-camera',
-  'capture-sensor',
   'capture-twain',
   'capture-panorama',
 ]);
@@ -34,6 +33,7 @@ const SELECTION_REQUIRED = new Set([
 
 const IMPLEMENTED = new Set([
   'search',
+  'capture-sensor',
   'tile-grid',
   'slideshow',
   'edit-image',

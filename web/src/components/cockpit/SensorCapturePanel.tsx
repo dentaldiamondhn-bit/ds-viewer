@@ -1,0 +1,695 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { HEIGHT, WIDTH } from '../../../../packages/handy-sensor/src/index.ts';
+import {
+  acquireClinicalRadiograph,
+  calibrateClinicalBaseline,
+  connectExistingWebUsb,
+  createPreviewRenderer,
+  disconnect,
+  retoneMapFrame,
+  type ClinicalCaptureResult,
+  type ClinicalCaptureStatus,
+  type PreviewSliders,
+  type TriggerTelemetry,
+} from '../../lib/ds-viewer/sensorAdapter.ts';
+import { saveCapturedRadiograph } from '../../lib/ds-viewer/localCapture.ts';
+import { openViewerDb } from '../../lib/ds-viewer/db.ts';
+import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
+import {
+  STATUS_PRESENTATION,
+  canAutoSave,
+  canStartSave,
+  captureFailureState,
+  mergeTelemetry,
+  nextCaptureSlot,
+  resolveCaptureSlot,
+  type CapturePanelStatus,
+} from './sensorCaptureState.ts';
+import type { CockpitMode } from './Toolbar.actions.ts';
+
+export interface SensorCapturePanelProps {
+  study: ClinicStudy | null;
+  images: readonly ClinicImage[];
+  mode: CockpitMode;
+  onSaved: (image: ClinicImage) => void;
+  onClose: () => void;
+}
+
+interface TelemetryState {
+  peakSignal: number;
+  bad: number;
+  baseline: number | null;
+}
+
+const BUTTON_CLASSES =
+  'ds-rim rounded-lg px-3 py-2 text-xs font-medium text-clinical-ink outline-none transition ' +
+  'hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40';
+
+const PRIMARY_BUTTON_CLASSES = `${BUTTON_CLASSES} bg-sky-600/80 text-white ring-sky-300/50 hover:bg-sky-500`;
+
+const CONTROL_CLASSES = 'outline-none focus-visible:ring-2 focus-visible:ring-sky-400';
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function metricText(value: number | null): string {
+  return value == null ? '—' : value.toFixed(1);
+}
+
+/** Clinical capture workspace: arm, capture, re-window and save into the study. */
+export default function SensorCapturePanel({
+  study,
+  images,
+  mode,
+  onSaved,
+  onClose,
+}: SensorCapturePanelProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<{ render(luma: Uint8Array): void } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const rezeroAbortRef = useRef<AbortController | null>(null);
+  const armPromiseRef = useRef<Promise<void> | null>(null);
+  const capturePromiseRef = useRef<Promise<void> | null>(null);
+  const rezeroPromiseRef = useRef<Promise<void> | null>(null);
+  const startupPromiseRef = useRef<Promise<void> | null>(null);
+  const teardownRef = useRef<Promise<void> | null>(null);
+  const generationRef = useRef(0);
+  const savingRef = useRef(false);
+  const busyRef = useRef(false);
+  const rezeroingRef = useRef(false);
+  const autoArmedRef = useRef(false);
+  const savedResultRef = useRef<ClinicalCaptureResult | null>(null);
+
+  const [status, setStatus] = useState<CapturePanelStatus>('idle');
+  const [message, setMessage] = useState('');
+  const [warning, setWarning] = useState<string | null>(null);
+  const [telemetry, setTelemetry] = useState<TelemetryState>({
+    peakSignal: 0,
+    bad: 0,
+    baseline: null,
+  });
+  const [result, setResult] = useState<ClinicalCaptureResult | null>(null);
+  const [sliders, setSliders] = useState<PreviewSliders>({ f34: 73, f38: 1488, gamma: 0.8 });
+  const [invert, setInvert] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [rezeroing, setRezeroing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [autoSave, setAutoSave] = useState(true);
+  const [savedImages, setSavedImages] = useState<ClinicImage[]>([]);
+  const [selectedSlot, setSelectedSlot] = useState(() =>
+    resolveCaptureSlot({
+      sAlignment: study?.sAlignment,
+      description: study?.sDescription,
+      images,
+      studyId: study?.studyId ?? '',
+      selectedSlot: null,
+    }).selectedSlot,
+  );
+  const [toneOpen, setToneOpen] = useState(true);
+
+  const handleStatus = (next: ClinicalCaptureStatus) => {
+    setStatus(next);
+    if (next === 'connecting') setMessage('Connecting to sensor...');
+    if (next === 'calibrating') setMessage('Measuring dark baseline. Keep the sensor unexposed.');
+    if (next === 'armed') setMessage('Waiting for X-ray trigger...');
+    if (next === 'capturing') setMessage('Reading the full sensor frame.');
+    if (next === 'ready') setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph.`);
+  };
+
+  const handleTelemetry = (next: TriggerTelemetry) => {
+    setTelemetry(previous => mergeTelemetry(previous, next));
+  };
+
+  const slotState = resolveCaptureSlot({
+    sAlignment: study?.sAlignment,
+    description: study?.sDescription,
+    images: [...images, ...savedImages],
+    studyId: study?.studyId ?? '',
+    selectedSlot,
+  });
+  const { layout, occupiedSlots } = slotState;
+  const slotNumbers =
+    layout.slots > 0
+      ? Array.from({ length: layout.slots }, (_, slot) => slot)
+      : [
+          ...new Set([
+            ...occupiedSlots,
+            (occupiedSlots.size ? Math.max(...occupiedSlots) : -1) + 1,
+          ]),
+        ].sort((a, b) => a - b);
+  const slotColumns = layout.cols > 0 ? layout.cols : Math.min(slotNumbers.length || 1, 4);
+
+  function applyResult(next: ClinicalCaptureResult) {
+    setResult(next);
+    setSliders(next.sliders);
+    setInvert(false);
+    setStatus('ready');
+    setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph.`);
+    setWarning(null);
+  }
+
+  async function arm() {
+    // The [] mount effect keeps this function's first-render closure, so state
+    // flags can be stale here. Stable refs are the authoritative gate.
+    if (busyRef.current || rezeroingRef.current || abortRef.current || armPromiseRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const pending = (async () => {
+      try {
+        applyResult(
+          await acquireClinicalRadiograph({
+            mode: 'auto-trigger',
+            signal: controller.signal,
+            onStatus: handleStatus,
+            onTelemetry: handleTelemetry,
+          }),
+        );
+      } catch (error) {
+        const failure = captureFailureState(controller.signal, error);
+        setStatus(failure.status);
+        setMessage(failure.message);
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        busyRef.current = false;
+        setBusy(false);
+      }
+    })();
+    armPromiseRef.current = pending;
+    await pending;
+    if (armPromiseRef.current === pending) armPromiseRef.current = null;
+  }
+
+  async function rezero() {
+    if (
+      busyRef.current ||
+      rezeroingRef.current ||
+      abortRef.current ||
+      armPromiseRef.current ||
+      capturePromiseRef.current
+    ) return;
+    if (
+      status === 'connecting' ||
+      status === 'calibrating' ||
+      status === 'capturing'
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    rezeroAbortRef.current = controller;
+    rezeroingRef.current = true;
+    setRezeroing(true);
+    setWarning(null);
+    const pending = (async () => {
+      try {
+        await calibrateClinicalBaseline({
+          signal: controller.signal,
+          onTelemetry: handleTelemetry,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) setMessage('Re-zero cancelled.');
+        else setWarning(errorMessage(error));
+      } finally {
+        if (rezeroAbortRef.current === controller) rezeroAbortRef.current = null;
+        rezeroingRef.current = false;
+        setRezeroing(false);
+      }
+    })();
+    rezeroPromiseRef.current = pending;
+    await pending;
+    if (rezeroPromiseRef.current === pending) rezeroPromiseRef.current = null;
+  }
+
+  async function captureNow() {
+    if (busyRef.current && !armPromiseRef.current) return;
+    if (rezeroingRef.current) return;
+    if (armPromiseRef.current) {
+      abortRef.current?.abort();
+      await armPromiseRef.current.catch(() => {});
+      armPromiseRef.current = null;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const pending = (async () => {
+      try {
+        applyResult(
+          await acquireClinicalRadiograph({
+            mode: 'immediate',
+            signal: controller.signal,
+            onStatus: handleStatus,
+            onTelemetry: handleTelemetry,
+          }),
+        );
+      } catch (error) {
+        const failure = captureFailureState(controller.signal, error);
+        setStatus(failure.status);
+        setMessage(failure.message);
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        busyRef.current = false;
+        setBusy(false);
+      }
+    })();
+    capturePromiseRef.current = pending;
+    await pending;
+    if (capturePromiseRef.current === pending) capturePromiseRef.current = null;
+  }
+
+  function cancel() {
+    const controller = abortRef.current ?? rezeroAbortRef.current ?? new AbortController();
+    controller.abort();
+    rezeroAbortRef.current?.abort();
+    busyRef.current = false;
+    setBusy(false);
+    const failure = captureFailureState(
+      controller.signal,
+      new Error('Capture cancelled.'),
+    );
+    setStatus(failure.status);
+    setMessage(failure.message);
+  }
+
+  async function save() {
+    if (savingRef.current) return;
+    if (!canStartSave({
+      hasStudy: study !== null,
+      hasResult: result !== null,
+      busy,
+      saving,
+    })) return;
+    if (!study || !result) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const saved = await saveCapturedRadiograph(openViewerDb(), {
+        study,
+        existingImages: [...images, ...savedImages],
+        result,
+        sliders,
+        invert,
+        targetSlot: selectedSlot,
+      });
+      savedResultRef.current = result;
+      setSavedImages(current => [...current, saved]);
+      onSaved(saved);
+      setStatus('saved');
+      setMessage(`Saved radiograph to slot ${saved.iArrayPos ?? selectedSlot}.`);
+      setWarning(null);
+      const occupiedWithSave = new Set(occupiedSlots);
+      if (saved.iArrayPos != null) occupiedWithSave.add(saved.iArrayPos);
+      const nextSlot = nextCaptureSlot({
+        occupiedSlots: occupiedWithSave,
+        currentSlot: selectedSlot,
+        layout,
+      });
+      if (nextSlot !== null) setSelectedSlot(nextSlot);
+    } catch (error) {
+      setStatus('error');
+      setMessage(errorMessage(error));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  function retake() {
+    if (busy || saving) return;
+    setResult(null);
+    setStatus('idle');
+    setMessage('');
+    setWarning(null);
+  }
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const generation = ++generationRef.current;
+    rendererRef.current = createPreviewRenderer(canvas, { width: WIDTH, height: HEIGHT });
+    const pendingTeardown = teardownRef.current;
+    const startup = (async () => {
+      // A StrictMode remount must not connect while the previous teardown is
+      // still releasing the shared controller.
+      if (pendingTeardown) await pendingTeardown;
+      const info = await connectExistingWebUsb();
+      if (!info || autoArmedRef.current || generationRef.current !== generation) return;
+      autoArmedRef.current = true;
+      await arm();
+    })().catch(() => {
+      // Silent fallback: user can still click Arm X-Ray.
+    });
+    startupPromiseRef.current = startup;
+    return () => {
+      generationRef.current += 1;
+      abortRef.current?.abort();
+      rezeroAbortRef.current?.abort();
+      const pending = [
+        startupPromiseRef.current,
+        armPromiseRef.current,
+        capturePromiseRef.current,
+        rezeroPromiseRef.current,
+      ].filter((promise): promise is Promise<void> => promise !== null);
+      teardownRef.current = (async () => {
+        await Promise.allSettled(pending);
+        await disconnect();
+      })().catch(() => {
+        // The shared controller may already be disconnected; never block unmount.
+      });
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!result || !rendererRef.current) return;
+    const toned = retoneMapFrame(result.decoded, sliders).tonemapped;
+    rendererRef.current.render(invert ? Uint8Array.from(toned, value => 255 - value) : toned);
+  }, [result, sliders, invert]);
+
+  useEffect(() => {
+    if (!canAutoSave({
+      enabled: autoSave,
+      hasStudy: study !== null,
+      hasResult: result !== null,
+      busy,
+      saving,
+      status,
+      alreadySaved: savedResultRef.current === result,
+    })) return;
+    void save();
+  }, [autoSave, result, busy, saving, status, study]);
+
+  const autoSliders = result?.sliders;
+  const canSave = canStartSave({
+    hasStudy: study !== null,
+    hasResult: result !== null,
+    busy,
+    saving,
+  });
+  const presentation = STATUS_PRESENTATION[status];
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm">
+      <section
+        className="ds-glass ds-rim flex h-[94vh] max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sensor-capture-title"
+      >
+        <header className="flex flex-wrap items-center justify-between gap-3 pb-3">
+          <div>
+            <h2 id="sensor-capture-title" className="text-base font-semibold text-clinical-ink">
+              Intraoral X-Ray Sensor
+            </h2>
+            <p className="text-xs text-clinical-muted">
+              {study
+                ? `${study.patientName} · ${study.studyDate}`
+                : 'Select a patient study before saving.'}
+              {' · '}
+              {mode === 'local' ? 'Local fixture mode' : 'Clinical mode'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${presentation.toneClass}`}
+              data-status-tone={presentation.ariaTone}
+              role="status"
+              aria-live="polite"
+            >
+              {presentation.label}
+            </span>
+            <button
+              type="button"
+              autoFocus
+              className={BUTTON_CLASSES}
+              onClick={onClose}
+              aria-label="Close sensor capture"
+            >
+              Close
+            </button>
+          </div>
+        </header>
+
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[17rem_minmax(0,1fr)_16rem]">
+          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto" aria-label="Capture status and actions">
+            <div className="grid gap-2 rounded-xl bg-white/5 p-3 text-xs text-clinical-ink">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Status</span>
+                <span className={`rounded-full border px-2 py-0.5 font-semibold ${presentation.toneClass}`}>
+                  {presentation.label}
+                </span>
+              </div>
+              <p className="min-h-[2.5rem] text-xs text-clinical-muted" role="status" aria-live="polite">
+                {message || 'No sensor connection yet.'}
+              </p>
+              {warning && (
+                <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-2 text-amber-200" role="alert">
+                  {warning}
+                </p>
+              )}
+              <dl className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg bg-slate-950/40 p-2">
+                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Baseline</dt>
+                  <dd className="font-mono text-xs">{metricText(telemetry.baseline)}</dd>
+                </div>
+                <div className="rounded-lg bg-slate-950/40 p-2">
+                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Peak signal</dt>
+                  <dd className="font-mono text-xs">{telemetry.peakSignal.toFixed(1)}</dd>
+                </div>
+                <div className="rounded-lg bg-slate-950/40 p-2">
+                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Bad pixels</dt>
+                  <dd className="font-mono text-xs">{telemetry.bad}</dd>
+                </div>
+              </dl>
+              <button
+                type="button"
+                className={`${BUTTON_CLASSES} w-full`}
+                onClick={rezero}
+                disabled={
+                  busy ||
+                  rezeroing ||
+                  status === 'connecting' ||
+                  status === 'calibrating' ||
+                  status === 'capturing'
+                }
+                aria-label="Re-zero Baseline"
+              >
+                Re-zero Baseline
+              </button>
+            </div>
+
+            <div className="grid gap-2 rounded-xl bg-white/5 p-3 text-xs text-clinical-ink">
+              <div>
+                <p className="font-semibold">SAlignment {study?.sAlignment ?? '—'} · {layout.label}</p>
+                <p className="text-clinical-muted">SDescription {study?.sDescription || '—'}</p>
+              </div>
+              <div
+                className="grid gap-1"
+                style={{ gridTemplateColumns: `repeat(${slotColumns}, minmax(0, 1fr))` }}
+                role="group"
+                aria-label="Capture slot matrix"
+              >
+                {slotNumbers.map(slot => {
+                  const occupied = occupiedSlots.has(slot);
+                  const selected = slot === slotState.selectedSlot;
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      className={`${CONTROL_CLASSES} rounded-md border px-2 py-2 font-mono text-xs transition hover:bg-white/10 ${
+                        selected
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-100'
+                          : occupied
+                            ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-100'
+                            : 'border-slate-500/40 bg-slate-950/40 text-clinical-muted'
+                      }`}
+                      onClick={() => setSelectedSlot(slot)}
+                      aria-label={`Slot ${slot}${occupied ? ', occupied' : ''}${selected ? ', selected' : ''}`}
+                      aria-pressed={selected}
+                    >
+                      {slot}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-auto grid gap-2">
+              <button
+                type="button"
+                className={PRIMARY_BUTTON_CLASSES}
+                onClick={arm}
+                disabled={busy || rezeroing}
+                aria-label="Arm / Re-Arm X-Ray"
+              >
+                Arm / Re-Arm X-Ray
+              </button>
+              <button
+                type="button"
+                className={BUTTON_CLASSES}
+                onClick={captureNow}
+                disabled={(busy && !armPromiseRef.current) || rezeroing}
+                aria-label="Capture Now"
+              >
+                Capture Now
+              </button>
+              <button
+                type="button"
+                className={BUTTON_CLASSES}
+                onClick={cancel}
+                disabled={!busy && !rezeroing}
+                aria-label="Cancel capture"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={PRIMARY_BUTTON_CLASSES}
+                onClick={save}
+                disabled={!canSave || status === 'saved'}
+                aria-label="Save to Study"
+              >
+                Save to Study
+              </button>
+              <button
+                type="button"
+                className={BUTTON_CLASSES}
+                onClick={retake}
+                disabled={!result || busy || saving}
+                aria-label="Retake radiograph"
+              >
+                Retake
+              </button>
+              <label className="flex items-center gap-2 text-xs text-clinical-ink">
+                <input
+                  type="checkbox"
+                  checked={autoSave}
+                  onChange={event => setAutoSave(event.target.checked)}
+                  className={`h-4 w-4 accent-sky-500 ${CONTROL_CLASSES}`}
+                  aria-label="Auto-Save to Study"
+                />
+                Auto-Save to Study
+              </label>
+              <p className="text-[0.7rem] text-clinical-muted">
+                Saved captures stay in this browser and are tagged for a future upload.
+              </p>
+            </div>
+          </div>
+
+          <div className="relative grid min-h-0 place-items-center overflow-hidden rounded-xl bg-slate-950">
+            <canvas
+              ref={canvasRef}
+              width={WIDTH}
+              height={HEIGHT}
+              className="max-h-full max-w-full object-contain"
+              aria-label="Live radiograph preview"
+            />
+            {!result && (
+              <p className="absolute inset-x-3 bottom-3 text-center text-xs text-slate-300">
+                Arm the sensor, then wait for the X-ray trigger.
+              </p>
+            )}
+            <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap justify-center gap-2 text-[0.7rem] text-slate-100">
+              <span className="rounded-md bg-slate-900/80 px-2 py-1">F34 {sliders.f34}</span>
+              <span className="rounded-md bg-slate-900/80 px-2 py-1">F38 {sliders.f38}</span>
+              <span className="rounded-md bg-slate-900/80 px-2 py-1">Slot {selectedSlot}</span>
+              <span className="rounded-md bg-slate-900/80 px-2 py-1">{layout.label}</span>
+            </div>
+          </div>
+
+          <aside className="ds-rim flex min-h-0 flex-col gap-2 overflow-y-auto rounded-xl bg-white/5 p-3" aria-label="Tone controls">
+            <button
+              type="button"
+              className={`${BUTTON_CLASSES} w-full`}
+              onClick={() => setToneOpen(open => !open)}
+              aria-expanded={toneOpen}
+              aria-controls="sensor-tone-controls"
+            >
+              Tone controls {toneOpen ? '▾' : '▸'}
+            </button>
+            {toneOpen && (
+              <div id="sensor-tone-controls" className="grid gap-3 text-xs text-clinical-ink">
+                <label className="grid gap-1" htmlFor="sensor-f34">
+                  <span className="flex justify-between gap-2">
+                    <span>F34 (low window)</span>
+                    <span className="font-mono">{sliders.f34}</span>
+                  </span>
+                  <input
+                    id="sensor-f34"
+                    type="range"
+                    min={0}
+                    max={4095}
+                    value={sliders.f34}
+                    onChange={event => setSliders(current => ({ ...current, f34: Number(event.target.value) }))}
+                    className={`w-full accent-sky-500 ${CONTROL_CLASSES}`}
+                  />
+                </label>
+                <label className="grid gap-1" htmlFor="sensor-f38">
+                  <span className="flex justify-between gap-2">
+                    <span>F38 (high window)</span>
+                    <span className="font-mono">{sliders.f38}</span>
+                  </span>
+                  <input
+                    id="sensor-f38"
+                    type="range"
+                    min={0}
+                    max={4095}
+                    value={sliders.f38}
+                    onChange={event => setSliders(current => ({ ...current, f38: Number(event.target.value) }))}
+                    className={`w-full accent-sky-500 ${CONTROL_CLASSES}`}
+                  />
+                </label>
+                <label className="grid gap-1" htmlFor="sensor-gamma">
+                  <span className="flex justify-between gap-2">
+                    <span>Gamma</span>
+                    <span className="font-mono">{sliders.gamma.toFixed(2)}</span>
+                  </span>
+                  <input
+                    id="sensor-gamma"
+                    type="range"
+                    min={0.1}
+                    max={3}
+                    step={0.05}
+                    value={sliders.gamma}
+                    onChange={event => setSliders(current => ({ ...current, gamma: Number(event.target.value) }))}
+                    className={`w-full accent-sky-500 ${CONTROL_CLASSES}`}
+                  />
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={invert}
+                    onChange={event => setInvert(event.target.checked)}
+                    className={`h-4 w-4 accent-sky-500 ${CONTROL_CLASSES}`}
+                    aria-label="Invert grayscale"
+                  />
+                  Invert grayscale
+                </label>
+                <button
+                  type="button"
+                  className={BUTTON_CLASSES}
+                  disabled={!autoSliders}
+                  onClick={() => autoSliders && setSliders(autoSliders)}
+                  aria-label="Reset Auto Window"
+                >
+                  Reset Auto Window
+                </button>
+              </div>
+            )}
+          </aside>
+        </div>
+      </section>
+    </div>
+  );
+}

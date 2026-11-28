@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normaliseAnnotations } from './annotations.ts';
 import type { PendingSyncRecord, ViewerDatabase } from './db.ts';
+import { isProtectedLocalCapture } from './localCapture.ts';
 import type { ClinicImage, ClinicStudy } from './types.ts';
 
 /** PostgREST caps a single select; page below that cap so images are never truncated. */
@@ -178,14 +179,16 @@ export async function pullMetadata(
     fetchAllRows<ImageRow>(client, 'dental_images', IMAGE_COLUMNS),
   ]);
 
+  const [existingImages, existingStudies] = await Promise.all([
+    db.images.toArray(),
+    db.studies.toArray(),
+  ]);
+
   // An anon request under authenticated-only RLS can return zero rows. Never let
   // that silently clear a populated offline mirror: refuse the swap instead.
   if (studyRows.length === 0 && imageRows.length === 0) {
-    const [localStudies, localImages] = await Promise.all([
-      db.studies.count(),
-      db.images.count(),
-    ]);
-    if (localStudies > 0 || localImages > 0) {
+    const localStudies = await db.studies.count();
+    if (localStudies > 0 || existingImages.length > 0) {
       throw new Error('Server returned no dental metadata; keeping the non-empty offline mirror');
     }
   }
@@ -203,7 +206,7 @@ export async function pullMetadata(
   }
 
   const studies = studyRows.map(mapStudy).filter((study): study is ClinicStudy => study !== null);
-  const images = imageRows
+  const serverImages = imageRows
     .map(mapImage)
     .filter((image): image is ClinicImage => image !== null)
     .map((image) => {
@@ -211,11 +214,29 @@ export async function pullMetadata(
       return record ? { ...image, annotations: record.annotations } : image;
     });
 
+  // Local captures have no server row yet; keep the Dexie copy verbatim until
+  // the future upload path replaces `pendingSync` with a real record.
+  const localCaptures = existingImages.filter(isProtectedLocalCapture);
+  const protectedIds = new Set(localCaptures.map(image => image.imageId));
+  const images = [
+    ...serverImages.filter(image => !protectedIds.has(image.imageId)),
+    ...localCaptures,
+  ];
+
+  // A capture's study may not exist on the server yet; keep its local parent so
+  // the image remains reachable in the patient/study tree after the swap.
+  const localStudyIds = new Set(localCaptures.map(image => image.studyId));
+  const serverStudyIds = new Set(studies.map(study => study.studyId));
+  const retainedStudies = existingStudies.filter(
+    study => localStudyIds.has(study.studyId) && !serverStudyIds.has(study.studyId),
+  );
+  const mergedStudies = [...studies, ...retainedStudies];
+
   await db.transaction('rw', db.studies, db.images, async () => {
     await db.studies.clear();
     await db.images.clear();
-    await db.studies.bulkPut(studies);
+    await db.studies.bulkPut(mergedStudies);
     await db.images.bulkPut(images);
   });
-  return { studies: studies.length, images: images.length };
+  return { studies: mergedStudies.length, images: images.length };
 }

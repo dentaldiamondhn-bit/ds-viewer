@@ -11,7 +11,13 @@ import {
 } from './filters.ts';
 import { measureMm } from './calibration.ts';
 import CalibrationDialog from './CalibrationDialog.tsx';
-import { getImageBlob, openViewerDb, putImageBlob } from '../../lib/ds-viewer/db.ts';
+import {
+  getImageBlob,
+  openViewerDb,
+  putImageBlob,
+  type StoredSensorFrame,
+} from '../../lib/ds-viewer/db.ts';
+import { getSensorFrame } from '../../lib/ds-viewer/localCapture.ts';
 import { shouldCacheLoadedImage } from '../../lib/ds-viewer/imageCache.ts';
 import type {
   ClinicImage,
@@ -19,6 +25,7 @@ import type {
   ImageAnnotations,
   RulerLine,
 } from '../../lib/ds-viewer/types.ts';
+import { sensorWindowDefaults, toneMapSensorFrame } from './sensorWindow.ts';
 
 export interface XrayCanvasProps {
   image: ClinicImage;
@@ -104,6 +111,9 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [calibrationPixels, setCalibrationPixels] = useState<number | null>(null);
   const [presetName, setPresetName] = useState('');
+  const [sensorFrame, setSensorFrame] = useState<StoredSensorFrame | null>(null);
+  const [f34, setF34] = useState(0);
+  const [f38, setF38] = useState(4095);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -115,9 +125,29 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     let objectUrl: string | null = null;
     setStatus('loading');
     setSource(null);
+    setSensorFrame(null);
 
     async function load() {
       const db = openViewerDb();
+
+      // Local captures keep their calibrated words, so the editor can offer
+      // true F34/F38 windowing instead of only filtering a baked JPEG.
+      try {
+        const frame = await getSensorFrame(db, image.imageId);
+        if (frame && !cancelled) {
+          const defaults = sensorWindowDefaults(frame);
+          setSensorFrame(frame);
+          setF34(defaults.f34);
+          setF38(defaults.f38);
+          setGamma(defaults.gamma);
+          setSource(toneMapSensorFrame(frame, defaults.f34, defaults.f38));
+          setStatus('ready');
+          return;
+        }
+      } catch {
+        // No raw frame available: continue with the cached JPEG path.
+      }
+
       let src: string | null = null;
       let fromCache = false;
       try {
@@ -200,6 +230,13 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [image.imageId, image.publicUrl]);
+
+  // Re-window the retained raw frame without touching its calibrated words.
+  // Display gamma remains in the shared filter chain below.
+  useEffect(() => {
+    if (!sensorFrame || status !== 'ready') return;
+    setSource(toneMapSensorFrame(sensorFrame, f34, f38));
+  }, [sensorFrame, f34, f38, status]);
 
   const displayWidth = source ? (turns % 2 === 0 ? source.width : source.height) : 0;
   const displayHeight = source ? (turns % 2 === 0 ? source.height : source.width) : 0;
@@ -390,10 +427,19 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     setTurns(0);
   }
 
+  function resetSensorWindow() {
+    if (!sensorFrame) return;
+    const defaults = sensorWindowDefaults(sensorFrame);
+    setF34(defaults.f34);
+    setF38(defaults.f38);
+    setGamma(defaults.gamma);
+  }
+
   function resetFilters() {
     setBrightness(0);
     setContrast(1);
-    setGamma(1);
+    if (sensorFrame) resetSensorWindow();
+    else setGamma(1);
     setClahe(false);
     setSharpen(false);
     setInvert(false);
@@ -426,6 +472,9 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
               ? `Calibrated: ${annotations.calibration.ratio.toFixed(4)} mm/px`
               : 'Draw a calibration span before measuring in mm'}
           </p>
+          {sensorFrame && (
+            <p className="ds-floating-label mt-0.5">Local sensor frame · true F34/F38 windowing</p>
+          )}
         </div>
         <div className="ds-rim inline-flex rounded-lg p-0.5" role="group" aria-label="Editor tool">
           {([
@@ -575,6 +624,32 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
             className="mt-1 w-full accent-clinical-accent"
           />
         </label>
+        {sensorFrame && (
+          <>
+            <label className="block text-xs font-medium text-clinical-muted">
+              F34 (low window): {f34}
+              <input
+                type="range"
+                min={0}
+                max={4095}
+                value={f34}
+                onChange={event => setF34(Number(event.target.value))}
+                className="mt-1 w-full accent-clinical-accent"
+              />
+            </label>
+            <label className="block text-xs font-medium text-clinical-muted">
+              F38 (high window): {f38}
+              <input
+                type="range"
+                min={0}
+                max={4095}
+                value={f38}
+                onChange={event => setF38(Number(event.target.value))}
+                className="mt-1 w-full accent-clinical-accent"
+              />
+            </label>
+          </>
+        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-4">
@@ -600,6 +675,15 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
         >
           Reset filters
         </button>
+        {sensorFrame && (
+          <button
+            type="button"
+            onClick={resetSensorWindow}
+            className="text-xs text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent"
+          >
+            Reset Auto Window
+          </button>
+        )}
       </div>
 
       <div className="ds-rim mt-4 rounded-xl bg-clinical-surface/50 p-3">
