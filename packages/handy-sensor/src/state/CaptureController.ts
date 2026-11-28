@@ -125,7 +125,9 @@ export class CaptureController implements SensorTransport {
   private deviceOpened = false;
   private readonly width: number;
   private readonly marker: number;
+  private readonly configuredBaseline: number;
   private triggerBaseline: number;
+  private baselineMeasured = false;
   private readonly triggerMargin: number;
   private readonly triggerSampleBytes: number;
   private readonly triggerPollDelayMs: number;
@@ -147,7 +149,8 @@ export class CaptureController implements SensorTransport {
     this.kind = transport.kind;
     this.width = options.width ?? 1200;
     this.marker = options.marker ?? 1;
-    this.triggerBaseline = options.triggerBaseline ?? 0;
+    this.configuredBaseline = options.triggerBaseline ?? 0;
+    this.triggerBaseline = this.configuredBaseline;
     this.triggerMargin = options.triggerMargin ?? TRIGGER_MARGIN_DEFAULT;
     this.triggerSampleBytes = options.triggerSampleBytes ?? 22528;
     this.triggerPollDelayMs = options.triggerPollDelayMs ?? 30;
@@ -321,6 +324,8 @@ export class CaptureController implements SensorTransport {
   async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
     return this.serialize('calibrateTriggerBaseline', async () => {
       throwIfAborted(signal);
+      this.triggerBaseline = this.configuredBaseline;
+      this.baselineMeasured = false;
       const snapshot: TriggerBaselineSnapshot = {
         baseline: this.triggerBaseline,
         signal: 0,
@@ -362,9 +367,32 @@ export class CaptureController implements SensorTransport {
           throwIfAborted(wait.signal);
           const sample = await this.sampleTrigger(wait.signal);
           if (!sample) continue;
-          // The firmware only returns the 22,528-byte packet after an X-ray
-          // pulse, so a clean packet is the trigger itself.
-          const triggered = sample.bad <= TRIGGER_BAD_LIMIT;
+          if (!this.baselineMeasured) {
+            // The first returned packet is the resting sensor state. A 0xb8
+            // gate alone cannot distinguish dark from exposure, so learn this
+            // mean once and require a real rise before capturing.
+            this.triggerBaseline = sample.mean;
+            this.baselineMeasured = true;
+            this.baseline = {
+              baseline: sample.mean,
+              signal: sample.mean,
+              bad: sample.bad,
+              cycles: Object.freeze([{ ...sample }]),
+              calibratedAt: Date.now(),
+            };
+            this.notifyTriggerTelemetry({
+              phase: 'armed',
+              baseline: sample.mean,
+              signal: sample.mean,
+              bad: sample.bad,
+              margin: this.triggerMargin,
+              triggered: false,
+            });
+            continue;
+          }
+          const triggered =
+            sample.bad <= TRIGGER_BAD_LIMIT &&
+            sample.mean > this.triggerBaseline + this.triggerMargin;
           this.notifyTriggerTelemetry({
             phase: 'armed',
             baseline: this.triggerBaseline,

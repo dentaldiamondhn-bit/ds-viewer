@@ -91,6 +91,15 @@ class MockWebUsbPrimitive implements CapturePrimitiveTransport {
   async delay(): Promise<void> {}
 }
 
+function darkTriggerPayload(byteCount: number): Uint8Array {
+  const payload = new Uint8Array(byteCount);
+  for (let index = 0; index < payload.length; index += 2) {
+    payload[index] = 0x7f;
+    payload[index + 1] = 0xfe;
+  }
+  return payload;
+}
+
 function brightTriggerPayload(byteCount: number): Uint8Array {
   const payload = new Uint8Array(byteCount);
   for (let index = 0; index < payload.length; index += 2) payload[index] = 0x20;
@@ -224,6 +233,7 @@ test('bench session connects, arms, captures, and decodes a full frame', async (
   const controller = benchController(primitive);
   const session = createBenchSession({ controller });
 
+  primitive.queueBulk(darkTriggerPayload(22528));
   primitive.queueBulk(brightTriggerPayload(22528));
   primitive.queueBulk(new Uint8Array(WIRE_BYTES));
 
@@ -240,13 +250,13 @@ test('bench session connects, arms, captures, and decodes a full frame', async (
   assert.ok(primitive.inCalls.some((call) => call.bRequest === CMD_B8 && call.wIndex === 1));
   assert.deepEqual(
     primitive.bulkCalls,
-    [22528, WIRE_BYTES],
-    'one blocking 0xb5 trigger wait, then the full-frame read with no dark reads',
+    [22528, 22528, WIRE_BYTES],
+    'a resting 0xb5 sample, the blocking exposure wait, then the full-frame read',
   );
   assert.equal(
     primitive.outCalls.filter(request => request === CMD_B5).length,
-    1,
-    '0xb5 is only sent as the hardware X-ray trigger wait',
+    2,
+    '0xb5 is only sent for the resting sample and the hardware X-ray trigger wait',
   );
   assert.ok(primitive.outCalls.includes(CMD_BE), 'capture uses the Force Dark Frame command');
   assert.ok(primitive.outCalls.includes(CMD_B6), 'capture reads the full frame after 0xbe');
@@ -529,6 +539,7 @@ test('acquireClinicalRadiograph immediate capture does not re-arm', async () => 
   await controller.calibrateTriggerBaseline();
   primitive.inCalls.length = 0;
   primitive.bulkCalls.length = 0;
+  primitive.queueBulk(darkTriggerPayload(22528));
   primitive.queueBulk(brightTriggerPayload(22528));
   primitive.queueBulk(new Uint8Array(WIRE_BYTES));
   primitive.queueBulk(new Uint8Array(WIRE_BYTES));
@@ -537,8 +548,8 @@ test('acquireClinicalRadiograph immediate capture does not re-arm', async () => 
   assert.equal(first.mode, 'auto-trigger');
   const triggerCalls = primitive.inCalls.filter(call => call.bRequest === CMD_B8).length;
   const b5Calls = primitive.outCalls.filter(request => request === CMD_B5).length;
-  assert.equal(triggerCalls, 1);
-  assert.equal(b5Calls, 1);
+  assert.equal(triggerCalls, 2);
+  assert.equal(b5Calls, 2);
   assert.equal(controller.state, 'ready');
   primitive.bulkCalls.length = 0;
 

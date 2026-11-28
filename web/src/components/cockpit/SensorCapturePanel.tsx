@@ -114,7 +114,7 @@ export default function SensorCapturePanel({
     setStatus(next);
     if (next === 'connecting') setMessage('Connecting to sensor...');
     if (next === 'calibrating') setMessage('Measuring dark baseline. Keep the sensor unexposed.');
-    if (next === 'armed') setMessage('Waiting for X-ray trigger...');
+    if (next === 'armed') setMessage('Armed — Waiting for X-Ray trigger...');
     if (next === 'capturing') setMessage('Reading the full sensor frame.');
     if (next === 'ready') setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph.`);
   };
