@@ -4,12 +4,19 @@
  */
 import {
   DEFAULT_GAMMA,
+  IMAGE_PIXELS,
   parsePixmap,
   type DecodeOptions,
   type PixmapConfig,
 } from '../../../../packages/handy-sensor/src/index.ts';
 
 type CalibrationFetch = (url: string) => Promise<Response>;
+
+/** The shipped descriptor mixes camelCase fields with snake_case metadata. */
+type CalibrationDescriptor = PixmapConfig & {
+  format_version?: number;
+  record_stride?: number;
+};
 
 let cachedCalibration: Promise<DecodeOptions> | undefined;
 
@@ -62,14 +69,35 @@ async function load(fetchImpl: CalibrationFetch, isProduction: boolean): Promise
 
   if (!descriptorBytes || !offsetBytes || !gainBytes || !pixmapBytes) return {};
 
-  const descriptor = JSON.parse(new TextDecoder().decode(descriptorBytes)) as PixmapConfig;
-  return {
-    offset: decodeBigEndianU16(offsetBytes),
-    gain: decodeBigEndianU16(gainBytes),
-    pixmap: parsePixmap(new Uint8Array(pixmapBytes), descriptor),
-    mode: 2,
-    gamma: DEFAULT_GAMMA,
-  };
+  try {
+    const descriptor = JSON.parse(
+      new TextDecoder().decode(descriptorBytes),
+    ) as CalibrationDescriptor;
+    if (
+      descriptor.format_version !== 1 ||
+      typeof descriptor.separator !== 'string' ||
+      !Number.isFinite(descriptor.record_stride)
+    ) {
+      throw new Error('invalid pixmap descriptor');
+    }
+    const expectedWords = IMAGE_PIXELS * 2;
+    if (offsetBytes.byteLength !== expectedWords || gainBytes.byteLength !== expectedWords) {
+      throw new Error('unexpected offset/gain size');
+    }
+    const pixmap = parsePixmap(new Uint8Array(pixmapBytes), descriptor);
+    if (!pixmap?.length) throw new Error('empty pixmap');
+    return {
+      offset: decodeBigEndianU16(offsetBytes),
+      gain: decodeBigEndianU16(gainBytes),
+      pixmap,
+      mode: 2,
+      gamma: DEFAULT_GAMMA,
+    };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`calibration assets are invalid; continuing without calibration: ${reason}`);
+    return {};
+  }
 }
 
 /** Injecting a fetch skips module caching so tests stay independent. */

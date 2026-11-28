@@ -1,0 +1,2 @@
+# Calibration fixtures must deploy byte-for-byte; Git must not translate line endings.
+web/public/calibration/* -text

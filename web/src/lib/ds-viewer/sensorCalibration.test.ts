@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { IMAGE_PIXELS } from '../../../../packages/handy-sensor/src/index.ts';
 import { decodeBigEndianU16, loadClinicalCalibration } from './sensorCalibration.ts';
@@ -115,6 +116,30 @@ test('loadClinicalCalibration reads public static assets in production', async (
   assert.equal(calibration.mode, 2);
 });
 
+test('loadClinicalCalibration degrades when a static path returns an HTML sign-in page', async () => {
+  const previousWarn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map((arg) => String(arg)).join(' '));
+  };
+  try {
+    const html = new TextEncoder().encode('<html>Sign in</html>');
+    const outcome = await loadClinicalCalibration(
+      async () => new Response(new Uint8Array(html)),
+      true,
+    ).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+
+    if ('error' in outcome) assert.fail(`calibration loader threw: ${String(outcome.error)}`);
+    assert.deepEqual(outcome.value, {});
+    assert.ok(warnings.length > 0);
+  } finally {
+    console.warn = previousWarn;
+  }
+});
+
 test('loadClinicalCalibration falls back to the local API after a static miss', async () => {
   const requested: string[] = [];
   const calibration = await loadClinicalCalibration(
@@ -155,4 +180,11 @@ test('public calibration assets match the fixture calibration bytes', async () =
     const published = await readFile(new URL(`../../../public/calibration/${name}`, import.meta.url));
     assert.deepEqual(published, fixture, `${name} public copy drifted from the fixture`);
   }
+});
+
+test('calibration assets are pinned as binary so Git preserves their bytes', () => {
+  const attributesUrl = new URL('../../../../.gitattributes', import.meta.url);
+  assert.ok(existsSync(attributesUrl), '.gitattributes must protect calibration asset bytes');
+  const attributes = readFileSync(attributesUrl, 'utf8');
+  assert.match(attributes, /web\/public\/calibration\/\*\s+-text/);
 });

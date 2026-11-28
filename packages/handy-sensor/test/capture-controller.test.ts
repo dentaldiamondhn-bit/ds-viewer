@@ -128,7 +128,7 @@ function hex(value: number): string {
   return `0x${value.toString(16).padStart(2, '0')}`;
 }
 
-function controllerFor(primitive: MockPrimitive) {
+function controllerFor(primitive: MockPrimitive, maxTriggerPolls?: number) {
   return new CaptureController(primitive, {
     triggerBaseline: 0,
     triggerSampleBytes: 22528,
@@ -139,6 +139,7 @@ function controllerFor(primitive: MockPrimitive) {
     recoveryDelayMs: 100,
     recoveryTailDelayMs: 100,
     maxCaptureRetries: 1,
+    ...(maxTriggerPolls === undefined ? {} : { maxTriggerPolls }),
   });
 }
 
@@ -180,8 +181,9 @@ function calibrationPayloadWithBad(byteCount: number, mean: number, bad: number)
 async function calibratedController(
   primitive: MockPrimitive,
   baselines: number[] = [1, 1, 1],
+  maxTriggerPolls?: number,
 ) {
-  const controller = await initializedController(primitive);
+  const controller = await initializedController(primitive, maxTriggerPolls);
   for (const mean of baselines) {
     primitive.bulkResponses.push(calibrationPayload(22528, mean));
   }
@@ -195,11 +197,11 @@ async function calibratedController(
   return { controller, snapshot };
 }
 
-async function initializedController(primitive: MockPrimitive) {
+async function initializedController(primitive: MockPrimitive, maxTriggerPolls?: number) {
   primitive.response(CMD_B9, 2);
   primitive.response(CMD_C3, 0);
   primitive.response(CMD_C6, 1);
-  const controller = controllerFor(primitive);
+  const controller = controllerFor(primitive, maxTriggerPolls);
   await controller.connect();
   await controller.initialize();
   primitive.outCalls.length = 0;
@@ -500,6 +502,37 @@ test('armXrayTrigger polls the recovered cycle and stops when the trigger fires'
   );
   assert.deepEqual(primitive.bulkCalls, [22528]);
   assert.equal(controller.state, 'initialized');
+});
+
+test('armXrayTrigger recovers to initialized after an unexpected 0xb5 echo', async () => {
+  const primitive = new MockPrimitive();
+  const { controller } = await calibratedController(primitive, [1, 1, 1]);
+  primitive.response(CMD_B8, 1);
+  primitive.response(CMD_B5, 0x00);
+  primitive.bulkResponses.push(triggerPayload(22528));
+
+  await assert.rejects(controller.armXrayTrigger(new AbortController().signal), /expected 0xb5 echo/);
+
+  assert.equal(controller.state, 'initialized');
+  assert.deepEqual(
+    primitive.outCalls.map((call) => call.bRequest),
+    [CMD_B7, CMD_B5, CMD_B7, CMD_BD, CMD_BC, CMD_B5],
+  );
+  assert.deepEqual(primitive.bulkCalls, [22528, 64, 64]);
+});
+
+test('armXrayTrigger timeout runs recovery and returns to initialized', async () => {
+  const primitive = new MockPrimitive();
+  const { controller } = await calibratedController(primitive, [1, 1, 1], 4);
+  // Allow the three calibration cycles, then shorten only the arm polling loop.
+  (controller as unknown as { maxTriggerPolls: number }).maxTriggerPolls = 1;
+  primitive.response(CMD_B8, 1);
+  primitive.bulkResponses.push(zeroPixelPayload(22528));
+
+  await assert.rejects(controller.armXrayTrigger(new AbortController().signal), /xray trigger timeout/);
+
+  assert.equal(controller.state, 'initialized');
+  assert.deepEqual(primitive.bulkCalls, [22528, 64, 64]);
 });
 
 test('armXrayTrigger abort runs recovery with a fresh signal', async () => {

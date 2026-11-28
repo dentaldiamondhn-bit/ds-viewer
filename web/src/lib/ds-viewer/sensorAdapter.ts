@@ -129,6 +129,8 @@ export interface BenchSession {
   readonly controller: CaptureController;
   connectWebUsb(): Promise<DeviceInfo>;
   connectExistingWebUsb(): Promise<DeviceInfo | undefined>;
+  /** Reuse an authorized sensor, or request one, after resetting a stale session. */
+  ensureReadyWebUsb(): Promise<void>;
   calibrateBaseline(options?: {
     signal?: AbortSignal;
     onTelemetry?: TriggerTelemetryListener;
@@ -160,16 +162,30 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
   const defaultDecodeOptions = options.decodeOptions ?? {};
 
   const connectWebUsb = async (): Promise<DeviceInfo> => {
+    // A previous modal or failed capture may have left the shared device open
+    // in a non-usable state; start every explicit connect from a clean slate.
+    if (controller.state !== 'disconnected') await controller.disconnect();
     const info = await controller.connect();
     await controller.initialize();
     return info;
   };
 
   const connectExistingWebUsb = async (): Promise<DeviceInfo | undefined> => {
+    if (controller.state !== 'disconnected') await controller.disconnect();
     const info = await controller.connectExisting();
     if (!info) return undefined;
     await controller.initialize();
     return info;
+  };
+
+  const ensureReadyWebUsb = async (): Promise<void> => {
+    const state = controller.state;
+    if (state === 'initialized' || state === 'armed' || state === 'ready') return;
+    if (state === 'connected') {
+      await controller.initialize();
+      return;
+    }
+    await connectWebUsb();
   };
 
   const calibrateBaseline = async ({
@@ -179,7 +195,7 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     signal?: AbortSignal;
     onTelemetry?: TriggerTelemetryListener;
   } = {}): Promise<TriggerBaselineSnapshot> => {
-    if (controller.state === 'disconnected') await connectWebUsb();
+    await ensureReadyWebUsb();
     const previousListener = controllerTelemetryListeners.get(controller);
     if (onTelemetry) setTelemetryListener(controller, onTelemetry);
     try {
@@ -202,6 +218,7 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     controller,
     connectWebUsb,
     connectExistingWebUsb,
+    ensureReadyWebUsb,
     calibrateBaseline,
     async armAndCapture({ signal, decodeOptions, onCaptureStart } = {}) {
       if (controller.baselineSnapshot === undefined) await calibrateBaseline({ signal });
@@ -249,8 +266,9 @@ export async function acquireClinicalRadiograph(
   options: ClinicalCaptureOptions,
 ): Promise<ClinicalCaptureResult> {
   const { mode, signal, onStatus, onTelemetry } = options;
-  const calibrationApplied = options.calibration !== undefined;
   const calibration = options.calibration ?? (await loadClinicalCalibration());
+  const calibrationApplied =
+    options.calibration !== undefined || Object.keys(calibration).length > 0;
   const activeSession = options.session ?? session();
   const previousTelemetry = onTelemetry
     ? controllerTelemetryListeners.get(activeSession.controller)
@@ -259,9 +277,7 @@ export async function acquireClinicalRadiograph(
 
   try {
     onStatus?.('connecting');
-    if (activeSession.controller.state === 'disconnected') {
-      await activeSession.connectWebUsb();
-    }
+    await activeSession.ensureReadyWebUsb();
 
     let captureResult: BenchCaptureResult;
     if (mode === 'auto-trigger') {

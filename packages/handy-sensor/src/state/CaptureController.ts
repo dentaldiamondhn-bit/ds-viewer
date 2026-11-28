@@ -442,10 +442,9 @@ export class CaptureController implements SensorTransport {
         }
         throw new Error('xray trigger timeout');
       } catch (error) {
-        const classified = normalizeAbort(error, signal);
-        if (isAbortRecovery(classified)) return this.recoverAfterAbort(classified);
-        this.currentState = 'error';
-        throw classified;
+        // A timeout, bad echo or aborted poll can leave the sensor mid-read.
+        // Recover from every failure so the next arm/Capture Now starts clean.
+        return this.recoverAfterAbort(normalizeAbort(error, signal));
       }
     });
   }

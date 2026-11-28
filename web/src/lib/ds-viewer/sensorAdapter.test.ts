@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   CMD_B1,
@@ -334,6 +335,7 @@ test('auto-trigger calibrates before arming and forwards telemetry', async () =>
       throw new Error('unexpected immediate capture');
     },
     connectExistingWebUsb: async () => undefined,
+    ensureReadyWebUsb: async () => {},
     disconnect: async () => {},
   };
   const statuses: ClinicalCaptureStatus[] = [];
@@ -546,6 +548,95 @@ test('acquireClinicalRadiograph immediate capture does not re-arm', async () => 
   assert.deepEqual(statuses, ['connecting', 'capturing', 'ready']);
   assert.equal(primitive.inCalls.filter(call => call.bRequest === CMD_B8).length, triggerCalls);
   assert.equal(controller.state, 'ready');
+});
+
+test('ensureReadyWebUsb resets a stale session before reconnecting', async () => {
+  const events: string[] = [];
+  let state = 'error';
+  const controller = {
+    get state() {
+      return state;
+    },
+    async disconnect() {
+      events.push('disconnect');
+      state = 'disconnected';
+    },
+    async connect() {
+      events.push('connect');
+      state = 'connected';
+      return { vendorId: 0x04b4, productId: 0x0042, interface: 0 };
+    },
+    async connectExisting() {
+      events.push('connectExisting');
+      return undefined;
+    },
+    async initialize() {
+      events.push('initialize');
+      state = 'initialized';
+    },
+  } as unknown as CaptureController;
+  const session = createBenchSession({ controller });
+
+  await session.ensureReadyWebUsb();
+
+  assert.deepEqual(events, ['disconnect', 'connect', 'initialize']);
+  assert.equal(controller.state, 'initialized');
+});
+
+test('acquireClinicalRadiograph always prepares the session before capture', async () => {
+  const events: string[] = [];
+  const controller = { state: 'ready' } as unknown as CaptureController;
+  const captureResult = {
+    wire: new Uint8Array(WIRE_BYTES),
+    decoded,
+    luma8: decoded.tonemapped,
+  };
+  const session: BenchSession = {
+    controller,
+    connectWebUsb: async () => {
+      events.push('connectWebUsb');
+      return { vendorId: 0x04b4, productId: 0x0042, interface: 0 };
+    },
+    connectExistingWebUsb: async () => undefined,
+    ensureReadyWebUsb: async () => {
+      events.push('ensureReadyWebUsb');
+    },
+    calibrateBaseline: async () => baselineSnapshot,
+    armAndCapture: async () => captureResult,
+    captureAndDecode: async () => captureResult,
+    disconnect: async () => {},
+  };
+
+  const result = await acquireClinicalRadiograph({ mode: 'immediate', calibration: {}, session });
+
+  assert.equal(result.wire.length, WIRE_BYTES);
+  assert.deepEqual(events, ['ensureReadyWebUsb']);
+});
+
+test('acquireClinicalRadiograph reports calibration when static assets load', async () => {
+  const names = ['offset.u16', 'gain.u16', 'pixmap.bin', 'pixmap_format.json'];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+    const name = url.split('/').pop() ?? '';
+    if (!names.includes(name)) return new Response('missing', { status: 404 });
+    const bytes = readFileSync(new URL(`../../../public/calibration/${name}`, import.meta.url));
+    return new Response(new Uint8Array(bytes));
+  };
+  try {
+    const primitive = new MockWebUsbPrimitive();
+    const controller = benchController(primitive);
+    const session = createBenchSession({ controller });
+    await session.connectWebUsb();
+    primitive.queueBulk(new Uint8Array(WIRE_BYTES));
+
+    const result = await acquireClinicalRadiograph({ mode: 'immediate', session });
+
+    assert.equal(result.wire.length, WIRE_BYTES);
+    assert.equal(result.calibrationApplied, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('acquireClinicalRadiograph aborts an armed trigger without capturing', async () => {
