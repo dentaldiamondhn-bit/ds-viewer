@@ -1,5 +1,5 @@
 import {
-  CALIBRATION_CYCLES,
+  CLINICAL_TRIGGER_WAIT_MS,
   CMD_B1,
   CMD_B5,
   CMD_B6,
@@ -79,6 +79,7 @@ export interface CaptureControllerOptions {
   triggerMargin?: number;
   triggerSampleBytes?: number;
   triggerPollDelayMs?: number;
+  triggerWaitTimeoutMs?: number;
   maxTriggerPolls?: number;
   preambleDelayMs?: number;
   tailDelayMs?: number;
@@ -87,12 +88,6 @@ export interface CaptureControllerOptions {
   thresholdBytes?: number;
   maxCaptureRetries?: number;
   onTriggerTelemetry?: TriggerTelemetryListener;
-}
-
-interface TriggerReading {
-  bad: number;
-  mean: number;
-  triggered: boolean;
 }
 
 function hex(value: number): string {
@@ -134,6 +129,7 @@ export class CaptureController implements SensorTransport {
   private readonly triggerMargin: number;
   private readonly triggerSampleBytes: number;
   private readonly triggerPollDelayMs: number;
+  private readonly triggerWaitTimeoutMs: number;
   private readonly maxTriggerPolls: number;
   private readonly preambleDelayMs: number;
   private readonly tailDelayMs: number;
@@ -142,7 +138,6 @@ export class CaptureController implements SensorTransport {
   private readonly thresholdBytes: number;
   private readonly maxCaptureRetries: number;
   private readonly transport: CapturePrimitiveTransport;
-  private hasMeasuredBaseline = false;
   private baseline: TriggerBaselineSnapshot | undefined;
   private readonly optionTriggerTelemetry?: TriggerTelemetryListener;
   private mutableTriggerTelemetry?: TriggerTelemetryListener;
@@ -156,6 +151,7 @@ export class CaptureController implements SensorTransport {
     this.triggerMargin = options.triggerMargin ?? TRIGGER_MARGIN_DEFAULT;
     this.triggerSampleBytes = options.triggerSampleBytes ?? 22528;
     this.triggerPollDelayMs = options.triggerPollDelayMs ?? 30;
+    this.triggerWaitTimeoutMs = options.triggerWaitTimeoutMs ?? CLINICAL_TRIGGER_WAIT_MS;
     this.maxTriggerPolls = options.maxTriggerPolls ?? 1000;
     this.preambleDelayMs = options.preambleDelayMs ?? 500;
     this.tailDelayMs = options.tailDelayMs ?? 500;
@@ -298,18 +294,6 @@ export class CaptureController implements SensorTransport {
     return { mean, bad };
   }
 
-  private isTriggered(sample: TriggerSample): boolean {
-    return (
-      sample.bad <= TRIGGER_BAD_LIMIT &&
-      sample.mean > this.triggerBaseline + this.triggerMargin
-    );
-  }
-
-  private readTrigger(payload: Uint8Array, signal?: AbortSignal): TriggerReading {
-    const sample = this.measureTrigger(payload, signal);
-    return { ...sample, triggered: this.isTriggered(sample) };
-  }
-
   private async sampleTrigger(signal?: AbortSignal): Promise<TriggerSample | undefined> {
     throwIfAborted(signal);
     await this.outEcho(CMD_B7, signal);
@@ -319,88 +303,42 @@ export class CaptureController implements SensorTransport {
       return undefined;
     }
     await this.vendorOut(CMD_B5, Uint8Array.of(0));
-    const payload = await this.transport.bulkInByteCount(this.triggerSampleBytes, signal);
+    const payload = await this.transport.bulkInByteCount(
+      this.triggerSampleBytes,
+      signal,
+      this.triggerWaitTimeoutMs,
+    );
     await this.echoIn(CMD_B5, signal);
     return this.measureTrigger(payload, signal);
   }
 
+  /**
+   * `0xb5` blocks on the bulk-IN pipe until X-ray flux arrives, so a dark
+   * baseline cannot be sampled with that command. Reset to the configured
+   * baseline without issuing any USB traffic; the armed wait below is the
+   * hardware's own trigger.
+   */
   async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
-    return this.serialize('calibrateTriggerBaseline', () => this.runCalibration(signal));
-  }
-
-  /** Calibration body shared with `armXrayTrigger`; callers own serialization. */
-  private async runCalibration(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
-    const allowed =
-      this.currentState === 'initialized' ||
-      this.currentState === 'armed' ||
-      this.currentState === 'ready';
-    if (!allowed) throw new Error(`cannot calibrate from ${this.currentState}`);
-    const priorState = this.currentState;
-    const cycles: TriggerSample[] = [];
-    try {
-      for (let poll = 0; cycles.length < CALIBRATION_CYCLES; poll += 1) {
-        if (poll >= this.maxTriggerPolls) throw new Error('xray trigger timeout');
-        throwIfAborted(signal);
-        const sample = await this.sampleTrigger(signal);
-        if (!sample) continue;
-        cycles.push(sample);
-        this.notifyTriggerTelemetry({
-          phase: 'calibrating',
-          baseline: null,
-          signal: sample.mean,
-          bad: sample.bad,
-          margin: this.triggerMargin,
-          triggered: false,
-          cycle: cycles.length,
-        });
-        if (sample.bad > TRIGGER_BAD_LIMIT) {
-          throw new Error(
-            'dark calibration rejected: sensor exposure detected; perform zeroing in dark conditions',
-          );
-        }
-      }
-      const baselineValue = Math.trunc(
-        cycles.reduce((total, sample) => total + sample.mean, 0) / cycles.length,
-      );
-      const last = cycles[cycles.length - 1]!;
-      this.triggerBaseline = baselineValue;
-      this.hasMeasuredBaseline = true;
-      this.baseline = {
-        baseline: baselineValue,
-        signal: last.mean,
-        bad: last.bad,
-        cycles: Object.freeze(cycles.map((sample) => ({ ...sample }))),
+    return this.serialize('calibrateTriggerBaseline', async () => {
+      throwIfAborted(signal);
+      const snapshot: TriggerBaselineSnapshot = {
+        baseline: this.triggerBaseline,
+        signal: 0,
+        bad: 0,
+        cycles: Object.freeze([]),
         calibratedAt: Date.now(),
       };
-      // Publish the measured value before the caller enters the armed polling loop.
+      this.baseline = snapshot;
       this.notifyTriggerTelemetry({
         phase: 'calibrating',
-        baseline: baselineValue,
-        signal: last.mean,
-        bad: last.bad,
+        baseline: null,
+        signal: 0,
+        bad: 0,
         margin: this.triggerMargin,
         triggered: false,
-        cycle: cycles.length,
       });
-      this.currentState = priorState;
-      return this.baseline;
-    } catch (error) {
-      const classified = normalizeAbort(error, signal);
-      this.currentState = priorState;
-      // A timeout leaves the device mid-read, so the old baseline is no longer valid.
-      if (classified instanceof TransferTimeoutError) {
-        this.hasMeasuredBaseline = false;
-        this.baseline = undefined;
-        return this.recoverAfterAbort(classified);
-      }
-      if (classified instanceof UserAbortError) {
-        // Explicit cancellation keeps the previous baseline, but commands were issued.
-        return this.recoverAfterAbort(classified);
-      }
-      this.hasMeasuredBaseline = false;
-      this.baseline = undefined;
-      throw classified;
-    }
+      return snapshot;
+    });
   }
 
   async armXrayTrigger(signal: AbortSignal): Promise<void> {
@@ -410,23 +348,23 @@ export class CaptureController implements SensorTransport {
         this.currentState === 'armed' ||
         this.currentState === 'ready';
       if (!reusable) throw new Error(`cannot arm from ${this.currentState}`);
-      // The constructor's default zero is unmeasured; a measured zero is valid
-      // and must not force another three-cycle calibration on every arm.
-      if (!this.hasMeasuredBaseline || !Number.isFinite(this.triggerBaseline)) {
-        try {
-          await this.runCalibration(signal);
-        } catch (error) {
-          this.currentState = 'initialized';
-          throw error;
-        }
-      }
       this.currentState = 'armed';
+
+      // 0xb5 blocks until X-ray flux arrives. Bound that wait to the clinical
+      // window and forward an operator Cancel into the same abort signal.
+      const wait = new AbortController();
+      const forwardAbort = () => wait.abort();
+      if (signal.aborted) wait.abort();
+      else signal.addEventListener('abort', forwardAbort, { once: true });
+      const waitTimer = setTimeout(() => wait.abort(), this.triggerWaitTimeoutMs);
       try {
         for (let poll = 0; poll < this.maxTriggerPolls; poll += 1) {
-          throwIfAborted(signal);
-          const sample = await this.sampleTrigger(signal);
+          throwIfAborted(wait.signal);
+          const sample = await this.sampleTrigger(wait.signal);
           if (!sample) continue;
-          const triggered = this.isTriggered(sample);
+          // The firmware only returns the 22,528-byte packet after an X-ray
+          // pulse, so a clean packet is the trigger itself.
+          const triggered = sample.bad <= TRIGGER_BAD_LIMIT;
           this.notifyTriggerTelemetry({
             phase: 'armed',
             baseline: this.triggerBaseline,
@@ -444,7 +382,10 @@ export class CaptureController implements SensorTransport {
       } catch (error) {
         // A timeout, bad echo or aborted poll can leave the sensor mid-read.
         // Recover from every failure so the next arm/Capture Now starts clean.
-        return this.recoverAfterAbort(normalizeAbort(error, signal));
+        return this.recoverAfterAbort(normalizeAbort(error, wait.signal));
+      } finally {
+        clearTimeout(waitTimer);
+        signal.removeEventListener('abort', forwardAbort);
       }
     });
   }

@@ -26,7 +26,7 @@ export interface SensorTransport {
 export interface UsbPrimitiveTransport {
   vendorOut(bRequest: number, wIndex: number, data: Uint8Array): Promise<void>;
   vendorIn(bRequest: number, wIndex: number, length: number): Promise<Uint8Array>;
-  bulkInByteCount(byteCount: number, signal?: AbortSignal): Promise<Uint8Array>;
+  bulkInByteCount(byteCount: number, signal?: AbortSignal, timeoutMs?: number): Promise<Uint8Array>;
   delay(ms: number, signal?: AbortSignal): Promise<void>;
 }
 

@@ -48,6 +48,8 @@ export const TRIGGER_BAD_LIMIT = 50;
 export const TRIGGER_PIXEL_LIMIT = 4000;
 export const TRIGGER_MARGIN_DEFAULT = 20;
 export const CALIBRATION_CYCLES = 3;
+/** Clinical operator wait for the blocking 0xb5 X-ray trigger packet. */
+export const CLINICAL_TRIGGER_WAIT_MS = 120_000;
 
 export const HIST_BINS = 4096;
 export const CLAMP_MAX = 4095;

@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   BM_REQUEST_IN,
   BM_REQUEST_OUT,
-  CALIBRATION_CYCLES,
   CMD_B1,
   CMD_B5,
   CMD_B6,
@@ -178,15 +177,8 @@ function calibrationPayloadWithBad(byteCount: number, mean: number, bad: number)
   return payload;
 }
 
-async function calibratedController(
-  primitive: MockPrimitive,
-  baselines: number[] = [1, 1, 1],
-  maxTriggerPolls?: number,
-) {
+async function calibratedController(primitive: MockPrimitive, maxTriggerPolls?: number) {
   const controller = await initializedController(primitive, maxTriggerPolls);
-  for (const mean of baselines) {
-    primitive.bulkResponses.push(calibrationPayload(22528, mean));
-  }
   const snapshot = await controller.calibrateTriggerBaseline();
   primitive.outCalls.length = 0;
   primitive.inCalls.length = 0;
@@ -287,173 +279,148 @@ test('all operations are serialized with BusyError', async () => {
   await pending;
 });
 
-test('calibrateTriggerBaseline averages three dark cycles and rejects exposure', async () => {
+test('calibrateTriggerBaseline issues no 0xb5 or bulk reads while unexposed', async () => {
   const primitive = new MockPrimitive();
   const controller = await initializedController(primitive);
-  primitive.bulkResponses.push(
-    calibrationPayload(22528, 100),
-    calibrationPayload(22528, 110),
-    calibrationPayload(22528, 120),
+
+  await controller.calibrateTriggerBaseline();
+
+  assert.deepEqual(primitive.bulkCalls, []);
+  assert.equal(primitive.outCalls.some((call) => call.bRequest === CMD_B5), false);
+  assert.equal(primitive.inCalls.some((call) => call.bRequest === CMD_B5), false);
+  assert.equal(controller.state, 'initialized');
+});
+
+test('armXrayTrigger performs one 0xb5 wait without pre-calibrating', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  primitive.bulkResponses.push(triggerPayload(22528));
+
+  await controller.armXrayTrigger(new AbortController().signal);
+
+  assert.deepEqual(primitive.bulkCalls, [22528]);
+  assert.deepEqual(
+    primitive.outCalls.map((call) => call.bRequest),
+    [CMD_B7, CMD_B5],
   );
+  assert.equal(controller.state, 'initialized');
+});
+
+test('armXrayTrigger accepts a returned packet on bad <= 50 regardless of mean', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  const telemetry: TriggerTelemetry[] = [];
+  controller.setTriggerTelemetryListener((event) => telemetry.push(event));
+  primitive.bulkResponses.push(zeroPixelPayload(22528));
+
+  await controller.armXrayTrigger(new AbortController().signal);
+
+  assert.deepEqual(primitive.bulkCalls, [22528]);
+  assert.deepEqual(telemetry, [
+    {
+      phase: 'armed',
+      baseline: 0,
+      signal: 0,
+      bad: 0,
+      margin: 20,
+      triggered: true,
+    },
+  ]);
+  assert.equal(controller.state, 'initialized');
+});
+
+test('calibrateTriggerBaseline returns the configured baseline with no measured cycles', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  const telemetry: TriggerTelemetry[] = [];
+  controller.setTriggerTelemetryListener((event) => telemetry.push(event));
 
   const snapshot = await controller.calibrateTriggerBaseline();
 
-  assert.equal(snapshot.baseline, 110);
-  assert.deepEqual(
-    snapshot.cycles.map((cycle) => cycle.mean),
-    [100, 110, 120],
-  );
-  assert.ok(snapshot.cycles.every((cycle) => cycle.bad <= TRIGGER_BAD_LIMIT));
-  assert.deepEqual(
-    primitive.outCalls.map((call) => [call.bRequest, Array.from(call.data)]),
-    [
-      [CMD_B7, [0]],
-      [CMD_B5, [0]],
-      [CMD_B7, [0]],
-      [CMD_B5, [0]],
-      [CMD_B7, [0]],
-      [CMD_B5, [0]],
-    ],
-  );
-  assert.deepEqual(
-    primitive.inCalls.map((call) => [call.bRequest, call.wIndex]),
-    [
-      [CMD_B7, 0],
-      [CMD_B8, 1],
-      [CMD_B5, 0],
-      [CMD_B7, 0],
-      [CMD_B8, 1],
-      [CMD_B5, 0],
-      [CMD_B7, 0],
-      [CMD_B8, 1],
-      [CMD_B5, 0],
-    ],
-  );
-  assert.deepEqual(primitive.bulkCalls, [22528, 22528, 22528]);
+  assert.equal(snapshot.baseline, 0);
+  assert.deepEqual(snapshot.cycles, []);
+  assert.deepEqual(telemetry, [
+    {
+      phase: 'calibrating',
+      baseline: null,
+      signal: 0,
+      bad: 0,
+      margin: 20,
+      triggered: false,
+    },
+  ]);
   assert.equal(controller.state, 'initialized');
 });
 
-test('calibration rejects when any dark cycle has bad > 50', async () => {
-  const primitive = new MockPrimitive();
-  const controller = await initializedController(primitive);
-  primitive.bulkResponses.push(calibrationPayloadWithBad(22528, 100, TRIGGER_BAD_LIMIT + 1));
-
-  await assert.rejects(
-    controller.calibrateTriggerBaseline(),
-    /exposure.*zeroing|zeroing.*exposure/,
-  );
-  assert.equal(controller.state, 'initialized');
-});
-
-test('armXrayTrigger uses the measured baseline and emits live telemetry', async () => {
-  const primitive = new MockPrimitive();
-  const controller = await initializedController(primitive);
-  primitive.bulkResponses.push(
-    calibrationPayload(22528, 100),
-    calibrationPayload(22528, 100),
-    calibrationPayload(22528, 100),
-  );
-  const telemetry: TriggerTelemetry[] = [];
-  controller.setTriggerTelemetryListener((event) => telemetry.push(event));
-  await controller.calibrateTriggerBaseline();
-  telemetry.length = 0;
-  primitive.outCalls.length = 0;
-  primitive.inCalls.length = 0;
-  primitive.bulkCalls.length = 0;
-  primitive.delayCalls.length = 0;
-
-  primitive.bulkResponses.push(calibrationPayload(22528, 110), calibrationPayload(22528, 130));
-  await controller.armXrayTrigger(new AbortController().signal);
-
-  assert.deepEqual(primitive.bulkCalls, [22528, 22528]);
-  assert.equal(telemetry.length, 2);
-  assert.deepEqual(telemetry[0], {
-    phase: 'armed',
-    baseline: 100,
-    signal: 110,
-    bad: 0,
-    margin: 20,
-    triggered: false,
-  });
-  assert.deepEqual(telemetry[1], {
-    phase: 'armed',
-    baseline: 100,
-    signal: 130,
-    bad: 0,
-    margin: 20,
-    triggered: true,
-  });
-  assert.equal(controller.state, 'initialized');
-});
-
-test('armXrayTrigger measures an uncalibrated dark baseline before polling', async () => {
+test('armXrayTrigger rejects a noisy 0xb5 packet and keeps waiting', async () => {
   const primitive = new MockPrimitive();
   const controller = await initializedController(primitive);
   const telemetry: TriggerTelemetry[] = [];
   controller.setTriggerTelemetryListener((event) => telemetry.push(event));
   primitive.bulkResponses.push(
-    calibrationPayload(22528, 2496),
-    calibrationPayload(22528, 2497),
-    calibrationPayload(22528, 2498),
-    calibrationPayload(22528, 2500),
-    calibrationPayload(22528, 2538),
+    calibrationPayloadWithBad(22528, 100, TRIGGER_BAD_LIMIT + 1),
+    triggerPayload(22528),
   );
 
   await controller.armXrayTrigger(new AbortController().signal);
 
-  assert.equal(controller.baselineSnapshot?.baseline, 2497);
-  assert.deepEqual(
-    telemetry.map((event) => [event.phase, event.baseline]),
-    [
-      ['calibrating', null],
-      ['calibrating', null],
-      ['calibrating', null],
-      ['calibrating', 2497],
-      ['armed', 2497],
-      ['armed', 2497],
-    ],
-  );
-  assert.deepEqual(telemetry[4], {
-    phase: 'armed',
-    baseline: 2497,
-    signal: 2500,
-    bad: 0,
-    margin: 20,
-    triggered: false,
-  });
-  assert.equal(telemetry[5]?.triggered, true);
+  assert.deepEqual(primitive.bulkCalls, [22528, 22528]);
+  assert.equal(telemetry[0]?.triggered, false);
+  assert.equal(telemetry[0]?.bad, TRIGGER_BAD_LIMIT + 1);
+  assert.equal(telemetry[1]?.triggered, true);
   assert.equal(controller.state, 'initialized');
 });
 
-test('a steady dark signal cannot trigger until exposure exceeds baseline plus margin', async () => {
+test('armXrayTrigger emits armed telemetry from the returned trigger packet', async () => {
   const primitive = new MockPrimitive();
   const controller = await initializedController(primitive);
   const telemetry: TriggerTelemetry[] = [];
   controller.setTriggerTelemetryListener((event) => telemetry.push(event));
-  primitive.bulkResponses.push(
-    calibrationPayload(22528, 2497),
-    calibrationPayload(22528, 2497),
-    calibrationPayload(22528, 2497),
-    calibrationPayload(22528, 2500),
-    calibrationPayload(22528, 2500),
-    calibrationPayload(22528, 2538),
-  );
+  primitive.bulkResponses.push(calibrationPayload(22528, 130));
 
   await controller.armXrayTrigger(new AbortController().signal);
 
-  const armed = telemetry.filter((event) => event.phase === 'armed');
+  assert.deepEqual(primitive.bulkCalls, [22528]);
+  assert.deepEqual(telemetry, [
+    {
+      phase: 'armed',
+      baseline: 0,
+      signal: 130,
+      bad: 0,
+      margin: 20,
+      triggered: true,
+    },
+  ]);
+  assert.equal(controller.state, 'initialized');
+});
+
+test('armXrayTrigger polls 0xb7/0xb8 without a bulk read while unexposed', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  primitive.response(CMD_B8, 0, 0);
+  primitive.bulkResponses.push(triggerPayload(22528));
+
+  await controller.armXrayTrigger(new AbortController().signal);
+
   assert.deepEqual(
-    armed.map((event) => [event.signal, event.triggered]),
-    [
-      [2500, false],
-      [2500, false],
-      [2538, true],
-    ],
+    primitive.inCalls.map((call) => call.bRequest),
+    [CMD_B7, CMD_B8, CMD_B7, CMD_B8, CMD_B5],
   );
-  assert.ok(armed.every((event) => event.baseline === 2497));
-  assert.deepEqual(primitive.bulkCalls, [22528, 22528, 22528, 22528, 22528, 22528]);
+  assert.deepEqual(primitive.bulkCalls, [22528]);
+  assert.equal(controller.state, 'initialized');
+});
+
+test('armXrayTrigger issues no capture commands while waiting for the trigger', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  primitive.response(CMD_B8, 0, 0, 1);
+  primitive.bulkResponses.push(triggerPayload(22528));
+
+  await controller.armXrayTrigger(new AbortController().signal);
+
   assert.equal(primitive.outCalls.some((call) => call.bRequest === CMD_BE), false);
   assert.equal(primitive.outCalls.some((call) => call.bRequest === CMD_B6), false);
+  assert.deepEqual(primitive.bulkCalls, [22528]);
   assert.equal(controller.state, 'initialized');
 });
 
@@ -480,7 +447,7 @@ test('a measured zero baseline is reused instead of recalibrating on every arm',
 
 test('armXrayTrigger polls the recovered cycle and stops when the trigger fires', async () => {
   const primitive = new MockPrimitive();
-  const { controller } = await calibratedController(primitive, [1, 1, 1]);
+  const { controller } = await calibratedController(primitive);
   primitive.bulkResponses.push(triggerPayload(22528));
 
   await controller.armXrayTrigger(new AbortController().signal);
@@ -506,7 +473,7 @@ test('armXrayTrigger polls the recovered cycle and stops when the trigger fires'
 
 test('armXrayTrigger recovers to initialized after an unexpected 0xb5 echo', async () => {
   const primitive = new MockPrimitive();
-  const { controller } = await calibratedController(primitive, [1, 1, 1]);
+  const { controller } = await calibratedController(primitive);
   primitive.response(CMD_B8, 1);
   primitive.response(CMD_B5, 0x00);
   primitive.bulkResponses.push(triggerPayload(22528));
@@ -523,21 +490,52 @@ test('armXrayTrigger recovers to initialized after an unexpected 0xb5 echo', asy
 
 test('armXrayTrigger timeout runs recovery and returns to initialized', async () => {
   const primitive = new MockPrimitive();
-  const { controller } = await calibratedController(primitive, [1, 1, 1], 4);
-  // Allow the three calibration cycles, then shorten only the arm polling loop.
+  const { controller } = await calibratedController(primitive, 4);
   (controller as unknown as { maxTriggerPolls: number }).maxTriggerPolls = 1;
-  primitive.response(CMD_B8, 1);
-  primitive.bulkResponses.push(zeroPixelPayload(22528));
+  // 0xb8 stays not-ready, so no 0xb5 bulk read is ever issued.
+  primitive.response(CMD_B8, 0);
 
   await assert.rejects(controller.armXrayTrigger(new AbortController().signal), /xray trigger timeout/);
 
   assert.equal(controller.state, 'initialized');
-  assert.deepEqual(primitive.bulkCalls, [22528, 64, 64]);
+  assert.deepEqual(primitive.bulkCalls, [64, 64]);
+});
+
+test('armXrayTrigger expires the clinical wait window and recovers', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  (controller as unknown as { triggerWaitTimeoutMs: number }).triggerWaitTimeoutMs = 5;
+  const originalVendorIn = primitive.vendorIn.bind(primitive);
+  primitive.vendorIn = async (bRequest, wIndex, length) =>
+    bRequest === CMD_B8 ? Uint8Array.of(0) : originalVendorIn(bRequest, wIndex, length);
+  primitive.delay = async (ms, signal) => {
+    if (signal?.aborted) throw new Error('aborted');
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, ms);
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          reject(new Error('aborted'));
+        },
+        { once: true },
+      );
+    });
+  };
+
+  await assert.rejects(controller.armXrayTrigger(new AbortController().signal), /aborted/);
+
+  assert.equal(controller.state, 'initialized');
+  assert.deepEqual(primitive.bulkCalls, [64, 64], 'expiry never issues an unexposed 0xb5 read');
+  assert.deepEqual(
+    primitive.outCalls.map((call) => call.bRequest),
+    [CMD_B7, CMD_B7, CMD_BD, CMD_BC, CMD_B5],
+  );
 });
 
 test('armXrayTrigger abort runs recovery with a fresh signal', async () => {
   const primitive = new MockPrimitive();
-  const { controller } = await calibratedController(primitive, [1, 1, 1]);
+  const { controller } = await calibratedController(primitive);
   const abort = new AbortController();
   primitive.bulkResponses.push(new Uint8Array(64), new Uint8Array(64));
   primitive.onBulk = (index) => {
@@ -548,7 +546,7 @@ test('armXrayTrigger abort runs recovery with a fresh signal', async () => {
 
   assert.equal(controller.state, 'initialized');
   assert.deepEqual(primitive.bulkCalls, [22528, 64, 64]);
-  assert.equal(primitive.bulkSignals[0], abort.signal);
+  assert.equal(primitive.bulkSignals[0]?.aborted, true, 'external abort reaches the bulk transfer');
   assert.deepEqual(primitive.bulkSignals.slice(1), [undefined, undefined]);
   assert.deepEqual(primitive.delayCalls, [100, 100, 100]);
   assert.deepEqual(primitive.delaySignals, [undefined, undefined, undefined]);
@@ -586,7 +584,7 @@ test('captureFullFrame follows the exact preamble/read/tail sequence', async () 
 
 test('armXrayTrigger can re-arm from ready for consecutive radiographs', async () => {
   const primitive = new MockPrimitive();
-  const { controller } = await calibratedController(primitive, [1, 1, 1]);
+  const { controller } = await calibratedController(primitive);
   primitive.bulkResponses.push(
     triggerPayload(22528),
     new Uint8Array(WIRE_BYTES),
@@ -721,46 +719,38 @@ test('a device error containing cancel is not misclassified as a user abort', as
   assert.deepEqual(primitive.bulkCalls, [WIRE_BYTES, 64, 64, WIRE_BYTES]);
 });
 
-test('calibration transfer timeout clears the baseline and runs recovery', async () => {
+test('calibration cannot inherit a bulk transfer timeout because it issues no bulk reads', async () => {
   const primitive = new MockPrimitive();
   const { controller, snapshot } = await calibratedController(primitive);
   assert.ok(snapshot);
   primitive.bulkResponses.push(new TransferTimeoutError());
 
-  await assert.rejects(controller.calibrateTriggerBaseline(), /bulk transfer timed out/);
+  const next = await controller.calibrateTriggerBaseline();
 
+  assert.equal(next.baseline, snapshot.baseline);
+  assert.equal(controller.baselineSnapshot?.baseline, snapshot.baseline);
+  assert.deepEqual(controller.baselineSnapshot?.cycles, []);
+  assert.deepEqual(primitive.bulkCalls, []);
+  assert.deepEqual(primitive.outCalls, []);
+  assert.deepEqual(primitive.inCalls, []);
+  assert.deepEqual(primitive.delayCalls, []);
   assert.equal(controller.state, 'initialized');
-  assert.equal(controller.baselineSnapshot, undefined);
-  assert.deepEqual(primitive.bulkCalls, [22528, 64, 64]);
-  assert.deepEqual(primitive.delayCalls, [100, 100, 100]);
-  assert.deepEqual(
-    primitive.outCalls.map((call) => call.bRequest),
-    [CMD_B7, CMD_B5, CMD_B7, CMD_BD, CMD_BC, CMD_B5],
-  );
-  assert.deepEqual(
-    primitive.inCalls.map((call) => call.bRequest),
-    [CMD_B7, CMD_B8, CMD_B7, CMD_BD, CMD_BC, CMD_B5],
-  );
 });
 
-test('user abort during calibration preserves the baseline and runs recovery', async () => {
+test('aborted calibration issues no commands and preserves the baseline', async () => {
   const primitive = new MockPrimitive();
   const { controller, snapshot } = await calibratedController(primitive);
   const abort = new AbortController();
-  primitive.bulkResponses.push(new Uint8Array(64), new Uint8Array(64));
-  primitive.onBulk = (index) => {
-    if (index === 0) abort.abort();
-  };
+  abort.abort();
 
   await assert.rejects(controller.calibrateTriggerBaseline(abort.signal), UserAbortError);
 
   assert.equal(controller.state, 'initialized');
   assert.deepEqual(controller.baselineSnapshot, snapshot);
-  assert.deepEqual(primitive.bulkCalls, [22528, 64, 64]);
-  assert.deepEqual(
-    primitive.outCalls.map((call) => call.bRequest),
-    [CMD_B7, CMD_B5, CMD_B7, CMD_BD, CMD_BC, CMD_B5],
-  );
+  assert.deepEqual(primitive.bulkCalls, []);
+  assert.deepEqual(primitive.outCalls, []);
+  assert.deepEqual(primitive.inCalls, []);
+  assert.deepEqual(primitive.delayCalls, []);
 });
 
 test('bulk transfer timeout and user cancel both run recovery and return to initialized', async () => {

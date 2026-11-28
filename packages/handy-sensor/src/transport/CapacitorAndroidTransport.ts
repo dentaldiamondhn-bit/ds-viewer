@@ -182,7 +182,11 @@ export class CapacitorAndroidTransport implements UsbPrimitiveTransport {
     return base64ToBytes(result.dataBase64);
   }
 
-  async bulkInByteCount(byteCount: number, signal?: AbortSignal): Promise<Uint8Array> {
+  async bulkInByteCount(
+    byteCount: number,
+    signal?: AbortSignal,
+    _timeoutMs?: number,
+  ): Promise<Uint8Array> {
     this.requireDevice();
     throwIfAborted(signal);
     const operationId = this.nextOperationId();

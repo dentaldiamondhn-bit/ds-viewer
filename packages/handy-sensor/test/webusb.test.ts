@@ -245,6 +245,26 @@ test('bulk transfer rejects on timeout instead of waiting forever', { timeout: 1
   assert.deepEqual(device.transferCalls, [{ endpoint: BULK_ENDPOINT_NUMBER, length: 1 }]);
 });
 
+test('bulk transfer honors a per-read timeout for the clinical trigger wait', { timeout: 1000 }, async () => {
+  const device = new MockUsbDevice();
+  const originalTransferIn = device.transferIn.bind(device);
+  device.bulkResponses.push({ status: 'ok', bytes: [0xb5] });
+  device.transferIn = async (endpoint, length) => {
+    await new Promise(resolve => setTimeout(resolve, 15));
+    return originalTransferIn(endpoint, length);
+  };
+  const transport = new WebUsbTransport({
+    usb: mockUsb(device),
+    secureContext: true,
+    bulkTimeoutMs: 5,
+  });
+  await transport.connect();
+
+  const payload = await transport.bulkInByteCount(1, undefined, 40);
+
+  assert.deepEqual(Array.from(payload), [0xb5]);
+});
+
 test('connectExisting reuses an authorized device without requestDevice', async () => {
   const device = new MockUsbDevice();
   device.vendorId = VENDOR_ID;

@@ -170,6 +170,7 @@ export class WebUsbTransport implements UsbPrimitiveTransport {
     device: UsbDeviceLike,
     length: number,
     signal?: AbortSignal,
+    timeoutMs?: number,
   ): Promise<UsbInResult> {
     if (signal?.aborted) return Promise.reject(abortedError());
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -177,7 +178,7 @@ export class WebUsbTransport implements UsbPrimitiveTransport {
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         reject(new TransferTimeoutError());
-      }, this.bulkTimeoutMs);
+      }, timeoutMs ?? this.bulkTimeoutMs);
       if (signal) {
         onAbort = () => reject(abortedError());
         signal.addEventListener('abort', onAbort, { once: true });
@@ -190,14 +191,18 @@ export class WebUsbTransport implements UsbPrimitiveTransport {
     });
   }
 
-  async bulkInByteCount(byteCount: number, signal?: AbortSignal): Promise<Uint8Array> {
+  async bulkInByteCount(
+    byteCount: number,
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<Uint8Array> {
     const device = this.requireDevice();
     const chunks: Uint8Array[] = [];
     let received = 0;
     while (received < byteCount) {
       throwIfAborted(signal);
       const wanted = Math.min(MAX_PACKET_SIZE, byteCount - received);
-      const result = await this.transferInWithTimeout(device, wanted, signal);
+      const result = await this.transferInWithTimeout(device, wanted, signal, timeoutMs);
       if (result.status !== 'ok') {
         throw new Error(`bulk transfer status ${result.status}`);
       }
