@@ -1,0 +1,8 @@
+{
+  "format_version": 1,
+  "header": "ShadoCam Pixel Map File",
+  "separator": "$begin",
+  "record_stride": 14,
+  "record_encoding": "text-decimal",
+  "coordinate_base": 1
+}

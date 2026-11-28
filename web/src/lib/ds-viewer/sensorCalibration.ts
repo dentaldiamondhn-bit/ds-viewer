@@ -1,6 +1,6 @@
 /**
- * Browser-side calibration loader. Fixture bytes stay read-only on disk and
- * are exposed only through the dev-only local-fixtures route.
+ * Browser-side calibration loader. Production serves the fixtures as static
+ * /calibration/* assets; local dev can fall back to the fixture route.
  */
 import {
   DEFAULT_GAMMA,
@@ -23,21 +23,44 @@ export function decodeBigEndianU16(buffer: ArrayBufferLike): Uint16Array {
   return words;
 }
 
-async function fetchCalibrationFile(name: string, fetchImpl: CalibrationFetch): Promise<ArrayBuffer> {
-  const response = await fetchImpl(`/api/local-fixtures/calibration?file=${encodeURIComponent(name)}`);
-  if (!response.ok) {
-    throw new Error(`calibration file ${name} failed with status ${response.status}`);
+async function tryFetch(url: string, fetchImpl: CalibrationFetch): Promise<ArrayBuffer | undefined> {
+  try {
+    const response = await fetchImpl(url);
+    return response.ok ? await response.arrayBuffer() : undefined;
+  } catch {
+    return undefined;
   }
-  return response.arrayBuffer();
 }
 
-async function load(fetchImpl: CalibrationFetch): Promise<DecodeOptions> {
+async function fetchCalibrationFile(
+  name: string,
+  fetchImpl: CalibrationFetch,
+  isProduction: boolean,
+): Promise<ArrayBuffer | undefined> {
+  const staticBytes = await tryFetch(`/calibration/${name}`, fetchImpl);
+  if (staticBytes) return staticBytes;
+
+  if (!isProduction) {
+    const fallback = await tryFetch(
+      `/api/local-fixtures/calibration?file=${encodeURIComponent(name)}`,
+      fetchImpl,
+    );
+    if (fallback) return fallback;
+  }
+
+  console.warn(`calibration file ${name} is unavailable; continuing without calibration`);
+  return undefined;
+}
+
+async function load(fetchImpl: CalibrationFetch, isProduction: boolean): Promise<DecodeOptions> {
   const [descriptorBytes, offsetBytes, gainBytes, pixmapBytes] = await Promise.all([
-    fetchCalibrationFile('pixmap_format.json', fetchImpl),
-    fetchCalibrationFile('offset.u16', fetchImpl),
-    fetchCalibrationFile('gain.u16', fetchImpl),
-    fetchCalibrationFile('pixmap.bin', fetchImpl),
+    fetchCalibrationFile('pixmap_format.json', fetchImpl, isProduction),
+    fetchCalibrationFile('offset.u16', fetchImpl, isProduction),
+    fetchCalibrationFile('gain.u16', fetchImpl, isProduction),
+    fetchCalibrationFile('pixmap.bin', fetchImpl, isProduction),
   ]);
+
+  if (!descriptorBytes || !offsetBytes || !gainBytes || !pixmapBytes) return {};
 
   const descriptor = JSON.parse(new TextDecoder().decode(descriptorBytes)) as PixmapConfig;
   return {
@@ -50,9 +73,12 @@ async function load(fetchImpl: CalibrationFetch): Promise<DecodeOptions> {
 }
 
 /** Injecting a fetch skips module caching so tests stay independent. */
-export function loadClinicalCalibration(fetchImpl: CalibrationFetch = fetch): Promise<DecodeOptions> {
-  if (fetchImpl !== fetch) return load(fetchImpl);
-  cachedCalibration ??= load(fetchImpl).catch((error: unknown) => {
+export function loadClinicalCalibration(
+  fetchImpl: CalibrationFetch = fetch,
+  isProduction: boolean = process.env.NODE_ENV === 'production',
+): Promise<DecodeOptions> {
+  if (fetchImpl !== fetch) return load(fetchImpl, isProduction);
+  cachedCalibration ??= load(fetchImpl, isProduction).catch((error: unknown) => {
     cachedCalibration = undefined;
     throw error;
   });

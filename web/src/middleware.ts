@@ -7,6 +7,7 @@ const isPublicRoute = createRouteMatcher([
   '/manifest.json',
   '/icon.svg',
   '/sw.js',
+  '/calibration(.*)',
   '/api/health(.*)',
   '/api/local-fixtures(.*)',
 ]);

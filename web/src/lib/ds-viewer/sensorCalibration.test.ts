@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { IMAGE_PIXELS } from '../../../../packages/handy-sensor/src/index.ts';
 import { decodeBigEndianU16, loadClinicalCalibration } from './sensorCalibration.ts';
 
@@ -42,6 +43,22 @@ function calibrationFiles(): Record<string, ArrayBuffer> {
   };
 }
 
+function staticFetch(
+  files: Record<string, ArrayBuffer>,
+  options: { apiFiles?: Record<string, ArrayBuffer>; requested?: string[] } = {},
+): (url: string) => Promise<Response> {
+  return async (url) => {
+    options.requested?.push(url);
+    const staticName = url.startsWith('/calibration/') ? url.slice('/calibration/'.length) : '';
+    const staticBytes = files[staticName];
+    if (staticBytes) return new Response(new Uint8Array(staticBytes));
+    const apiName = new URL(url, 'http://localhost').searchParams.get('file') ?? '';
+    const apiBytes = options.apiFiles?.[apiName];
+    if (apiBytes) return new Response(new Uint8Array(apiBytes));
+    return new Response('missing', { status: 404 });
+  };
+}
+
 test('decodeBigEndianU16 converts wire-order words to native uint16 values', () => {
   const bytes = new Uint8Array([0x01, 0x02, 0x03, 0x04]);
   assert.deepEqual(
@@ -65,12 +82,77 @@ test('loadClinicalCalibration parses offset, gain and pixmap defaults', async ()
   assert.equal(calibration.gamma, 0.8);
 });
 
-test('loadClinicalCalibration names the missing fixture file', async () => {
+test('loadClinicalCalibration names the missing fixture file in its warning', async () => {
   const files = calibrationFiles();
   delete files['pixmap.bin'];
+  const previousWarn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map((arg) => String(arg)).join(' '));
+  };
+  try {
+    const calibration = await loadClinicalCalibration(fixtureFetch(files));
 
-  await assert.rejects(
-    loadClinicalCalibration(fixtureFetch(files)),
-    /pixmap\.bin/,
+    assert.deepEqual(calibration, {});
+    assert.ok(warnings.some((warning) => warning.includes('pixmap.bin')));
+  } finally {
+    console.warn = previousWarn;
+  }
+});
+
+test('loadClinicalCalibration reads public static assets in production', async () => {
+  const requested: string[] = [];
+  const calibration = await loadClinicalCalibration(
+    staticFetch(calibrationFiles(), { requested }),
+    true,
   );
+
+  assert.equal(requested.length, 4);
+  assert.ok(requested.every((url) => url.startsWith('/calibration/')));
+  assert.equal(calibration.offset?.[0], 0x0102);
+  assert.equal(calibration.gain?.[0], 0x0506);
+  assert.equal(calibration.pixmap?.length, 1);
+  assert.equal(calibration.mode, 2);
+});
+
+test('loadClinicalCalibration falls back to the local API after a static miss', async () => {
+  const requested: string[] = [];
+  const calibration = await loadClinicalCalibration(
+    staticFetch({}, { apiFiles: calibrationFiles(), requested }),
+    false,
+  );
+
+  assert.equal(requested.filter((url) => url.startsWith('/calibration/')).length, 4);
+  assert.equal(requested.filter((url) => url.startsWith('/api/local-fixtures/calibration?')).length, 4);
+  assert.equal(calibration.offset?.[0], 0x0102);
+  assert.equal(calibration.pixmap?.length, 1);
+});
+
+test('loadClinicalCalibration warns and degrades when a production asset is missing', async () => {
+  const previousWarn = console.warn;
+  const warnings: string[] = [];
+  const requested: string[] = [];
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map((arg) => String(arg)).join(' '));
+  };
+  try {
+    const files = calibrationFiles();
+    delete files['pixmap.bin'];
+    const calibration = await loadClinicalCalibration(staticFetch(files, { requested }), true);
+
+    assert.deepEqual(calibration, {});
+    assert.ok(warnings.some((warning) => warning.includes('pixmap.bin')));
+    assert.ok(requested.every((url) => url.startsWith('/calibration/')));
+  } finally {
+    console.warn = previousWarn;
+  }
+});
+
+test('public calibration assets match the fixture calibration bytes', async () => {
+  const names = ['offset.u16', 'gain.u16', 'pixmap.bin', 'pixmap_format.json'];
+  for (const name of names) {
+    const fixture = await readFile(new URL(`../../../../fixtures/calibration/${name}`, import.meta.url));
+    const published = await readFile(new URL(`../../../public/calibration/${name}`, import.meta.url));
+    assert.deepEqual(published, fixture, `${name} public copy drifted from the fixture`);
+  }
 });

@@ -44,6 +44,11 @@ test('middleware bypasses Clerk in local mode and keeps the fixture API public',
   assert.match(middleware, /'\/api\/local-fixtures\(\.\*\)'/);
 });
 
+test('middleware keeps static calibration assets public', () => {
+  const middleware = source('../../middleware.ts');
+  assert.match(middleware, /'\/calibration\(\.\*\)'/);
+});
+
 test('layout omits the Clerk bridge in local mode but keeps the worker', () => {
   const layout = source('../../app/layout.tsx');
   assert.match(layout, /if \(isLocalFixtureMode\(\)\) return shell\(\);/);
