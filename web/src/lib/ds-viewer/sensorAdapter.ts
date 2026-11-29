@@ -23,8 +23,10 @@ import {
   type ImageSize,
   type ToneMapResult,
   type TriggerBaselineSnapshot,
+  type TriggerSensitivity,
   type TriggerTelemetry,
   type TriggerTelemetryListener,
+  TRIGGER_SENSITIVITY_MARGINS,
   type UsbDeviceLike,
   type UsbLike,
   type WebGlCanvasLike,
@@ -34,6 +36,7 @@ import { loadClinicalCalibration } from './sensorCalibration.ts';
 
 export type {
   TriggerBaselineSnapshot,
+  TriggerSensitivity,
   TriggerTelemetry,
   TriggerTelemetryListener,
 } from '../../../../packages/handy-sensor/src/index.ts';
@@ -144,6 +147,11 @@ export interface BenchSession {
     signal?: AbortSignal;
     decodeOptions?: DecodeOptions;
   }): Promise<BenchCaptureResult>;
+  /** Cancels an active arm, waits for its lock release, then reads one frame. */
+  captureNow(options?: {
+    signal?: AbortSignal;
+    decodeOptions?: DecodeOptions;
+  }): Promise<BenchCaptureResult>;
   disconnect(): Promise<void>;
 }
 
@@ -214,19 +222,70 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     return { wire, decoded, luma8: decoded.tonemapped };
   };
 
+  // The controller serializes every operation. An aborted arm still performs
+  // device recovery before it releases that lock, so a direct capture must
+  // wait for the exact arm promise rather than only for its abort signal.
+  let activeArm:
+    | { signal: AbortController; promise: Promise<BenchCaptureResult> }
+    | undefined;
+
+  const armAndCapture = ({
+    signal,
+    decodeOptions,
+    onCaptureStart,
+  }: {
+    signal?: AbortSignal;
+    decodeOptions?: DecodeOptions;
+    onCaptureStart?: () => void;
+  } = {}): Promise<BenchCaptureResult> => {
+    const armSignal = new AbortController();
+    let forwardAbort: (() => void) | undefined;
+    if (signal?.aborted) armSignal.abort();
+    else if (signal) {
+      forwardAbort = () => armSignal.abort();
+      signal.addEventListener('abort', forwardAbort, { once: true });
+    }
+    const pending = (async () => {
+      try {
+        if (controller.baselineSnapshot === undefined) {
+          await calibrateBaseline({ signal: armSignal.signal });
+        }
+        await controller.armXrayTrigger(armSignal.signal);
+        onCaptureStart?.();
+        return await captureAndDecode({ signal: armSignal.signal, decodeOptions });
+      } finally {
+        if (activeArm?.signal === armSignal) activeArm = undefined;
+        if (forwardAbort) signal?.removeEventListener('abort', forwardAbort);
+      }
+    })();
+    activeArm = { signal: armSignal, promise: pending };
+    // A caller may never await the arm it abandons; keep that rejection silent
+    // without consuming it for callers that do await the returned promise.
+    pending.catch(() => {});
+    return pending;
+  };
+
+  const captureNow = async ({
+    signal,
+    decodeOptions,
+  }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> => {
+    const arm = activeArm;
+    if (arm) {
+      arm.signal.abort();
+      await arm.promise.catch(() => {});
+    }
+    return captureAndDecode({ signal, decodeOptions });
+  };
+
   return {
     controller,
     connectWebUsb,
     connectExistingWebUsb,
     ensureReadyWebUsb,
     calibrateBaseline,
-    async armAndCapture({ signal, decodeOptions, onCaptureStart } = {}) {
-      if (controller.baselineSnapshot === undefined) await calibrateBaseline({ signal });
-      await controller.armXrayTrigger(signal ?? new AbortController().signal);
-      onCaptureStart?.();
-      return captureAndDecode({ signal, decodeOptions });
-    },
+    armAndCapture,
     captureAndDecode,
+    captureNow,
     async disconnect() {
       await controller.disconnect();
     },
@@ -249,7 +308,22 @@ export const armAndCapture = (options?: { signal?: AbortSignal }): Promise<Bench
   session().armAndCapture(options);
 export const captureAndDecode = (options?: { signal?: AbortSignal }): Promise<BenchCaptureResult> =>
   session().captureAndDecode(options);
+export const captureNow = (options?: {
+  signal?: AbortSignal;
+  decodeOptions?: DecodeOptions;
+  session?: BenchSession;
+}): Promise<BenchCaptureResult> => (options?.session ?? session()).captureNow(options);
 export const disconnect = (): Promise<void> => session().disconnect();
+
+/** Applies a UI sensitivity preset to the shared controller before arming. */
+export function setTriggerSensitivity(
+  sensitivity: TriggerSensitivity,
+  options?: Pick<ClinicalCaptureOptions, 'session'>,
+): void {
+  (options?.session ?? session()).controller.setTriggerMargin(
+    TRIGGER_SENSITIVITY_MARGINS[sensitivity],
+  );
+}
 
 export function retoneMapFrame(decoded: DecodedFrame, sliders: PreviewSliders): ToneMapResult {
   return toneMap(decoded.corrected, {
@@ -291,7 +365,7 @@ export async function acquireClinicalRadiograph(
       });
     } else {
       onStatus?.('capturing');
-      captureResult = await activeSession.captureAndDecode({ signal, decodeOptions: calibration });
+      captureResult = await activeSession.captureNow({ signal, decodeOptions: calibration });
     }
 
     onStatus?.('ready');

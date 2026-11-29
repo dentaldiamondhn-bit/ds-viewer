@@ -7,6 +7,7 @@ import {
   canAutoSave,
   canStartSave,
   captureFailureState,
+  capturePrompt,
   mergeTelemetry,
   nextCaptureSlot,
   resolveCaptureSlot,
@@ -25,6 +26,18 @@ test('a real capture failure still surfaces its error', () => {
     captureFailureState({ aborted: false }, new Error('device lost')),
     { status: 'error', message: 'device lost' },
   );
+});
+
+test('capturePrompt uses the direct-readout instruction during immediate capture', () => {
+  assert.equal(
+    capturePrompt('capturing', 'immediate'),
+    'Reading sensor — fire X-ray exposure now...',
+  );
+  assert.equal(
+    capturePrompt('armed', 'auto-trigger'),
+    'Armed — Waiting for X-Ray trigger...',
+  );
+  assert.equal(capturePrompt('capturing', 'auto-trigger'), 'Capturing...');
 });
 
 test('save cannot start while a previous save is still in progress', () => {
@@ -156,4 +169,20 @@ test('mergeTelemetry tracks peak signal and latest bad count', () => {
     { peakSignal: 135, bad: 7, baseline: 92 },
   );
   assert.deepEqual(previous, { peakSignal: 120, bad: 4, baseline: 90 }, 'previous state is not mutated');
+});
+
+test('mergeTelemetry prefers the controller running peak when provided', () => {
+  const previous = { peakSignal: 120, bad: 4, baseline: 90 };
+  const next: TriggerTelemetry = {
+    phase: 'armed',
+    baseline: 92,
+    signal: 70,
+    peakSignal: 135,
+    bad: 2,
+    margin: 10,
+    triggered: false,
+    cycle: 4,
+  };
+
+  assert.deepEqual(mergeTelemetry(previous, next), { peakSignal: 135, bad: 2, baseline: 92 });
 });

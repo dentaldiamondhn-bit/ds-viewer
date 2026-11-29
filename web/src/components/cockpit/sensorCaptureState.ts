@@ -1,7 +1,7 @@
 /** Pure state decisions for the clinical sensor capture panel. */
 
 import { resolveLayout, type LayoutDefinition } from '../../lib/ds-viewer/layouts.ts';
-import type { TriggerTelemetry } from '../../lib/ds-viewer/sensorAdapter.ts';
+import type { ClinicalCaptureMode, TriggerTelemetry } from '../../lib/ds-viewer/sensorAdapter.ts';
 import type { ClinicImage } from '../../lib/ds-viewer/types.ts';
 
 export type CapturePanelStatus =
@@ -56,6 +56,25 @@ export const STATUS_PRESENTATION: Record<CapturePanelStatus, StatusPresentation>
     ariaTone: 'rose',
   },
 };
+
+const STATUS_PROMPTS: Record<CapturePanelStatus, string> = {
+  idle: 'No sensor connection yet.',
+  connecting: 'Connecting to sensor...',
+  calibrating: 'Measuring dark baseline. Keep the sensor unexposed.',
+  armed: 'Armed — Waiting for X-Ray trigger...',
+  capturing: 'Capturing...',
+  ready: 'Radiograph ready',
+  saved: 'Saved to study',
+  error: 'Capture failed',
+};
+
+/** Direct readout has an operator instruction; the armed wait does not. */
+export function capturePrompt(status: CapturePanelStatus, mode: ClinicalCaptureMode): string {
+  if (status === 'capturing' && mode === 'immediate') {
+    return 'Reading sensor — fire X-ray exposure now...';
+  }
+  return STATUS_PROMPTS[status];
+}
 
 export interface CaptureSlotInput {
   sAlignment: number | null | undefined;
@@ -129,7 +148,9 @@ export function mergeTelemetry(
   next: TriggerTelemetry,
 ): { peakSignal: number; bad: number; baseline: number | null } {
   return {
-    peakSignal: Math.max(previous.peakSignal, next.signal),
+    // The controller owns the running peak for the arm session, so respect a
+    // published value (it resets on re-arm) and fall back for older callers.
+    peakSignal: next.peakSignal ?? Math.max(previous.peakSignal, next.signal),
     bad: next.bad,
     baseline: next.baseline ?? previous.baseline,
   };

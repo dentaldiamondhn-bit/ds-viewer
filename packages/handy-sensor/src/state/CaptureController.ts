@@ -51,6 +51,8 @@ export interface TriggerTelemetry {
   phase: 'calibrating' | 'armed';
   baseline: number | null;
   signal: number;
+  /** Running maximum for the current arm session; falls back to `signal`. */
+  peakSignal?: number;
   bad: number;
   margin: number;
   triggered: boolean;
@@ -128,7 +130,7 @@ export class CaptureController implements SensorTransport {
   private readonly configuredBaseline: number;
   private triggerBaseline: number;
   private baselineMeasured = false;
-  private readonly triggerMargin: number;
+  private triggerMargin: number;
   private readonly triggerSampleBytes: number;
   private readonly triggerPollDelayMs: number;
   private readonly triggerWaitTimeoutMs: number;
@@ -177,6 +179,14 @@ export class CaptureController implements SensorTransport {
 
   setTriggerTelemetryListener(listener: TriggerTelemetryListener | undefined): void {
     this.mutableTriggerTelemetry = listener;
+  }
+
+  /** Adjusts the exposure threshold between arm attempts without a new session. */
+  setTriggerMargin(margin: number): void {
+    if (!Number.isFinite(margin) || margin < 0) {
+      throw new RangeError('trigger margin must be a non-negative finite number');
+    }
+    this.triggerMargin = margin;
   }
 
   private notifyTriggerTelemetry(telemetry: TriggerTelemetry): void {
@@ -338,6 +348,7 @@ export class CaptureController implements SensorTransport {
         phase: 'calibrating',
         baseline: null,
         signal: 0,
+        peakSignal: 0,
         bad: 0,
         margin: this.triggerMargin,
         triggered: false,
@@ -362,12 +373,21 @@ export class CaptureController implements SensorTransport {
       if (signal.aborted) wait.abort();
       else signal.addEventListener('abort', forwardAbort, { once: true });
       const waitTimer = setTimeout(() => wait.abort(), this.triggerWaitTimeoutMs);
+      // Keep the last known reading so even a gated 0xb8 poll (which returns
+      // no 0xb5 packet) emits a heartbeat the UI can display.
+      let lastSignal = 0;
+      let lastBad = 0;
+      let peakSignal = 0;
       try {
         for (let poll = 0; poll < this.maxTriggerPolls; poll += 1) {
           throwIfAborted(wait.signal);
           const sample = await this.sampleTrigger(wait.signal);
-          if (!sample) continue;
-          if (!this.baselineMeasured) {
+          if (sample) {
+            lastSignal = sample.mean;
+            lastBad = sample.bad;
+            peakSignal = Math.max(peakSignal, sample.mean);
+          }
+          if (sample && !this.baselineMeasured) {
             // The first returned packet is the resting sensor state. A 0xb8
             // gate alone cannot distinguish dark from exposure, so learn this
             // mean once and require a real rise before capturing.
@@ -380,26 +400,21 @@ export class CaptureController implements SensorTransport {
               cycles: Object.freeze([{ ...sample }]),
               calibratedAt: Date.now(),
             };
-            this.notifyTriggerTelemetry({
-              phase: 'armed',
-              baseline: sample.mean,
-              signal: sample.mean,
-              bad: sample.bad,
-              margin: this.triggerMargin,
-              triggered: false,
-            });
-            continue;
           }
           const triggered =
+            sample !== undefined &&
+            this.baselineMeasured &&
             sample.bad <= TRIGGER_BAD_LIMIT &&
             sample.mean > this.triggerBaseline + this.triggerMargin;
           this.notifyTriggerTelemetry({
             phase: 'armed',
-            baseline: this.triggerBaseline,
-            signal: sample.mean,
-            bad: sample.bad,
+            baseline: this.baselineMeasured ? this.triggerBaseline : null,
+            signal: lastSignal,
+            peakSignal,
+            bad: lastBad,
             margin: this.triggerMargin,
             triggered,
+            cycle: poll + 1,
           });
           if (triggered) {
             this.currentState = 'initialized';

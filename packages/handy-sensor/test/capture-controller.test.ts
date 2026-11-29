@@ -310,17 +310,21 @@ test('armXrayTrigger learns the dark baseline before accepting an exposure', asy
       phase: 'armed',
       baseline: 2494,
       signal: 2494,
+      peakSignal: 2494,
       bad: 0,
-      margin: 20,
+      margin: 10,
       triggered: false,
+      cycle: 1,
     },
     {
       phase: 'armed',
       baseline: 2494,
       signal: 2520,
+      peakSignal: 2520,
       bad: 0,
-      margin: 20,
+      margin: 10,
       triggered: true,
+      cycle: 2,
     },
   ]);
   assert.equal(primitive.outCalls.some((call) => call.bRequest === CMD_BE), false);
@@ -330,7 +334,7 @@ test('armXrayTrigger learns the dark baseline before accepting an exposure', asy
 test('armXrayTrigger takes a dark sample before the exposure without pre-calibrating', async () => {
   const primitive = new MockPrimitive();
   const controller = await initializedController(primitive);
-  assert.equal(controller.baselineSnapshot, undefined);
+  assert.equal(controller.baselineSnapshot === undefined, true);
   primitive.bulkResponses.push(zeroPixelPayload(22528), calibrationPayload(22528, 100));
 
   await controller.armXrayTrigger(new AbortController().signal);
@@ -382,8 +386,9 @@ test('calibrateTriggerBaseline returns the configured baseline with no measured 
       phase: 'calibrating',
       baseline: null,
       signal: 0,
+      peakSignal: 0,
       bad: 0,
-      margin: 20,
+      margin: 10,
       triggered: false,
     },
   ]);
@@ -424,17 +429,21 @@ test('armXrayTrigger emits armed telemetry for the dark sample and the exposure'
       phase: 'armed',
       baseline: 0,
       signal: 0,
+      peakSignal: 0,
       bad: 0,
-      margin: 20,
+      margin: 10,
       triggered: false,
+      cycle: 1,
     },
     {
       phase: 'armed',
       baseline: 0,
       signal: 130,
+      peakSignal: 130,
       bad: 0,
-      margin: 20,
+      margin: 10,
       triggered: true,
+      cycle: 2,
     },
   ]);
   assert.equal(controller.state, 'initialized');
@@ -931,4 +940,68 @@ test('connectExisting stays disconnected when no authorized device is found', as
 test('vendor setup primitives use the recovered request types', async () => {
   assert.equal(BM_REQUEST_OUT, 0x40);
   assert.equal(BM_REQUEST_IN, 0xc0);
+});
+
+test('armXrayTrigger streams telemetry on gated polls without a 0xb5 sample', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  const telemetry: TriggerTelemetry[] = [];
+  controller.setTriggerTelemetryListener((event) => telemetry.push(event));
+  primitive.response(CMD_B8, 0);
+  primitive.bulkResponses.push(
+    calibrationPayload(22528, 100),
+    calibrationPayload(22528, 120),
+  );
+
+  await controller.armXrayTrigger(new AbortController().signal);
+
+  assert.deepEqual(telemetry[0], {
+    phase: 'armed',
+    baseline: null,
+    signal: 0,
+    peakSignal: 0,
+    bad: 0,
+    margin: 10,
+    triggered: false,
+    cycle: 1,
+  });
+  assert.equal(telemetry[1]?.cycle, 2);
+  assert.equal(telemetry[1]?.baseline, 100);
+});
+
+test('armXrayTrigger publishes a running peak signal as samples rise', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  const telemetry: TriggerTelemetry[] = [];
+  controller.setTriggerTelemetryListener((event) => telemetry.push(event));
+  primitive.bulkResponses.push(
+    calibrationPayload(22528, 200),
+    calibrationPayload(22528, 207),
+    calibrationPayload(22528, 215),
+  );
+
+  await controller.armXrayTrigger(new AbortController().signal);
+
+  assert.deepEqual(
+    telemetry.map((event) => [event.signal, event.peakSignal, event.triggered]),
+    [[200, 200, false], [207, 207, false], [215, 215, true]],
+  );
+});
+
+test('setTriggerMargin lets a short exposure trigger below the default margin', async () => {
+  const primitive = new MockPrimitive();
+  const controller = await initializedController(primitive);
+  const telemetry: TriggerTelemetry[] = [];
+  controller.setTriggerTelemetryListener((event) => telemetry.push(event));
+  controller.setTriggerMargin(6);
+  primitive.bulkResponses.push(
+    calibrationPayload(22528, 1000),
+    calibrationPayload(22528, 1007),
+  );
+
+  await controller.armXrayTrigger(new AbortController().signal);
+
+  assert.equal(telemetry[0]?.margin, 6);
+  assert.equal(telemetry[1]?.triggered, true);
+  assert.equal(controller.state, 'initialized');
 });

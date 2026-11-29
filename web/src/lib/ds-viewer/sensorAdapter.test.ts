@@ -162,6 +162,91 @@ const baselineSnapshot: TriggerBaselineSnapshot = {
   calibratedAt: 1_700_000_000_000,
 };
 
+interface Deferred<T = void> {
+  promise: Promise<T>;
+  resolve(value: T): void;
+}
+
+function deferred<T = void>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+/** Deterministic stand-in for hardware that can hold the serialized lock. */
+class BlockingArmController {
+  readonly events: string[] = [];
+  readonly armStarted = deferred();
+  readonly calibrationStarted = deferred();
+  armSignal: AbortSignal | undefined;
+  calibrationSignal: AbortSignal | undefined;
+  state = 'initialized';
+  baselineSnapshot: TriggerBaselineSnapshot | undefined;
+
+  private readonly blockCalibration: boolean;
+
+  constructor(blockCalibration = false) {
+    this.blockCalibration = blockCalibration;
+  }
+
+  setTriggerTelemetryListener(): void {}
+
+  async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
+    this.events.push('calibrate');
+    this.calibrationSignal = signal;
+    this.calibrationStarted.resolve();
+    if (this.blockCalibration) {
+      await new Promise<void>((done) => {
+        if (!signal || signal.aborted) {
+          this.events.push('calibrate:abort');
+          done();
+          return;
+        }
+        signal.addEventListener(
+          'abort',
+          () => {
+            this.events.push('calibrate:abort');
+            done();
+          },
+          { once: true },
+        );
+      });
+      throw new Error('calibration aborted');
+    }
+    return baselineSnapshot;
+  }
+
+  async armXrayTrigger(signal: AbortSignal): Promise<void> {
+    this.events.push('arm:start');
+    this.armSignal = signal;
+    this.armStarted.resolve();
+    await new Promise<void>((done) => {
+      if (signal.aborted) {
+        this.events.push('arm:abort');
+        done();
+        return;
+      }
+      signal.addEventListener(
+        'abort',
+        () => {
+          this.events.push('arm:abort');
+          done();
+        },
+        { once: true },
+      );
+    });
+    this.events.push('arm:released');
+    throw new Error('arm aborted');
+  }
+
+  async captureFullFrame(): Promise<Uint8Array> {
+    this.events.push('capture:full');
+    return new Uint8Array(WIRE_BYTES);
+  }
+}
+
 test('retoneMapFrame delegates to the shared tone mapper with explicit sliders', () => {
   const sliders = { f34: 90, f38: 40, gamma: 1.2 };
   const actual = retoneMapFrame(decoded, sliders);
@@ -346,6 +431,9 @@ test('auto-trigger calibrates before arming and forwards telemetry', async () =>
       return { wire: new Uint8Array(WIRE_BYTES), decoded, luma8: decoded.tonemapped };
     },
     captureAndDecode: async () => {
+      throw new Error('unexpected immediate capture');
+    },
+    captureNow: async () => {
       throw new Error('unexpected immediate capture');
     },
     connectExistingWebUsb: async () => undefined,
@@ -623,6 +711,7 @@ test('acquireClinicalRadiograph always prepares the session before capture', asy
     calibrateBaseline: async () => baselineSnapshot,
     armAndCapture: async () => captureResult,
     captureAndDecode: async () => captureResult,
+    captureNow: async () => captureResult,
     disconnect: async () => {},
   };
 
@@ -673,6 +762,73 @@ test('acquireClinicalRadiograph aborts an armed trigger without capturing', asyn
 
   assert.equal(controller.state, 'initialized');
   assert.ok(!primitive.bulkCalls.includes(WIRE_BYTES));
+});
+
+test('captureNow aborts an active arm and captures without a busy error', async () => {
+  const controller = new BlockingArmController();
+  const session = createBenchSession({ controller: controller as unknown as CaptureController });
+  const armOutcome = session
+    .armAndCapture({ signal: new AbortController().signal })
+    .then(() => ({ error: undefined }), (error: unknown) => ({ error }));
+  await controller.armStarted.promise;
+
+  const captureResult = await sensorAdapter.captureNow({ session }).catch((error: unknown) => {
+    assert.doesNotMatch(String(error), /captureFullFrame is already in progress/);
+    assert.fail(`captureNow failed: ${String(error)}`);
+  });
+
+  assert.ok(captureResult);
+  assert.equal(captureResult.wire.length, WIRE_BYTES);
+  assert.equal(controller.armSignal?.aborted, true);
+  assert.deepEqual(controller.events, [
+    'calibrate',
+    'arm:start',
+    'arm:abort',
+    'arm:released',
+    'capture:full',
+  ]);
+  await armOutcome;
+});
+
+test('captureNow cancels an arm that is still calibrating', async () => {
+  const controller = new BlockingArmController(true);
+  const session = createBenchSession({ controller: controller as unknown as CaptureController });
+  const armOutcome = session
+    .armAndCapture({ signal: new AbortController().signal })
+    .then(() => ({ error: undefined }), (error: unknown) => ({ error }));
+  await controller.calibrationStarted.promise;
+
+  await sensorAdapter.captureNow({ session });
+
+  assert.equal(controller.calibrationSignal?.aborted, true);
+  assert.deepEqual(controller.events, ['calibrate', 'calibrate:abort', 'capture:full']);
+  await armOutcome;
+});
+
+test('captureNow without an active arm captures directly', async () => {
+  const controller = new BlockingArmController();
+  const session = createBenchSession({ controller: controller as unknown as CaptureController });
+
+  const result = await sensorAdapter.captureNow({ session });
+
+  assert.equal(result.wire.length, WIRE_BYTES);
+  assert.deepEqual(controller.events, ['capture:full']);
+});
+
+test('setTriggerSensitivity maps Low/Normal/High to trigger margins', () => {
+  const margins: number[] = [];
+  const controller = {
+    setTriggerMargin(margin: number): void {
+      margins.push(margin);
+    },
+  } as unknown as CaptureController;
+  const session = { controller } as BenchSession;
+
+  sensorAdapter.setTriggerSensitivity('low', { session });
+  sensorAdapter.setTriggerSensitivity('normal', { session });
+  sensorAdapter.setTriggerSensitivity('high', { session });
+
+  assert.deepEqual(margins, [20, 10, 6]);
 });
 
 test('one-canvas createPreviewRenderer renders grayscale RGBA without a WebGL context', () => {

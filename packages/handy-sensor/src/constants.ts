@@ -46,7 +46,19 @@ export const CMD_C6 = 0xc6;
 
 export const TRIGGER_BAD_LIMIT = 50;
 export const TRIGGER_PIXEL_LIMIT = 4000;
-export const TRIGGER_MARGIN_DEFAULT = 20;
+/**
+ * The reference DLL uses 20 (spec §10.3.3), but an 80–200 ms dental exposure
+ * can raise the 0xb5 sample mean by less than that. Default to 10 and let the
+ * operator trade sensitivity against dark-noise false triggers.
+ */
+export const TRIGGER_MARGIN_DEFAULT = 10;
+/** Sensitivity presets, ordered from least to most responsive. */
+export const TRIGGER_SENSITIVITY_MARGINS = {
+  low: 20,
+  normal: 10,
+  high: 6,
+} as const;
+export type TriggerSensitivity = keyof typeof TRIGGER_SENSITIVITY_MARGINS;
 export const CALIBRATION_CYCLES = 3;
 /** Clinical operator wait for the blocking 0xb5 X-ray trigger packet. */
 export const CLINICAL_TRIGGER_WAIT_MS = 120_000;

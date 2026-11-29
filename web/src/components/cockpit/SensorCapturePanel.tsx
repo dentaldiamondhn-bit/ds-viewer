@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { HEIGHT, WIDTH } from '../../../../packages/handy-sensor/src/index.ts';
+import {
+  HEIGHT,
+  TRIGGER_SENSITIVITY_MARGINS,
+  WIDTH,
+} from '../../../../packages/handy-sensor/src/index.ts';
 import {
   acquireClinicalRadiograph,
   calibrateClinicalBaseline,
@@ -9,9 +13,12 @@ import {
   createPreviewRenderer,
   disconnect,
   retoneMapFrame,
+  setTriggerSensitivity,
+  type ClinicalCaptureMode,
   type ClinicalCaptureResult,
   type ClinicalCaptureStatus,
   type PreviewSliders,
+  type TriggerSensitivity,
   type TriggerTelemetry,
 } from '../../lib/ds-viewer/sensorAdapter.ts';
 import { saveCapturedRadiograph } from '../../lib/ds-viewer/localCapture.ts';
@@ -22,6 +29,7 @@ import {
   canAutoSave,
   canStartSave,
   captureFailureState,
+  capturePrompt,
   mergeTelemetry,
   nextCaptureSlot,
   resolveCaptureSlot,
@@ -48,6 +56,10 @@ const BUTTON_CLASSES =
   'hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40';
 
 const PRIMARY_BUTTON_CLASSES = `${BUTTON_CLASSES} bg-sky-600/80 text-white ring-sky-300/50 hover:bg-sky-500`;
+
+// Compact variants keep every primary action above the fold on 1080p / Chromebook viewports.
+const COMPACT_BUTTON_CLASSES = BUTTON_CLASSES.replace('py-2', 'py-1.5');
+const COMPACT_PRIMARY_BUTTON_CLASSES = PRIMARY_BUTTON_CLASSES.replace('py-2', 'py-1.5');
 
 const CONTROL_CLASSES = 'outline-none focus-visible:ring-2 focus-visible:ring-sky-400';
 
@@ -80,7 +92,7 @@ export default function SensorCapturePanel({
   const savingRef = useRef(false);
   const busyRef = useRef(false);
   const rezeroingRef = useRef(false);
-  const autoArmedRef = useRef(false);
+  const activeModeRef = useRef<ClinicalCaptureMode>('immediate');
   const savedResultRef = useRef<ClinicalCaptureResult | null>(null);
 
   const [status, setStatus] = useState<CapturePanelStatus>('idle');
@@ -109,18 +121,24 @@ export default function SensorCapturePanel({
     }).selectedSlot,
   );
   const [toneOpen, setToneOpen] = useState(true);
+  const [sensitivity, setSensitivity] = useState<TriggerSensitivity>('normal');
 
   const handleStatus = (next: ClinicalCaptureStatus) => {
     setStatus(next);
-    if (next === 'connecting') setMessage('Connecting to sensor...');
-    if (next === 'calibrating') setMessage('Measuring dark baseline. Keep the sensor unexposed.');
-    if (next === 'armed') setMessage('Armed — Waiting for X-Ray trigger...');
-    if (next === 'capturing') setMessage('Reading the full sensor frame.');
-    if (next === 'ready') setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph.`);
+    setMessage(
+      next === 'ready'
+        ? `Captured ${WIDTH}×${HEIGHT} radiograph.`
+        : capturePrompt(next, activeModeRef.current),
+    );
   };
 
   const handleTelemetry = (next: TriggerTelemetry) => {
     setTelemetry(previous => mergeTelemetry(previous, next));
+  };
+
+  const changeSensitivity = (next: TriggerSensitivity) => {
+    setSensitivity(next);
+    setTriggerSensitivity(next);
   };
 
   const slotState = resolveCaptureSlot({
@@ -157,6 +175,7 @@ export default function SensorCapturePanel({
     if (busyRef.current || rezeroingRef.current || abortRef.current || armPromiseRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    activeModeRef.current = 'auto-trigger';
     const controller = new AbortController();
     abortRef.current = controller;
     const pending = (async () => {
@@ -234,6 +253,7 @@ export default function SensorCapturePanel({
     }
     busyRef.current = true;
     setBusy(true);
+    activeModeRef.current = 'immediate';
     const controller = new AbortController();
     abortRef.current = controller;
     const pending = (async () => {
@@ -337,11 +357,9 @@ export default function SensorCapturePanel({
       // still releasing the shared controller.
       if (pendingTeardown) await pendingTeardown;
       const info = await connectExistingWebUsb();
-      if (!info || autoArmedRef.current || generationRef.current !== generation) return;
-      autoArmedRef.current = true;
-      await arm();
+      if (!info || generationRef.current !== generation) return;
     })().catch(() => {
-      // Silent fallback: user can still click Arm X-Ray.
+      // Silent fallback: the operator can still use either capture button.
     });
     startupPromiseRef.current = startup;
     return () => {
@@ -442,15 +460,15 @@ export default function SensorCapturePanel({
         </header>
 
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[17rem_minmax(0,1fr)_16rem]">
-          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto" aria-label="Capture status and actions">
-            <div className="grid gap-2 rounded-xl bg-white/5 p-3 text-xs text-clinical-ink">
+          <div className="flex min-h-0 flex-col gap-2 overflow-y-auto" aria-label="Capture status and actions">
+            <div className="grid gap-1.5 rounded-xl bg-white/5 p-2 text-xs text-clinical-ink">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Status</span>
                 <span className={`rounded-full border px-2 py-0.5 font-semibold ${presentation.toneClass}`}>
                   {presentation.label}
                 </span>
               </div>
-              <p className="min-h-[2.5rem] text-xs text-clinical-muted" role="status" aria-live="polite">
+              <p className="min-h-[2rem] text-xs text-clinical-muted" role="status" aria-live="polite">
                 {message || 'No sensor connection yet.'}
               </p>
               {warning && (
@@ -472,9 +490,23 @@ export default function SensorCapturePanel({
                   <dd className="font-mono text-xs">{telemetry.bad}</dd>
                 </div>
               </dl>
+              <label className="flex items-center justify-between gap-2" htmlFor="sensor-sensitivity">
+                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Sensitivity</span>
+                <select
+                  id="sensor-sensitivity"
+                  className={`${CONTROL_CLASSES} rounded-md border border-slate-500/40 bg-slate-950/60 px-2 py-1`}
+                  value={sensitivity}
+                  onChange={event => changeSensitivity(event.target.value as TriggerSensitivity)}
+                  aria-label="X-Ray trigger sensitivity"
+                >
+                  <option value="low">Low ({TRIGGER_SENSITIVITY_MARGINS.low})</option>
+                  <option value="normal">Normal ({TRIGGER_SENSITIVITY_MARGINS.normal})</option>
+                  <option value="high">High ({TRIGGER_SENSITIVITY_MARGINS.high})</option>
+                </select>
+              </label>
               <button
                 type="button"
-                className={`${BUTTON_CLASSES} w-full`}
+                className={`${COMPACT_BUTTON_CLASSES} w-full`}
                 onClick={rezero}
                 disabled={
                   busy ||
@@ -489,7 +521,7 @@ export default function SensorCapturePanel({
               </button>
             </div>
 
-            <div className="grid gap-2 rounded-xl bg-white/5 p-3 text-xs text-clinical-ink">
+            <div className="grid gap-1.5 rounded-xl bg-white/5 p-2 text-xs text-clinical-ink">
               <div>
                 <p className="font-semibold">SAlignment {study?.sAlignment ?? '—'} · {layout.label}</p>
                 <p className="text-clinical-muted">SDescription {study?.sDescription || '—'}</p>
@@ -507,7 +539,7 @@ export default function SensorCapturePanel({
                     <button
                       key={slot}
                       type="button"
-                      className={`${CONTROL_CLASSES} rounded-md border px-2 py-2 font-mono text-xs transition hover:bg-white/10 ${
+                      className={`${CONTROL_CLASSES} rounded-md border px-2 py-1 font-mono text-xs transition hover:bg-white/10 ${
                         selected
                           ? 'border-sky-400 bg-sky-500/20 text-sky-100'
                           : occupied
@@ -525,28 +557,28 @@ export default function SensorCapturePanel({
               </div>
             </div>
 
-            <div className="mt-auto grid gap-2">
+            <div className="grid gap-1.5">
               <button
                 type="button"
-                className={PRIMARY_BUTTON_CLASSES}
-                onClick={arm}
-                disabled={busy || rezeroing}
-                aria-label="Arm / Re-Arm X-Ray"
-              >
-                Arm / Re-Arm X-Ray
-              </button>
-              <button
-                type="button"
-                className={BUTTON_CLASSES}
+                className={COMPACT_PRIMARY_BUTTON_CLASSES}
                 onClick={captureNow}
                 disabled={(busy && !armPromiseRef.current) || rezeroing}
-                aria-label="Capture Now"
+                aria-label="Capture X-Ray"
               >
-                Capture Now
+                Capture X-Ray
               </button>
               <button
                 type="button"
-                className={BUTTON_CLASSES}
+                className={COMPACT_BUTTON_CLASSES}
+                onClick={arm}
+                disabled={busy || rezeroing}
+                aria-label="Auto-Trigger (0xb5 Arm)"
+              >
+                Auto-Trigger (0xb5 Arm)
+              </button>
+              <button
+                type="button"
+                className={COMPACT_BUTTON_CLASSES}
                 onClick={cancel}
                 disabled={!busy && !rezeroing}
                 aria-label="Cancel capture"
@@ -555,7 +587,7 @@ export default function SensorCapturePanel({
               </button>
               <button
                 type="button"
-                className={PRIMARY_BUTTON_CLASSES}
+                className={COMPACT_PRIMARY_BUTTON_CLASSES}
                 onClick={save}
                 disabled={!canSave || status === 'saved'}
                 aria-label="Save to Study"
@@ -564,14 +596,14 @@ export default function SensorCapturePanel({
               </button>
               <button
                 type="button"
-                className={BUTTON_CLASSES}
+                className={COMPACT_BUTTON_CLASSES}
                 onClick={retake}
                 disabled={!result || busy || saving}
                 aria-label="Retake radiograph"
               >
                 Retake
               </button>
-              <label className="flex items-center gap-2 text-xs text-clinical-ink">
+              <label className="flex items-center gap-1.5 text-xs text-clinical-ink">
                 <input
                   type="checkbox"
                   checked={autoSave}
@@ -582,7 +614,7 @@ export default function SensorCapturePanel({
                 Auto-Save to Study
               </label>
               <p className="text-[0.7rem] text-clinical-muted">
-                Saved captures stay in this browser and are tagged for a future upload.
+                Saved captures stay in this browser.
               </p>
             </div>
           </div>
@@ -597,7 +629,7 @@ export default function SensorCapturePanel({
             />
             {!result && (
               <p className="absolute inset-x-3 bottom-3 text-center text-xs text-slate-300">
-                Arm the sensor, then wait for the X-ray trigger.
+                Click Capture X-Ray, then fire the X-ray exposure.
               </p>
             )}
             <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap justify-center gap-2 text-[0.7rem] text-slate-100">
