@@ -44,3 +44,11 @@ The clinical workspace must use the same direct `0xbe → 0xb6 → 3,884,888-byt
 - `packages/handy-sensor`: `npm test`, `npm run typecheck`.
 - `web`: `npm test`, `npx tsc --noEmit`, `npm run build`.
 - Commit all working-tree changes on `main` and push.
+
+## Review hardening addendum
+
+The final review found three reachable gaps in the first implementation, resolved before push:
+
+- The tracked record is now a single **active operation**, not only an arm. A new arm, a direct capture, or a standalone calibration aborts and awaits the prior operation before touching the controller. This also covers a second `armAndCapture()` and two concurrent `captureNow()` calls.
+- Auto-trigger calibration moved inside the tracked arm operation via `armAndCapture({ rezero: true })`. Status callbacks (`onCalibrating`, `onArmingStart`, `onCaptureStart`) preserve the operator-visible sequence.
+- `SensorCapturePanel` uses a handoff flag and an operation generation: `Cancel` bumps the generation, and a paused direct capture re-checks it after the arm releases. A second click during the handoff returns immediately.

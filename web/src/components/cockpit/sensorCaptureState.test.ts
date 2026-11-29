@@ -5,12 +5,14 @@ import type { TriggerTelemetry } from '../../lib/ds-viewer/sensorAdapter.ts';
 import type { ClinicImage } from '../../lib/ds-viewer/types.ts';
 import {
   canAutoSave,
+  canStartCaptureNow,
   canStartSave,
   captureFailureState,
   capturePrompt,
   mergeTelemetry,
   nextCaptureSlot,
   resolveCaptureSlot,
+  shouldResumeCapture,
   STATUS_PRESENTATION,
 } from './sensorCaptureState.ts';
 
@@ -38,6 +40,30 @@ test('capturePrompt uses the direct-readout instruction during immediate capture
     'Armed — Waiting for X-Ray trigger...',
   );
   assert.equal(capturePrompt('capturing', 'auto-trigger'), 'Capturing...');
+});
+
+test('capture start gate blocks re-entry during an arm handoff', () => {
+  assert.equal(
+    canStartCaptureNow({ busy: true, armPending: true, rezeroing: false, switching: false }),
+    true,
+  );
+  assert.equal(
+    canStartCaptureNow({ busy: true, armPending: true, rezeroing: false, switching: true }),
+    false,
+  );
+  assert.equal(
+    canStartCaptureNow({ busy: true, armPending: false, rezeroing: false, switching: false }),
+    false,
+  );
+  assert.equal(
+    canStartCaptureNow({ busy: false, armPending: false, rezeroing: true, switching: false }),
+    false,
+  );
+});
+
+test('cancel invalidates an arm handoff before the readout starts', () => {
+  assert.equal(shouldResumeCapture(3, 3), true);
+  assert.equal(shouldResumeCapture(3, 4), false);
 });
 
 test('save cannot start while a previous save is still in progress', () => {

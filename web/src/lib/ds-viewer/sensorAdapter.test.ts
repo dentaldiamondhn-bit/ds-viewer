@@ -180,12 +180,15 @@ class BlockingArmController {
   readonly events: string[] = [];
   readonly armStarted = deferred();
   readonly calibrationStarted = deferred();
+  readonly armRelease = deferred();
+  readonly armSignals: AbortSignal[] = [];
   armSignal: AbortSignal | undefined;
   calibrationSignal: AbortSignal | undefined;
   state = 'initialized';
   baselineSnapshot: TriggerBaselineSnapshot | undefined;
 
   private readonly blockCalibration: boolean;
+  private busyOperation: string | undefined;
 
   constructor(blockCalibration = false) {
     this.blockCalibration = blockCalibration;
@@ -193,57 +196,127 @@ class BlockingArmController {
 
   setTriggerTelemetryListener(): void {}
 
+  releaseArm(): void {
+    this.armRelease.resolve();
+  }
+
+  private async withLock<T>(name: string, run: () => Promise<T>): Promise<T> {
+    if (this.busyOperation) throw new Error(`${name} is already in progress`);
+    this.busyOperation = name;
+    try {
+      return await run();
+    } finally {
+      this.busyOperation = undefined;
+    }
+  }
+
   async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
-    this.events.push('calibrate');
-    this.calibrationSignal = signal;
-    this.calibrationStarted.resolve();
-    if (this.blockCalibration) {
+    return this.withLock('calibrateTriggerBaseline', async () => {
+      this.events.push('calibrate');
+      this.calibrationSignal = signal;
+      this.calibrationStarted.resolve();
+      if (this.blockCalibration) {
+        await new Promise<void>((done) => {
+          if (!signal || signal.aborted) {
+            this.events.push('calibrate:abort');
+            done();
+            return;
+          }
+          signal.addEventListener(
+            'abort',
+            () => {
+              this.events.push('calibrate:abort');
+              done();
+            },
+            { once: true },
+          );
+        });
+        throw new Error('calibration aborted');
+      }
+      return baselineSnapshot;
+    });
+  }
+
+  async armXrayTrigger(signal: AbortSignal): Promise<void> {
+    return this.withLock('armXrayTrigger', async () => {
+      this.events.push('arm:start');
+      this.armSignal = signal;
+      this.armSignals.push(signal);
+      this.armStarted.resolve();
+      let completedByRelease = false;
       await new Promise<void>((done) => {
-        if (!signal || signal.aborted) {
-          this.events.push('calibrate:abort');
+        if (signal.aborted) {
+          this.events.push('arm:abort');
           done();
           return;
         }
         signal.addEventListener(
           'abort',
           () => {
-            this.events.push('calibrate:abort');
+            this.events.push('arm:abort');
             done();
           },
           { once: true },
         );
-      });
-      throw new Error('calibration aborted');
-    }
-    return baselineSnapshot;
-  }
-
-  async armXrayTrigger(signal: AbortSignal): Promise<void> {
-    this.events.push('arm:start');
-    this.armSignal = signal;
-    this.armStarted.resolve();
-    await new Promise<void>((done) => {
-      if (signal.aborted) {
-        this.events.push('arm:abort');
-        done();
-        return;
-      }
-      signal.addEventListener(
-        'abort',
-        () => {
-          this.events.push('arm:abort');
+        void this.armRelease.promise.then(() => {
+          completedByRelease = true;
           done();
-        },
-        { once: true },
-      );
+        });
+      });
+      this.events.push('arm:released');
+      if (completedByRelease) return;
+      throw new Error('arm aborted');
     });
-    this.events.push('arm:released');
-    throw new Error('arm aborted');
   }
 
   async captureFullFrame(): Promise<Uint8Array> {
-    this.events.push('capture:full');
-    return new Uint8Array(WIRE_BYTES);
+    return this.withLock('captureFullFrame', async () => {
+      this.events.push('capture:full');
+      return new Uint8Array(WIRE_BYTES);
+    });
+  }
+}
+
+/** Two direct readouts cannot overlap on the same device. */
+class BlockingCaptureController {
+  readonly events: string[] = [];
+  readonly firstCaptureStarted = deferred();
+  readonly captureSignals: AbortSignal[] = [];
+  private busy = false;
+
+  setTriggerTelemetryListener(): void {}
+
+  async captureFullFrame(signal?: AbortSignal): Promise<Uint8Array> {
+    if (this.busy) throw new Error('captureFullFrame is already in progress');
+    this.busy = true;
+    try {
+      const effective = signal ?? new AbortController().signal;
+      const index = this.captureSignals.push(effective) - 1;
+      this.events.push(`capture:start:${index}`);
+      if (index === 0) {
+        this.firstCaptureStarted.resolve();
+        await new Promise<void>((done) => {
+          if (effective.aborted) {
+            this.events.push('capture:abort:0');
+            done();
+            return;
+          }
+          effective.addEventListener(
+            'abort',
+            () => {
+              this.events.push('capture:abort:0');
+              done();
+            },
+            { once: true },
+          );
+        });
+        throw new Error('capture aborted');
+      }
+      this.events.push('capture:full:1');
+      return new Uint8Array(WIRE_BYTES);
+    } finally {
+      this.busy = false;
+    }
   }
 }
 
@@ -380,9 +453,11 @@ test('acquireClinicalRadiograph auto-trigger reports status and forwards calibra
 
   const statuses: ClinicalCaptureStatus[] = [];
   const forwarded: unknown[] = [];
-  session.calibrateBaseline = async () => baselineSnapshot;
   session.armAndCapture = async (options = {}): Promise<BenchCaptureResult> => {
     forwarded.push(options.decodeOptions);
+    assert.equal(options.rezero, true);
+    options.onCalibrating?.();
+    options.onArmingStart?.();
     options.onCaptureStart?.();
     return { wire: new Uint8Array(WIRE_BYTES), decoded, luma8: decoded.tonemapped };
   };
@@ -418,13 +493,16 @@ test('auto-trigger calibrates before arming and forwards telemetry', async () =>
       events.push('connect');
       throw new Error('unexpected connect');
     },
-    calibrateBaseline: async (options = {}) => {
-      events.push('calibrate');
-      assert.equal(options.signal, signal);
-      options.onTelemetry?.(calibrationTelemetry);
-      return baselineSnapshot;
+    calibrateBaseline: async () => {
+      throw new Error('unexpected standalone calibration');
     },
     armAndCapture: async (options = {}) => {
+      options.onCalibrating?.();
+      events.push('calibrate');
+      assert.equal(options.signal, signal);
+      assert.equal(options.rezero, true);
+      controllerListener?.(calibrationTelemetry);
+      options.onArmingStart?.();
       events.push('arm');
       controllerListener?.(armedTelemetry);
       options.onCaptureStart?.();
@@ -473,8 +551,8 @@ test('calibrateClinicalBaseline connects and returns the controller snapshot', a
   const events: string[] = [];
   const telemetry: TriggerTelemetry[] = [];
   let state = 'disconnected';
-  let expectedSignal: AbortSignal | undefined = abort.signal;
   let temporaryListener: TriggerTelemetryListener | undefined;
+  let abortOnce = true;
   const controller = {
     get state() {
       return state;
@@ -495,8 +573,18 @@ test('calibrateClinicalBaseline connects and returns the controller snapshot', a
     },
     async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
       events.push('calibrate');
-      assert.equal(signal, expectedSignal);
-      expectedSignal = undefined;
+      if (!signal) throw new Error('missing cancellation signal');
+      assert.equal(signal.aborted, false);
+      if (abortOnce) {
+        abortOnce = false;
+        const aborted = new Promise<void>((done) => {
+          if (signal.aborted) done();
+          else signal.addEventListener('abort', () => done(), { once: true });
+        });
+        abort.abort();
+        await aborted;
+        assert.equal(signal.aborted, true);
+      }
       temporaryListener?.(calibrationTelemetry);
       return baselineSnapshot;
     },
@@ -813,6 +901,94 @@ test('captureNow without an active arm captures directly', async () => {
 
   assert.equal(result.wire.length, WIRE_BYTES);
   assert.deepEqual(controller.events, ['capture:full']);
+});
+
+test('a second arm cancels the first before it uses the shared controller', async () => {
+  const controller = new BlockingArmController();
+  const session = createBenchSession({ controller: controller as unknown as CaptureController });
+  const first = session.armAndCapture().then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  await controller.armStarted.promise;
+
+  const second = session.armAndCapture().then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  await Promise.resolve();
+  assert.equal(controller.armSignals[0]?.aborted, true);
+
+  controller.releaseArm();
+  const secondOutcome = await second;
+  if ('error' in secondOutcome) {
+    assert.doesNotMatch(String(secondOutcome.error), /already in progress/);
+    assert.fail(`second arm failed: ${String(secondOutcome.error)}`);
+  }
+  assert.ok(secondOutcome.value);
+  assert.equal(controller.armSignals[1]?.aborted, false);
+  assert.deepEqual(controller.events, [
+    'calibrate',
+    'arm:start',
+    'arm:abort',
+    'arm:released',
+    'calibrate',
+    'arm:start',
+    'arm:released',
+    'capture:full',
+  ]);
+  await first;
+});
+
+test('captureNow cancels an auto-trigger arm during clinical calibration', async () => {
+  const controller = new BlockingArmController(true);
+  const session = createBenchSession({ controller: controller as unknown as CaptureController });
+  const operation = acquireClinicalRadiograph({
+    mode: 'auto-trigger',
+    calibration: {},
+    session,
+  }).then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  await controller.calibrationStarted.promise;
+
+  const result = await sensorAdapter.captureNow({ session });
+
+  assert.equal(result.wire.length, WIRE_BYTES);
+  assert.equal(controller.calibrationSignal?.aborted, true);
+  assert.deepEqual(controller.events, ['calibrate', 'calibrate:abort', 'capture:full']);
+  const outcome = await operation;
+  assert.ok('error' in outcome && outcome.error, 'auto-trigger operation was cancelled');
+});
+
+test('concurrent captureNow calls serialize through one readout', async () => {
+  const controller = new BlockingCaptureController();
+  const session = createBenchSession({ controller: controller as unknown as CaptureController });
+  const first = session.captureNow().then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  await controller.firstCaptureStarted.promise;
+
+  const secondOutcome = await session.captureNow().then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+
+  if ('error' in secondOutcome) {
+    assert.doesNotMatch(String(secondOutcome.error), /captureFullFrame is already in progress/);
+    assert.fail(`second capture failed: ${String(secondOutcome.error)}`);
+  }
+  assert.ok(secondOutcome.value);
+  assert.equal(controller.captureSignals[0]?.aborted, true);
+  assert.deepEqual(controller.events, [
+    'capture:start:0',
+    'capture:abort:0',
+    'capture:start:1',
+    'capture:full:1',
+  ]);
+  await first;
 });
 
 test('setTriggerSensitivity maps Low/Normal/High to trigger margins', () => {

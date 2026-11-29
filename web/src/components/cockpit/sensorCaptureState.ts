@@ -76,6 +76,23 @@ export function capturePrompt(status: CapturePanelStatus, mode: ClinicalCaptureM
   return STATUS_PROMPTS[status];
 }
 
+export interface CaptureStartGate {
+  busy: boolean;
+  armPending: boolean;
+  rezeroing: boolean;
+  switching: boolean;
+}
+
+/** A direct capture may pre-empt an arm, but never itself or a re-zero. */
+export function canStartCaptureNow(gate: CaptureStartGate): boolean {
+  return !gate.switching && !gate.rezeroing && (!gate.busy || gate.armPending);
+}
+
+/** Cancel bumps the operation generation so a paused handoff cannot resume. */
+export function shouldResumeCapture(startGeneration: number, currentGeneration: number): boolean {
+  return startGeneration === currentGeneration;
+}
+
 export interface CaptureSlotInput {
   sAlignment: number | null | undefined;
   description: string | null | undefined;

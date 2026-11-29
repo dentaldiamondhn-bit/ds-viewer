@@ -27,12 +27,14 @@ import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import {
   STATUS_PRESENTATION,
   canAutoSave,
+  canStartCaptureNow,
   canStartSave,
   captureFailureState,
   capturePrompt,
   mergeTelemetry,
   nextCaptureSlot,
   resolveCaptureSlot,
+  shouldResumeCapture,
   type CapturePanelStatus,
 } from './sensorCaptureState.ts';
 import type { CockpitMode } from './Toolbar.actions.ts';
@@ -89,6 +91,8 @@ export default function SensorCapturePanel({
   const startupPromiseRef = useRef<Promise<void> | null>(null);
   const teardownRef = useRef<Promise<void> | null>(null);
   const generationRef = useRef(0);
+  const captureGenerationRef = useRef(0);
+  const handoffRef = useRef(false);
   const savingRef = useRef(false);
   const busyRef = useRef(false);
   const rezeroingRef = useRef(false);
@@ -173,6 +177,7 @@ export default function SensorCapturePanel({
     // The [] mount effect keeps this function's first-render closure, so state
     // flags can be stale here. Stable refs are the authoritative gate.
     if (busyRef.current || rezeroingRef.current || abortRef.current || armPromiseRef.current) return;
+    captureGenerationRef.current += 1;
     busyRef.current = true;
     setBusy(true);
     activeModeRef.current = 'auto-trigger';
@@ -244,12 +249,24 @@ export default function SensorCapturePanel({
   }
 
   async function captureNow() {
-    if (busyRef.current && !armPromiseRef.current) return;
-    if (rezeroingRef.current) return;
+    if (
+      !canStartCaptureNow({
+        busy: busyRef.current,
+        armPending: armPromiseRef.current !== null,
+        rezeroing: rezeroingRef.current,
+        switching: handoffRef.current,
+      })
+    ) return;
+    const generation = ++captureGenerationRef.current;
     if (armPromiseRef.current) {
-      abortRef.current?.abort();
-      await armPromiseRef.current.catch(() => {});
-      armPromiseRef.current = null;
+      handoffRef.current = true;
+      try {
+        abortRef.current?.abort();
+        await armPromiseRef.current.catch(() => {});
+      } finally {
+        handoffRef.current = false;
+      }
+      if (!shouldResumeCapture(generation, captureGenerationRef.current)) return;
     }
     busyRef.current = true;
     setBusy(true);
@@ -283,6 +300,7 @@ export default function SensorCapturePanel({
 
   function cancel() {
     const controller = abortRef.current ?? rezeroAbortRef.current ?? new AbortController();
+    captureGenerationRef.current += 1;
     controller.abort();
     rezeroAbortRef.current?.abort();
     busyRef.current = false;

@@ -141,6 +141,10 @@ export interface BenchSession {
   armAndCapture(options?: {
     signal?: AbortSignal;
     decodeOptions?: DecodeOptions;
+    /** Re-zero before arming, even when a baseline snapshot already exists. */
+    rezero?: boolean;
+    onCalibrating?: () => void;
+    onArmingStart?: () => void;
     onCaptureStart?: () => void;
   }): Promise<BenchCaptureResult>;
   captureAndDecode(options?: {
@@ -196,7 +200,7 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     await connectWebUsb();
   };
 
-  const calibrateBaseline = async ({
+  const calibrateBaselineInternal = async ({
     signal,
     onTelemetry,
   }: {
@@ -213,7 +217,7 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     }
   };
 
-  const captureAndDecode = async ({
+  const captureAndDecodeInternal = async ({
     signal,
     decodeOptions,
   }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> => {
@@ -222,60 +226,108 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     return { wire, decoded, luma8: decoded.tonemapped };
   };
 
-  // The controller serializes every operation. An aborted arm still performs
-  // device recovery before it releases that lock, so a direct capture must
-  // wait for the exact arm promise rather than only for its abort signal.
-  let activeArm:
-    | { signal: AbortController; promise: Promise<BenchCaptureResult> }
-    | undefined;
+  // The controller serializes every operation and throws if a second one
+  // starts while its lock is held. The adapter therefore owns the one active
+  // operation: a new request aborts and awaits it before touching the device.
+  interface ActiveOperation {
+    signal: AbortController;
+    promise: Promise<unknown>;
+  }
+  let activeOperation: ActiveOperation | undefined;
 
-  const armAndCapture = ({
-    signal,
-    decodeOptions,
-    onCaptureStart,
-  }: {
-    signal?: AbortSignal;
-    decodeOptions?: DecodeOptions;
-    onCaptureStart?: () => void;
-  } = {}): Promise<BenchCaptureResult> => {
-    const armSignal = new AbortController();
-    let forwardAbort: (() => void) | undefined;
-    if (signal?.aborted) armSignal.abort();
-    else if (signal) {
-      forwardAbort = () => armSignal.abort();
-      signal.addEventListener('abort', forwardAbort, { once: true });
+  const linkAbortSignal = (
+    external: AbortSignal | undefined,
+    internal: AbortController,
+  ): (() => void) => {
+    if (!external) return () => {};
+    if (external.aborted) {
+      internal.abort();
+      return () => {};
     }
+    const forward = () => internal.abort();
+    external.addEventListener('abort', forward, { once: true });
+    return () => external.removeEventListener('abort', forward);
+  };
+
+  const startOperation = <T>(
+    externalSignal: AbortSignal | undefined,
+    run: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
+    const previous = activeOperation;
+    const internal = new AbortController();
+    const detach = linkAbortSignal(externalSignal, internal);
+    const record: ActiveOperation = { signal: internal, promise: Promise.resolve() };
+    activeOperation = record;
     const pending = (async () => {
       try {
-        if (controller.baselineSnapshot === undefined) {
-          await calibrateBaseline({ signal: armSignal.signal });
+        if (previous) {
+          previous.signal.abort();
+          await previous.promise.catch(() => {});
         }
-        await controller.armXrayTrigger(armSignal.signal);
-        onCaptureStart?.();
-        return await captureAndDecode({ signal: armSignal.signal, decodeOptions });
+        if (internal.signal.aborted) throw new Error('The operation was aborted');
+        return await run(internal.signal);
       } finally {
-        if (activeArm?.signal === armSignal) activeArm = undefined;
-        if (forwardAbort) signal?.removeEventListener('abort', forwardAbort);
+        if (activeOperation === record) activeOperation = undefined;
+        detach();
       }
     })();
-    activeArm = { signal: armSignal, promise: pending };
-    // A caller may never await the arm it abandons; keep that rejection silent
-    // without consuming it for callers that do await the returned promise.
+    record.promise = pending;
+    // A caller may never await the operation it abandons; keep that rejection
+    // silent without consuming it for callers that do await the returned promise.
     pending.catch(() => {});
     return pending;
   };
 
-  const captureNow = async ({
+  const calibrateBaseline = ({
+    signal,
+    onTelemetry,
+  }: {
+    signal?: AbortSignal;
+    onTelemetry?: TriggerTelemetryListener;
+  } = {}): Promise<TriggerBaselineSnapshot> =>
+    startOperation(signal, internalSignal =>
+      calibrateBaselineInternal({ signal: internalSignal, onTelemetry }),
+    );
+
+  const captureAndDecode = ({
     signal,
     decodeOptions,
-  }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> => {
-    const arm = activeArm;
-    if (arm) {
-      arm.signal.abort();
-      await arm.promise.catch(() => {});
-    }
-    return captureAndDecode({ signal, decodeOptions });
-  };
+  }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> =>
+    startOperation(signal, internalSignal =>
+      captureAndDecodeInternal({ signal: internalSignal, decodeOptions }),
+    );
+
+  const armAndCapture = ({
+    signal,
+    decodeOptions,
+    rezero,
+    onCalibrating,
+    onArmingStart,
+    onCaptureStart,
+  }: {
+    signal?: AbortSignal;
+    decodeOptions?: DecodeOptions;
+    rezero?: boolean;
+    onCalibrating?: () => void;
+    onArmingStart?: () => void;
+    onCaptureStart?: () => void;
+  } = {}): Promise<BenchCaptureResult> =>
+    startOperation(signal, async internalSignal => {
+      if (rezero || controller.baselineSnapshot === undefined) {
+        onCalibrating?.();
+        await calibrateBaselineInternal({ signal: internalSignal });
+      }
+      onArmingStart?.();
+      await controller.armXrayTrigger(internalSignal);
+      onCaptureStart?.();
+      return captureAndDecodeInternal({ signal: internalSignal, decodeOptions });
+    });
+
+  const captureNow = ({
+    signal,
+    decodeOptions,
+  }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> =>
+    captureAndDecode({ signal, decodeOptions });
 
   return {
     controller,
@@ -304,8 +356,9 @@ export const connectExistingWebUsb = (): Promise<DeviceInfo | undefined> =>
 export const calibrateClinicalBaseline = (
   options?: Pick<ClinicalCaptureOptions, 'signal' | 'onTelemetry' | 'session'>,
 ): Promise<TriggerBaselineSnapshot> => (options?.session ?? session()).calibrateBaseline(options);
-export const armAndCapture = (options?: { signal?: AbortSignal }): Promise<BenchCaptureResult> =>
-  session().armAndCapture(options);
+export const armAndCapture = (
+  options?: Parameters<BenchSession['armAndCapture']>[0],
+): Promise<BenchCaptureResult> => session().armAndCapture(options);
 export const captureAndDecode = (options?: { signal?: AbortSignal }): Promise<BenchCaptureResult> =>
   session().captureAndDecode(options);
 export const captureNow = (options?: {
@@ -355,12 +408,14 @@ export async function acquireClinicalRadiograph(
 
     let captureResult: BenchCaptureResult;
     if (mode === 'auto-trigger') {
-      onStatus?.('calibrating');
-      await activeSession.calibrateBaseline({ signal, onTelemetry });
-      onStatus?.('armed');
+      // Keep calibration inside the tracked arm operation so a direct capture
+      // can cancel it before it reaches the shared controller lock.
       captureResult = await activeSession.armAndCapture({
         signal,
         decodeOptions: calibration,
+        rezero: true,
+        onCalibrating: () => onStatus?.('calibrating'),
+        onArmingStart: () => onStatus?.('armed'),
         onCaptureStart: () => onStatus?.('capturing'),
       });
     } else {

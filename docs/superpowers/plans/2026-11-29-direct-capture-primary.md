@@ -190,3 +190,13 @@ Expected: all return 200; no webpack runtime error in the dev log.
 Run: `git status --short`, confirm only intended files, then `git add -A`, `git commit -m "Make direct capture the primary clinical workflow"`, and `git push origin main`.
 
 Expected: clean working tree and `HEAD == origin/main`.
+
+---
+
+## Review hardening addendum
+
+Applied after the whole-branch review, before push:
+
+- `BenchSession` tracks one active operation (calibration, arm, or direct readout). A new request aborts and awaits the prior operation synchronously before running, with an identity-guarded `finally` and a no-op rejection handler. Tests cover a second arm during an active arm, auto-trigger cancellation during clinical calibration, and concurrent direct captures.
+- `acquireClinicalRadiograph({ mode: 'auto-trigger' })` now calls `armAndCapture({ rezero: true, onCalibrating, onArmingStart, onCaptureStart })`, so the calibration phase is inside the tracked operation and status order is unchanged.
+- `SensorCapturePanel` adds `canStartCaptureNow()` and `shouldResumeCapture()` (tested in `sensorCaptureState.test.ts`), a handoff flag to block double starts, and a generation bump in `cancel()` so a cancelled arm cannot resume into a readout.
