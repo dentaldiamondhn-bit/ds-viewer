@@ -1,7 +1,7 @@
 /** Background capture outbox. Only `dental_studies`, `dental_images` and `diamond_xrays` are writable. */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { ViewerDatabase } from './db.ts';
+import { openViewerDb, type ViewerDatabase } from './db.ts';
 import { createDentalClient, STORAGE_BUCKET } from './supabase.ts';
 import type { ClinicImage, ClinicStudy, MetadataPatch } from './types.ts';
 
@@ -55,6 +55,28 @@ export async function drainCaptureOutbox(
     try {
       const image = await db.images.get(job.imageId);
       if (!image) throw new Error('capture image is missing locally');
+
+      if (job.kind === 'soft-delete') {
+        const { error: deleteError } = await client
+          .from('dental_images')
+          .update({ is_deleted: true })
+          .eq(
+            image.remoteId ? 'id' : 'legacy_image_id',
+            image.remoteId ?? String(image.legacyImageId),
+          );
+        if (deleteError) throw deleteError;
+        await db.transaction('rw', db.images, db.syncOutbox, async () => {
+          await db.images.update(image.imageId, {
+            isDeleted: true,
+            syncStatus: 'synced' as const,
+            pendingSync: false,
+          });
+          await db.syncOutbox.delete(job.id);
+        });
+        result.pushed += 1;
+        continue;
+      }
+
       const study = job.study ?? (await db.studies.get(image.studyId));
       if (!study) throw new Error('capture study is missing locally');
       const blob = await db.captureBlobs.get(image.imageId);
@@ -186,4 +208,70 @@ async function latestPendingPatch(
   if (matching.length === 0) return null;
   matching.sort((a, b) => b.updatedAt - a.updatedAt);
   return { annotations: matching[0]!.annotations, metadataPatch: matching[0]!.metadataPatch };
+}
+
+let inFlight: Promise<DrainResult> | null = null;
+
+export interface RequestDrainDeps {
+  client?: SupabaseClient | null;
+  db?: ViewerDatabase;
+  now?: () => number;
+}
+
+/** Single-flight entry point. Returns null when Supabase is not configured. */
+export function requestCaptureOutboxDrain(deps: RequestDrainDeps = {}): Promise<DrainResult | null> {
+  if (inFlight) return inFlight;
+  const client = 'client' in deps ? deps.client : createDentalClient();
+  if (!client) return Promise.resolve(null);
+  const db = deps.db ?? openViewerDb();
+  const run = drainCaptureOutbox(client, db, { now: deps.now }).finally(() => {
+    inFlight = null;
+  });
+  inFlight = run;
+  return run;
+}
+
+export interface CaptureTriggerDeps {
+  target?: EventTarget;
+  drain?: () => unknown;
+  isVisible?: () => boolean;
+}
+
+/** Install `online` and visible `visibilitychange` drains; returns cleanup. */
+export function installCaptureSyncTriggers(deps: CaptureTriggerDeps = {}): () => void {
+  const target = deps.target ?? (typeof window === 'undefined' ? undefined : window);
+  if (!target) return () => {};
+  const drain = deps.drain ?? (() => requestCaptureOutboxDrain());
+  const isVisible = deps.isVisible ?? (() =>
+    typeof document === 'undefined' || document.visibilityState === 'visible');
+
+  const onOnline = () => {
+    try {
+      const outcome = drain();
+      if (outcome && typeof (outcome as PromiseLike<unknown>).then === 'function') {
+        void Promise.resolve(outcome).catch(() => {});
+      }
+    } catch {
+      // Best effort only: a failed trigger must never break the cockpit.
+    }
+  };
+  const onVisibility = () => {
+    if (isVisible()) onOnline();
+  };
+  target.addEventListener('online', onOnline);
+  target.addEventListener('visibilitychange', onVisibility);
+  return () => {
+    target.removeEventListener('online', onOnline);
+    target.removeEventListener('visibilitychange', onVisibility);
+  };
+}
+
+export async function captureQueueCounts(
+  db: ViewerDatabase,
+): Promise<{ pending: number; failed: number }> {
+  const jobs = await db.syncOutbox.toArray();
+  return {
+    pending: jobs.filter(job => job.status === 'queued' || job.status === 'in-flight').length,
+    failed: jobs.filter(job => job.status === 'failed').length,
+  };
 }

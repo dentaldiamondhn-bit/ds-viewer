@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { buildCaptureObjectPath, drainCaptureOutbox } from './captureSync.ts';
+import {
+  buildCaptureObjectPath,
+  captureQueueCounts,
+  drainCaptureOutbox,
+  installCaptureSyncTriggers,
+  nextAttemptDelayMs,
+  requestCaptureOutboxDrain,
+} from './captureSync.ts';
 import type { CaptureOutboxRecord, ViewerDatabase } from './db.ts';
 import type { ClinicImage, ClinicStudy } from './types.ts';
 
@@ -131,6 +138,7 @@ function fakeClient(overrides: {
   studyId?: string;
   imageId?: string;
   uploadError?: Error | null;
+  studyGate?: Promise<unknown>;
 } = {}): FakeClient {
   const calls: Array<Record<string, unknown>> = [];
   const client = {
@@ -143,10 +151,13 @@ function fakeClient(overrides: {
           calls.push({ kind: 'upsert', table, payload, options });
           return {
             select: () => ({
-              single: async () => ({
-                data: { id: table === 'dental_studies' ? overrides.studyId ?? 'study-uuid' : overrides.imageId ?? 'image-uuid' },
-                error: null,
-              }),
+              single: async () => {
+                if (table === 'dental_studies' && overrides.studyGate) await overrides.studyGate;
+                return {
+                  data: { id: table === 'dental_studies' ? overrides.studyId ?? 'study-uuid' : overrides.imageId ?? 'image-uuid' },
+                  error: null,
+                };
+              },
             }),
           };
         },
@@ -228,4 +239,117 @@ test('drainCaptureOutbox uploads and upserts the capture, then commits remote id
   assert.deepEqual(state.transactions[state.transactions.length - 1], [
     'images', 'studies', 'jpegs', 'captureBlobs', 'syncOutbox',
   ]);
+});
+
+test('network failure defers the capture, keeps the local blob, and schedules backoff', async () => {
+  const state = fakeDb([job()]);
+  const { client } = fakeClient({ uploadError: new TypeError('Failed to fetch') });
+
+  const result = await drainCaptureOutbox(client, state.db, { now: () => 500 });
+
+  assert.deepEqual(result, { pushed: 0, failed: 0, deferred: 1 });
+  const stored = state.images.get(image.imageId)!;
+  assert.equal(stored.pendingSync, true);
+  assert.equal(stored.syncStatus, 'failed');
+  assert.equal(state.captureBlobs.has(image.imageId), true, 'the only local copy stays renderable');
+  const queued = state.outbox.get(job().id)!;
+  assert.equal(queued.status, 'failed');
+  assert.equal(queued.attempts, 1);
+  assert.equal(queued.nextAttemptAt, 500 + nextAttemptDelayMs(1));
+  assert.equal(queued.lastError, 'Failed to fetch');
+});
+
+test('non-network upload errors are counted as failures', async () => {
+  const state = fakeDb([job()]);
+  const { client } = fakeClient({ uploadError: new Error('permission denied') });
+
+  const result = await drainCaptureOutbox(client, state.db, { now: () => 500 });
+
+  assert.deepEqual(result, { pushed: 0, failed: 1, deferred: 0 });
+  assert.equal(state.outbox.get(job().id)?.attempts, 1);
+});
+
+test('jobs whose nextAttemptAt is in the future are skipped', async () => {
+  const state = fakeDb([job({ nextAttemptAt: 1000 })]);
+  const { client, calls } = fakeClient();
+
+  const result = await drainCaptureOutbox(client, state.db, { now: () => 500 });
+
+  assert.deepEqual(result, { pushed: 0, failed: 0, deferred: 0 });
+  assert.equal(calls.length, 0);
+  assert.equal(state.outbox.get(job().id)?.status, 'queued');
+});
+
+test('soft-delete jobs update only dental_images.is_deleted and retire the outbox row', async () => {
+  const state = fakeDb([job({
+    id: 'soft-delete:legacy-78-56-1',
+    kind: 'soft-delete',
+    nextAttemptAt: 0,
+  })]);
+  const { client, calls } = fakeClient();
+
+  const result = await drainCaptureOutbox(client, state.db, { now: () => 100 });
+
+  assert.deepEqual(result, { pushed: 1, failed: 0, deferred: 0 });
+  assert.deepEqual(calls.map(call => call.kind), ['update']);
+  assert.equal(calls[0]!.table, 'dental_images');
+  assert.deepEqual(calls[0]!.payload, { is_deleted: true });
+  assert.equal(calls[0]!.column, 'legacy_image_id');
+  assert.equal(calls[0]!.value, '1');
+  const stored = state.images.get(image.imageId)!;
+  assert.equal(stored.isDeleted, true);
+  assert.equal(stored.syncStatus, 'synced');
+  assert.equal(stored.pendingSync, false);
+  assert.equal(state.outbox.size, 0);
+});
+
+test('requestCaptureOutboxDrain is single-flight under concurrent triggers', async () => {
+  const state = fakeDb([job()]);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const { client, calls } = fakeClient({ studyGate: gate });
+
+  const first = requestCaptureOutboxDrain({ client, db: state.db, now: () => 100 });
+  const second = requestCaptureOutboxDrain({ client, db: state.db, now: () => 100 });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls.filter(call => call.kind === 'upsert' && call.table === 'dental_studies').length, 1);
+  release();
+  const firstResult = await first;
+  const secondResult = await second;
+
+  assert.equal(firstResult, secondResult);
+  assert.deepEqual(firstResult, { pushed: 1, failed: 0, deferred: 0 });
+  assert.equal(calls.filter(call => call.kind === 'upsert' && call.table === 'dental_studies').length, 1);
+});
+
+test('installCaptureSyncTriggers listens for online and visible tab focus, and cleans up', () => {
+  const target = new EventTarget();
+  let drains = 0;
+  let visible = false;
+  const cleanup = installCaptureSyncTriggers({
+    target,
+    drain: () => { drains += 1; },
+    isVisible: () => visible,
+  });
+
+  target.dispatchEvent(new Event('online'));
+  assert.equal(drains, 1);
+  target.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(drains, 1, 'a hidden tab does not drain');
+  visible = true;
+  target.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(drains, 2);
+  cleanup();
+  target.dispatchEvent(new Event('online'));
+  target.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(drains, 2, 'cleanup removes both listeners');
+});
+
+test('captureQueueCounts reports queued, in-flight and failed jobs', async () => {
+  const state = fakeDb([
+    job({ id: 'capture:1', status: 'queued' }),
+    job({ id: 'capture:2', status: 'in-flight' }),
+    job({ id: 'capture:3', status: 'failed' }),
+  ]);
+  assert.deepEqual(await captureQueueCounts(state.db), { pending: 2, failed: 1 });
 });
