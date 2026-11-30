@@ -253,11 +253,13 @@ test('pullMetadata still swaps rows when the server returns metadata', async () 
   });
   const { client } = fakeClient([serverStudyRow], [serverImageRow]);
 
-  assert.deepEqual(await pullMetadata(client, db), { studies: 1, images: 1 });
-  assert.deepEqual([...studyRows.keys()], ['s-1']);
+  // old-study has no images and no server counterpart by legacy key, so it is
+  // preserved as a local-only study (new behavior per rule 5b).
+  assert.deepEqual(await pullMetadata(client, db), { studies: 2, images: 1 });
+  assert.deepEqual([...studyRows.keys()], ['s-1', 'old-study']);
   assert.deepEqual([...imageRows.keys()], ['i-1']);
   assert.deepEqual(writes, [
-    'transaction', 'studies.clear', 'images.clear', 'studies.bulkPut:1', 'images.bulkPut:1',
+    'transaction', 'studies.clear', 'images.clear', 'studies.bulkPut:2', 'images.bulkPut:1',
   ]);
 });
 
@@ -274,11 +276,13 @@ test('pullMetadata preserves a pending local capture across the server swap', as
   });
   const { client } = fakeClient([serverStudyRow], [serverImageRow]);
 
-  assert.deepEqual(await pullMetadata(client, db), { studies: 1, images: 2 });
+  // old-study has no images and no server counterpart by legacy key, so it is
+  // preserved as a local-only study (new behavior per rule 5b).
+  assert.deepEqual(await pullMetadata(client, db), { studies: 2, images: 2 });
   assert.deepEqual([...imageRows.keys()], ['i-1', 'local-1']);
   assert.deepEqual(imageRows.get('local-1'), localCapture);
   assert.deepEqual(writes, [
-    'transaction', 'studies.clear', 'images.clear', 'studies.bulkPut:1', 'images.bulkPut:2',
+    'transaction', 'studies.clear', 'images.clear', 'studies.bulkPut:2', 'images.bulkPut:2',
   ]);
 });
 
@@ -475,6 +479,25 @@ test('rule 5: a pending capture keeps its study and patient when the pull omits 
   assert.equal(studyRows.has('legacy-9-9'), true);
   assert.equal(imageRows.has('legacy-9-9-1'), true);
   assert.deepEqual([...patients.values()], [patient]);
+});
+
+test('rule 5b: pullMetadata preserves a local-only study with no images', async () => {
+  const localStudy = study({
+    studyId: 'local-study-99',
+    legacyPatientId: 99,
+    legacyStudyId: 99,
+    patientNo: 'P99',
+    patientName: 'Local, Only',
+    studyDate: '2026-03-01',
+  });
+  const { db, studyRows } = fakeDb({ studies: [localStudy] });
+  // Server returns an EXISTING study with different legacy keys — not our local one.
+  const { client } = fakeClient([serverStudyRow], [serverImageRow]);
+
+  await pullMetadata(client, db);
+
+  assert.equal(studyRows.has('local-study-99'), true, 'local-only study survives pullMetadata');
+  assert.deepEqual(studyRows.get('local-study-99')?.patientNo, 'P99');
 });
 
 test('rule 6: the swap uses one transaction and never writes patients, blobs or the sync queue', async () => {

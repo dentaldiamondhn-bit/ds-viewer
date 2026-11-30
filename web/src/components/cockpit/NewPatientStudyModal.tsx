@@ -93,16 +93,20 @@ export default function NewPatientStudyModal({
         });
         if (id) remoteId = id;
       } catch (cause) {
-        setMessage(
-          `Study created locally but not yet synced to Supabase — ${cause instanceof Error ? cause.message : 'sync failed'}.`,
-        );
+        const message = cause instanceof Error ? cause.message : 'Supabase sync failed';
+        setMessage(`Study created locally but not yet synced — ${message}`);
       }
     }
 
     const db = openViewerDb();
     const created = await createLocalStudy(
       db,
-      { ...study, remoteId },
+      {
+        ...study,
+        remoteId,
+        firstName,
+        lastName,
+      },
     );
     setSaving(false);
     setMessage(

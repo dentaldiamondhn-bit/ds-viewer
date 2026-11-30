@@ -191,6 +191,9 @@ export async function createLocalStudy(
   input: Omit<ClinicStudy, 'studyId' | 'remoteId'> & {
     studyId?: string;
     remoteId?: string;
+    /** New-patient first/last name, written to local `patients` table. */
+    firstName?: string;
+    lastName?: string;
   },
 ): Promise<ClinicStudy> {
   const studyId = input.studyId ?? `local-${Date.now()}`;
@@ -208,7 +211,21 @@ export async function createLocalStudy(
     isDeleted: false,
     remoteId: input.remoteId,
   };
-  await db.studies.put(study);
+  await db.transaction('rw', db.studies, db.patients, async () => {
+    await db.studies.put(study);
+    // A brand-new patient is written to the local patients table so the
+    // Recent History tree can group by patient and the patient survives
+    // metadata pulls even before the study syncs to Supabase.
+    if (input.firstName || input.lastName) {
+      await db.patients.put({
+        legacyPatientId: input.legacyPatientId,
+        patientNo: input.patientNo,
+        firstName: input.firstName ?? '',
+        lastName: input.lastName ?? '',
+        isDeleted: false,
+      });
+    }
+  });
   return study;
 }
 
@@ -248,11 +265,8 @@ export async function upsertStudyToSupabase(
       {
         legacy_patient_id: String(study.legacyPatientId),
         legacy_study_id: String(study.legacyStudyId),
-        paciente_id: study.patientNo || String(study.legacyPatientId),
         patient_no: study.patientNo,
         patient_name: study.patientName,
-        study_number: `legacy-${study.legacyStudyId}`,
-        directory_name: String(study.legacyPatientId),
         actual_study_date: study.studyDate,
         s_alignment: String(study.sAlignment),
         s_description: study.sDescription,

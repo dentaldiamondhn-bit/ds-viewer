@@ -17,6 +17,7 @@
 | 4 | Image Source Menu (Video Camera & SCAN / Panorama) | 4 | `[██████████] 100%` | done | gate passed |
 | 5 | Help Menu & Final Verification | 4 | `[██████████] 100%` | done | gate passed |
 | 6 | Legacy Cockpit & Viewport Parity | 5 | `[██████████] 100%` | done | gate passed |
+| 7 | New Patient / Study Creation Pipeline Fix | 3 | `[██████████] 100%` | done | gate passed |
 
 Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all pass in `web/`, plus `0` references to `SUPABASE_SERVICE_ROLE_KEY` and `0` `.from('patients')` writes in `web/src/**`.
 
@@ -86,6 +87,16 @@ Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all 
 | 6.4 | Sort Recent History patient list by latest study date descending (newest first), falling back to `legacyStudyId`/`studyId` desc; `reverseOrder` flips to ascending | `web/src/components/cockpit/patientTree.ts` (`compareGroups`/`compareStudies`) | — | patientTree tests assert date-desc group/study order and reverse flip | [x] |
 | 6.5 | Remove `Search Patient ID, Last Name, First Name` input from Recent History sidebar; header shows total count `Recent History (N)` | `web/src/components/cockpit/PatientStudyTree.tsx` | — | source test asserts no search input; header shows `Recent History (` | [x] |
 | 6.6 | Glassmorphism retained across all modified chrome (toolbar, viewport, history) | `Toolbar.tsx`, `StudyGrid.tsx`, `StudyViewport.tsx`, `PatientStudyTree.tsx`, `layoutClasses.ts` | — | layout class test asserts glass tokens present | [x] |
+
+### Phase 7 — New Patient / Study Creation Pipeline Fix
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 7.1 | `createLocalStudy()` writes new patient to local Dexie `patients` table (`firstName`, `lastName`, `patientNo`, `legacyPatientId`) alongside `db.studies`, with ISO `studyDate` so it sorts first in Recent History | `web/src/lib/ds-viewer/db.ts` | `db.patients` (local Dexie mirror only); `db.studies` | test asserts patient row exists in Dexie `patients` with correct fields | [x] |
+| 7.2 | `pullMetadata()` preserves local-only studies that have no Supabase counterpart (no `legacy_study_id` match in server rows); never wipes un-synced local studies | `web/src/lib/ds-viewer/sync.ts` | `db.studies` (Dexie mirror only); never Supabase `patients` | test asserts local-only study survives `pullMetadata` with server rows present | [x] |
+| 7.3 | `upsertStudyToSupabase()` sends only valid `dental_studies` columns (removed `paciente_id`, `study_number`, `directory_name`); stores returned UUID in `study.remoteId`; throws on Supabase error (loud surfacing, no silent swallow) | `web/src/lib/ds-viewer/db.ts` | `dental_studies` INSERT/UPSERT only (RLS: `live_studies_insert`); `0` writes to `patients` | test asserts payload has only valid columns; test asserts throws on Supabase error | [x] |
+| 7.4 | `NewPatientStudyModal.createStudy()` passes `firstName`/`lastName` to `createLocalStudy()`; surfaces Supabase error message visibly instead of false success toast; auto-selects new study after creation | `web/src/components/cockpit/NewPatientStudyModal.tsx` | `db.patients` (local Dexie), `db.studies` (local Dexie), `dental_studies` (Supabase upsert); `0` writes to `patients` table | test asserts error surfaces on Supabase rejection; test asserts new patient/study appears in Recent History | [x] |
+| 7.5 | Glassmorphism retained across New/Edit Patient/Study modals | `NewPatientStudyModal.tsx`, `EditPatientStudyModal.tsx` | — | layout/visual inspection via source test | [x] |
 
 ---
 

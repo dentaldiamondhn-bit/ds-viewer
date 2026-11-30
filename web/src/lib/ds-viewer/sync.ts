@@ -243,6 +243,20 @@ export async function pullMetadata(
     }
   }
 
+  // Preserve local-only studies that have no server counterpart yet (for
+  // example, a new study whose Supabase upsert is still pending). Without this
+  // the swap below would clear them from Dexie.
+  const remoteLegacyKeys = new Set(
+    studyRows.map(row => `${row.legacy_patient_id}:${row.legacy_study_id}`),
+  );
+  for (const localStudy of existingStudies) {
+    const key = `${localStudy.legacyPatientId}:${localStudy.legacyStudyId}`;
+    if (!mergedStudyIds.has(localStudy.studyId) && !remoteLegacyKeys.has(key)) {
+      mergedStudies.push(localStudy);
+      mergedStudyIds.add(localStudy.studyId);
+    }
+  }
+
   const studyIdByRemote = new Map<string, string>();
   for (const study of mergedStudies) {
     if (study.remoteId) studyIdByRemote.set(study.remoteId, study.studyId);
