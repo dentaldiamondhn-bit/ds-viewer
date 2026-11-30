@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import process from 'node:process';
 import {
   createDentalClient,
@@ -51,4 +51,20 @@ test('supabase.ts keeps the getter on globalThis with a refreshable accessToken'
   const source = readFileSync(new URL('./supabase.ts', import.meta.url), 'utf8');
   assert.match(source, /globalThis/);
   assert.match(source, /accessToken: async/);
+});
+
+test('env template documents every browser-visible variable without a service-role key', () => {
+  const templateUrl = new URL('../../../.env.local.example', import.meta.url);
+  assert.ok(existsSync(templateUrl), 'env template must exist');
+  const example = readFileSync(templateUrl, 'utf8');
+  for (const name of [
+    'NEXT_PUBLIC_SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+    'NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY',
+    'CLERK_SECRET_KEY',
+  ]) {
+    assert.match(example, new RegExp(`^${name}=$`, 'm'), `${name} missing from env template`);
+  }
+  assert.match(example, /diamond_xrays/);
+  assert.doesNotMatch(example, /^SUPABASE_SERVICE_ROLE_KEY=/m);
 });

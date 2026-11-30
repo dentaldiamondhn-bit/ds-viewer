@@ -56,6 +56,14 @@ test('layout omits the Clerk bridge in local mode but keeps the worker', () => {
   assert.match(layout, /ServiceWorkerRegistrar/);
 });
 
+test('Clerk bridge requests the supabase JWT template with a session-token fallback', () => {
+  const bridge = source('../../components/ClerkSupabaseBridge.tsx');
+  assert.match(bridge, /getToken\(\{\s*template:\s*'supabase'\s*\}\)/);
+  assert.match(bridge, /catch/);
+  assert.match(bridge, /return getToken\(\);/);
+  assert.doesNotMatch(bridge, /registerDentalSupabaseTokenGetter\(\(\) => getToken\(\)\)/);
+});
+
 test('StudyList has no clinicId identifier', () => {
   const list = source('../../components/studies/StudyList.tsx');
   assert.doesNotMatch(list, /clinicId/);

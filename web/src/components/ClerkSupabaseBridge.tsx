@@ -17,7 +17,18 @@ export default function ClerkSupabaseBridge() {
       registerDentalSupabaseTokenGetter(null);
       return;
     }
-    registerDentalSupabaseTokenGetter(() => getToken());
+    registerDentalSupabaseTokenGetter(async () => {
+      // Supabase RLS requires role=authenticated, which the 'supabase' Clerk
+      // JWT template supplies. Fall back to the default session token when
+      // that template is not configured in the Clerk instance.
+      try {
+        const token = await getToken({ template: 'supabase' });
+        if (token) return token;
+      } catch {
+        // Template unavailable; try the plain session token below.
+      }
+      return getToken();
+    });
     return () => registerDentalSupabaseTokenGetter(null);
   }, [getToken, isSignedIn]);
 
