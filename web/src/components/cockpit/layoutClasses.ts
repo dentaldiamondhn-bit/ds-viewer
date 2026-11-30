@@ -22,7 +22,7 @@ export const TOOLBAR_CLASSES =
   'flex min-h-10 max-h-12 shrink-0 items-center gap-2 px-3 py-1.5';
 
 export const TOOLBAR_BUTTON_CLASSES =
-  'relative grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg bg-white/10 text-sm text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/10';
+  'relative grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/10 text-lg text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/10';
 
 export const TOOLBAR_DIVIDER_CLASSES =
   'mx-1 h-6 w-px shrink-0 bg-white/20';

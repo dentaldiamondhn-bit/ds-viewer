@@ -24,14 +24,23 @@ function compareStudies(pinned: ReadonlySet<string>, reverseOrder: boolean) {
   const direction = reverseOrder ? -1 : 1;
   return (a: ClinicStudy, b: ClinicStudy): number => direction * (
     Number(pinned.has(b.studyId)) - Number(pinned.has(a.studyId)) ||
-    a.studyDate.localeCompare(b.studyDate) ||
-    a.legacyStudyId - b.legacyStudyId ||
-    a.studyId.localeCompare(b.studyId)
+    b.studyDate.localeCompare(a.studyDate) ||
+    b.legacyStudyId - a.legacyStudyId ||
+    b.studyId.localeCompare(a.studyId)
   );
 }
 
+/** Latest study date within a patient group, used to order groups newest first. */
+function latestGroupDate(studies: ClinicStudy[]): string {
+  return studies.reduce((max, study) => (study.studyDate > max ? study.studyDate : max), '');
+}
+
 function compareGroups(a: PatientGroup, b: PatientGroup): number {
-  return b.fixtureCount - a.fixtureCount || a.label.localeCompare(b.label);
+  return (
+    latestGroupDate(b.studies).localeCompare(latestGroupDate(a.studies)) ||
+    b.fixtureCount - a.fixtureCount ||
+    a.label.localeCompare(b.label)
+  );
 }
 
 /** Group by legacy patient id; pinned groups and studies float to the top. */

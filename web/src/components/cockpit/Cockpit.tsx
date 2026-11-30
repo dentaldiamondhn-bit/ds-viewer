@@ -8,6 +8,14 @@ import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../lib/ds-vi
 import Drawer from './Drawer.tsx';
 import EditorDrawer from './EditorDrawer.tsx';
 import ImageInspector from './ImageInspector.tsx';
+import NewPatientStudyModal from './NewPatientStudyModal.tsx';
+import EditPatientStudyModal from './EditPatientStudyModal.tsx';
+import DeleteStudyModal from './DeleteStudyModal.tsx';
+import FilterPresetsModal from './FilterPresetsModal.tsx';
+import VideoCameraModal from './VideoCameraModal.tsx';
+import ScanPanoramaModal from './ScanPanoramaModal.tsx';
+import ShortcutsInfoModal from './ShortcutsInfoModal.tsx';
+import AboutModal from './AboutModal.tsx';
 import { downloadRadiograph } from './importExport.ts';
 import MenuBar from './MenuBar.tsx';
 import {
@@ -32,6 +40,13 @@ export interface CockpitProps {
   fixtureStudyIds?: string[];
   syncMessage?: string;
   onRefresh: () => void;
+  /** Capture outbox badge, docked into the top-right status cluster. */
+  outbox?: {
+    pending: number;
+    failed: number;
+    syncing: boolean;
+    onRetry: () => void;
+  };
 }
 
 export default function Cockpit({
@@ -41,6 +56,7 @@ export default function Cockpit({
   fixtureStudyIds = [],
   syncMessage,
   onRefresh,
+  outbox,
 }: CockpitProps) {
   const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
@@ -62,6 +78,14 @@ export default function Cockpit({
   const [reverseOrder, setReverseOrder] = useState(false);
   const [tiled, setTiled] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [newStudyOpen, setNewStudyOpen] = useState(false);
+  const [editStudyOpen, setEditStudyOpen] = useState(false);
+  const [deleteStudyOpen, setDeleteStudyOpen] = useState(false);
+  const [filterPresetsOpen, setFilterPresetsOpen] = useState(false);
+  const [videoCameraOpen, setVideoCameraOpen] = useState(false);
+  const [scanPanoramaOpen, setScanPanoramaOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -152,6 +176,58 @@ export default function Cockpit({
         : 'Sensor capture opened; select a study before saving.');
       return;
     }
+    if (id === 'new-study') {
+      setNewStudyOpen(true);
+      return;
+    }
+    if (id === 'edit-patient') {
+      if (!activeStudy) {
+        setStatusMessage('Select a study first.');
+        return;
+      }
+      setEditStudyOpen(true);
+      return;
+    }
+    if (id === 'delete') {
+      if (!activeStudy) {
+        setStatusMessage('Select a study first.');
+        return;
+      }
+      setDeleteStudyOpen(true);
+      return;
+    }
+    if (id === 'pretreatment') {
+      if (!activeImage) {
+        setStatusMessage('Select a radiograph first.');
+        return;
+      }
+      setEditorOpen(true);
+      return;
+    }
+    if (id === 'filter-presets') {
+      if (!activeImage) {
+        setStatusMessage('Select a radiograph first.');
+        return;
+      }
+      setFilterPresetsOpen(true);
+      return;
+    }
+    if (id === 'capture-camera') {
+      setVideoCameraOpen(true);
+      return;
+    }
+    if (id === 'capture-scan' || id === 'capture-panorama') {
+      setScanPanoramaOpen(true);
+      return;
+    }
+    if (id === 'help-shortcuts') {
+      setShortcutsOpen(true);
+      return;
+    }
+    if (id === 'help-about') {
+      setAboutOpen(true);
+      return;
+    }
     if (id === 'slideshow') {
       setSlideshow(value => !value);
       return;
@@ -220,6 +296,46 @@ export default function Cockpit({
     );
   }
 
+  function onStudyCreated(study: ClinicStudy) {
+    setNewStudyOpen(false);
+    setSelectedStudyId(study.studyId);
+    setSelectedImageId(null);
+    setStatusMessage('New study created.');
+    onRefresh();
+  }
+
+  function onStudyUpdated(next: ClinicStudy) {
+    setEditStudyOpen(false);
+    setStatusMessage('Study updated.');
+    onRefresh();
+  }
+
+  function onStudyDeleted() {
+    setDeleteStudyOpen(false);
+    setSelectedStudyId(null);
+    setSelectedImageId(null);
+    setStatusMessage('Study soft-deleted.');
+    onRefresh();
+  }
+
+  function onFilterPresetApplied(presetName: string) {
+    setFilterPresetsOpen(false);
+    setStatusMessage(`Applied "${presetName}" filter preset.`);
+    onRefresh();
+  }
+
+  function onVideoCameraSaved(imageId: string) {
+    setVideoCameraOpen(false);
+    setStatusMessage(`Camera snapshot saved as ${imageId}.`);
+    onRefresh();
+  }
+
+  function onScanPanoramaSaved(count: number) {
+    setScanPanoramaOpen(false);
+    setStatusMessage(`Imported ${count} radiograph(s) into the study.`);
+    onRefresh();
+  }
+
   function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -276,6 +392,7 @@ export default function Cockpit({
           searchRef={searchRef}
           onSearchChange={setSearchQuery}
           onAction={handleAction}
+          outbox={outbox}
         />
       </div>
 
@@ -366,6 +483,60 @@ export default function Cockpit({
           }}
         />
       )}
+
+      {newStudyOpen && (
+        <NewPatientStudyModal
+          studies={studies}
+          mode={mode}
+          onClose={() => setNewStudyOpen(false)}
+          onStudyCreated={onStudyCreated}
+        />
+      )}
+      {editStudyOpen && activeStudy && (
+        <EditPatientStudyModal
+          study={activeStudy}
+          mode={mode}
+          onClose={() => setEditStudyOpen(false)}
+          onStudyUpdated={onStudyUpdated}
+        />
+      )}
+      {deleteStudyOpen && activeStudy && (
+        <DeleteStudyModal
+          study={activeStudy}
+          images={studyImages}
+          mode={mode}
+          onClose={() => setDeleteStudyOpen(false)}
+          onStudyDeleted={onStudyDeleted}
+        />
+      )}
+      {filterPresetsOpen && activeImage && (
+        <FilterPresetsModal
+          image={activeImage}
+          mode={mode}
+          onClose={() => setFilterPresetsOpen(false)}
+          onPresetApplied={onFilterPresetApplied}
+        />
+      )}
+      {videoCameraOpen && (
+        <VideoCameraModal
+          study={activeStudy ?? null}
+          mode={mode}
+          onClose={() => setVideoCameraOpen(false)}
+          onSaved={onVideoCameraSaved}
+        />
+      )}
+      {scanPanoramaOpen && (
+        <ScanPanoramaModal
+          study={activeStudy ?? null}
+          mode={mode}
+          onClose={() => setScanPanoramaOpen(false)}
+          onSaved={onScanPanoramaSaved}
+        />
+      )}
+      {shortcutsOpen && (
+        <ShortcutsInfoModal onClose={() => setShortcutsOpen(false)} />
+      )}
+      {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
       {captureOpen && (
         <SensorCapturePanel

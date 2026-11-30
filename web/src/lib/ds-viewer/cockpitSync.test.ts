@@ -8,6 +8,7 @@ function source(relativeUrl: string): string {
 
 const hook = () => source('../../components/cockpit/useCaptureOutbox.ts');
 const cockpit = () => source('../../components/cockpit/AuthenticatedCockpit.tsx');
+const toolbar = () => source('../../components/cockpit/Toolbar.tsx');
 
 test('capture outbox hook wires every worker API and cleans up listeners', () => {
   const text = hook();
@@ -29,9 +30,18 @@ test('capture outbox hook drains on boot when auth becomes ready', () => {
   assert.match(text, /if \(!enabled\) return/, 'no drain while signed out');
 });
 
-test('authenticated cockpit renders the outbox badge and a manual retry button', () => {
+test('authenticated cockpit threads the capture outbox into the cockpit', () => {
   const text = cockpit();
   assert.ok(text.includes('useCaptureOutbox(isSignedIn === true)'));
+  assert.ok(text.includes('outbox={{'), 'AuthenticatedCockpit must pass the outbox to Cockpit');
+  assert.match(text, /pending/);
+  assert.match(text, /failed/);
+  assert.match(text, /syncing/);
+});
+
+test('toolbar docks the outbox badge with a manual retry button', () => {
+  const text = toolbar();
+  assert.match(text, /data-testid="capture-outbox-status"/);
   assert.match(text, /Retry sync/);
   assert.match(text, /pending/);
   assert.match(text, /failed/);

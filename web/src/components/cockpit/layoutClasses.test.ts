@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   COCKPIT_SHELL_CLASSES,
   COCKPIT_INNER_CLASSES,
@@ -87,8 +88,8 @@ test('menu strip and action toolbar form one fixed blue header band', () => {
   );
   assertClasses(
     TOOLBAR_BUTTON_CLASSES,
-    ['h-[34px]', 'w-[34px]', 'bg-white/10', 'hover:bg-white/20', 'focus-visible:ring-white/70'],
-    ['ds-rim', 'border-clinical-rim'],
+    ['h-10', 'w-10', 'bg-white/10', 'hover:bg-white/20', 'focus-visible:ring-white/70'],
+    ['ds-rim', 'border-clinical-rim', 'h-[34px]', 'w-[34px]', 'text-sm'],
   );
   assertClasses(TOOLBAR_DIVIDER_CLASSES, ['w-px', 'bg-white/20']);
 });
@@ -139,4 +140,38 @@ test('scroll class contracts pin the odontogram and isolate radiograph scrolling
 
 test('scroll class contracts isolate inspector scrolling without trapping mobile flow', () => {
   assertClasses(INSPECTOR_CLASSES, ['lg:h-full', 'lg:overflow-y-auto'], ['h-full', 'overflow-y-auto']);
+});
+
+function source(relativeUrl: string): string {
+  return readFileSync(new URL(relativeUrl, import.meta.url), 'utf8');
+}
+
+test('toolbar branding block removed so action buttons start at the left edge', () => {
+  const toolbar = source('../../components/cockpit/Toolbar.tsx');
+  assert.ok(!toolbar.includes('Clinical workstation'), 'workstation subtitle removed');
+  assert.ok(
+    !toolbar.includes('<span className="grid h-[34px] w-[34px]'),
+    'DS icon block removed',
+  );
+  assert.ok(toolbar.includes('GROUPS.map'), 'action button groups still render');
+});
+
+test('radiograph viewport chrome removed from StudyGrid and StudyViewport', () => {
+  const studyGrid = source('../../components/fmx/StudyGrid.tsx');
+  assert.ok(!studyGrid.includes('Radiographs'), 'Radiographs header removed');
+  assert.ok(
+    !studyGrid.includes('ds-floating-label mt-1.5 truncate'),
+    'per-tile position labels removed',
+  );
+  const viewport = source('../../components/cockpit/StudyViewport.tsx');
+  assert.ok(!viewport.includes('Double-click a radiograph to edit'), 'footer hint removed');
+});
+
+test('Recent History search input removed, header shows total count', () => {
+  const history = source('../../components/cockpit/PatientStudyTree.tsx');
+  assert.ok(
+    !history.includes('Search Patient ID, Last Name, First Name'),
+    'history search input removed',
+  );
+  assert.ok(history.includes('Recent History ('), 'header shows total patient count');
 });

@@ -21,6 +21,13 @@ export interface ToolbarProps {
   searchRef: RefObject<HTMLInputElement | null>;
   onSearchChange: (value: string) => void;
   onAction: (id: string) => void;
+  /** Capture outbox badge, docked into the top-right status cluster. */
+  outbox?: {
+    pending: number;
+    failed: number;
+    syncing: boolean;
+    onRetry: () => void;
+  };
 }
 
 const GROUPS: readonly Exclude<ToolbarActionGroup, 'menu-only'>[] = [
@@ -43,6 +50,7 @@ export default function Toolbar({
   searchRef,
   onSearchChange,
   onAction,
+  outbox,
 }: ToolbarProps) {
   const actions = toolbarActions(mode, hasImage);
 
@@ -52,16 +60,6 @@ export default function Toolbar({
 
   return (
     <header className={TOOLBAR_CLASSES} aria-label="Clinical toolbar">
-      <div className="flex shrink-0 items-center gap-2 px-1">
-        <span className="grid h-[34px] w-[34px] place-items-center rounded-lg bg-white/15 text-sm font-bold text-white ring-1 ring-white/25">
-          DS
-        </span>
-        <div className="hidden sm:block">
-          <p className="text-sm font-semibold leading-tight text-white">DS Viewer</p>
-          <p className="text-[0.7rem] leading-tight text-sky-100/80">Clinical workstation</p>
-        </div>
-      </div>
-
       {GROUPS.map((group, groupIndex) => (
         <Fragment key={group}>
           {groupIndex > 0 && <span className={TOOLBAR_DIVIDER_CLASSES} aria-hidden="true" />}
@@ -114,6 +112,27 @@ export default function Toolbar({
         <p className="hidden min-w-0 max-w-[18rem] break-words text-[0.7rem] text-sky-100/90 lg:block" aria-live="polite">
           {syncMessage}
         </p>
+      )}
+
+      {outbox && (
+        <div
+          className="ds-glass ds-rim flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-clinical-ink"
+          aria-label="Capture outbox"
+        >
+          <span data-testid="capture-outbox-status">
+            {outbox.syncing ? 'Uploading captures…' : `${outbox.pending} queued · ${outbox.failed} failed`}
+          </span>
+          {outbox.pending + outbox.failed > 0 && (
+            <button
+              type="button"
+              onClick={outbox.onRetry}
+              disabled={outbox.syncing}
+              className="rounded border border-current px-2 py-1 disabled:opacity-40"
+            >
+              Retry sync
+            </button>
+          )}
+        </div>
       )}
 
       <ThemeToggle />

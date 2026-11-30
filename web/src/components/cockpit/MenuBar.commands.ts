@@ -18,7 +18,7 @@ export const MENUS: readonly MenuDefinition[] = [
       { label: 'New Patient / Study', actionId: 'new-study' },
       { label: 'Search Patient', actionId: 'search' },
       { label: 'Edit Patient', actionId: 'edit-patient' },
-      { label: 'Delete Patient', actionId: 'delete' },
+      { label: 'Delete Study', actionId: 'delete' },
     ],
   },
   {

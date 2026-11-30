@@ -1,0 +1,97 @@
+# UI & Menu Phase Plan — DS Viewer web cockpit
+
+**Target repo:** `C:\opencode\DS-Viewer` (`web/`)
+**Read-only reference for original desktop behavior/presets:** `C:\DS Viewer`
+**Auth + sync:** `createDentalClient()` + Clerk auth (anon key). Browser writes never touch `patients` and never use `SUPABASE_SERVICE_ROLE_KEY`.
+**Aesthetic:** tinted glassmorphism retained everywhere (`ds-glass`, `ds-rim`, `backdrop-blur`, `border-white/10`, `ring-white`, clinical color tokens). No flat opaque boxes.
+
+---
+
+## 1. Overall & per-phase progress
+
+| Phase | Name | Tasks | Progress bar | Status | Gate |
+|---|---|---|---|---|---|
+| 1 | Top Bar & Action Bar Polish | 6 | `[██████████] 100%` | done | gate passed |
+| 2 | Operation Menu (New / Edit / Soft-Delete Study) | 5 | `[██████████] 100%` | done | gate passed |
+| 3 | Image Operation Menu (Pretreatment & Filter Presets) | 4 | `[██████████] 100%` | done | gate passed |
+| 4 | Image Source Menu (Video Camera & SCAN / Panorama) | 4 | `[██████████] 100%` | done | gate passed |
+| 5 | Help Menu & Final Verification | 4 | `[██████████] 100%` | done | gate passed |
+| 6 | Legacy Cockpit & Viewport Parity | 5 | `[██████████] 100%` | done | gate passed |
+
+Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all pass in `web/`, plus `0` references to `SUPABASE_SERVICE_ROLE_KEY` and `0` `.from('patients')` writes in `web/src/**`.
+
+---
+
+## 2. Traceability matrices
+
+### Phase 1 — Top Bar & Action Bar Polish
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 1.1 | Remove floating outbox overlay covering Recent History top-left | `web/src/components/cockpit/AuthenticatedCockpit.tsx` | — | remove `data-testid="capture-outbox-status"` float from top-left of history panel | [x] |
+| 1.2 | Dock outbox badge into top-right status cluster next to sync pill + Light mode toggle | `web/src/components/cockpit/AuthenticatedCockpit.tsx` | — | badge renders in top-right; never overlaps panel/dropdown | [x] |
+| 1.3 | `0 queued · 0 failed` renders compactly when no queue; highlight count + show **Retry sync** when `queued > 0` or `failed > 0` | `web/src/components/cockpit/AuthenticatedCockpit.tsx` | `syncOutbox` (Dexie) | counts derived from `useCaptureOutbox`; `Retry sync` disabled at zero | [x] |
+| 1.4 | Resize toolbar icon buttons to compact `h-8 w-8` geometry with balanced padding | `web/src/components/cockpit/layoutClasses.ts` (`TOOLBAR_BUTTON_CLASSES`) | — | test asserts `h-8 w-8` present, no oversized classes | [x] |
+| 1.5 | Remove duplicate magnifying glass button between `-` and pencil/annotation | `web/src/components/cockpit/Toolbar.actions.ts` (+ `Cockpit.tsx` handler) | — | `search` action no longer rendered as a toolbar icon button | [x] |
+| 1.6 | Glassmorphism retained: badge + buttons keep `ds-glass`/`ds-rim`/`ring-white` tokens | `web/src/components/cockpit/AuthenticatedCockpit.tsx`, `layoutClasses.ts` | — | layout class test asserts glass tokens present | [x] |
+
+### Phase 2 — Operation Menu (`New Patient / Study`, `Edit Patient / Study`, `Delete Study`)
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 2.1 | Add `new-study` command to toolbar + Operation menu; opens New Patient/Study modal | `web/src/components/cockpit/Toolbar.actions.ts`, `MenuBar.commands.ts`, `Cockpit.tsx` | writes only to `dental_studies` (via `legacy_patient_id`, `patient_no`, `patient_name`, `s_alignment`, `s_description`, `s_comments`, `is_deleted`) | modal opens; `remoteId` pending; zero `.from('patients')` | [x] |
+| 2.2 | New Patient/Study modal: pick existing local patient OR enter `PatientNo`, `FirstName`, `LastName`, `SDescription`, `SAlignment` template; creates Dexie study (`remoteId` pending) + upserts `dental_studies` | new modal component + `db.ts` helper | `dental_studies` insert/upsert only; `patients` untouched | assert no `patients` write path invoked; study appears in Dexie | [x] |
+| 2.3 | Edit Patient/Study modal: update `patientNo`, `patientName`, `sDescription`, `sComments`, `sAlignment` locally + `dental_studies` | new modal component + `db.ts`/`sync.ts` | `dental_studies` UPDATE only; `patients` untouched | assert updated fields persist in Dexie and Supabase table | [x] |
+| 2.4 | Delete Study soft-delete: confirm dialog soft-deletes active study + images (`is_deleted = true`) locally + `dental_studies`/`dental_images` | `Cockpit.tsx` handler + `db.ts` helper | `dental_studies.is_deleted`, `dental_images.is_deleted`; never `patients` | assert soft-delete flag set; no delete from `patients` | [x] |
+| 2.5 | Glassmorphism retained across all new modals | new modal components | — | test asserts `ds-glass`/`ds-rim` present on modal panels | [x] |
+| 2.6 | `DentalSeriesSelector` split-pane picker replaces the `SAlignment` `<select>` in New/Edit Patient/Study; shows legacy series (`18`, `15`, `2 * 2`, `1 * 2`, `4 * 5`, `4 + 1`, `Edo-FMX`, `4-BWW`) with mount-diagram preview, keyboard `Up`/`Down` selection, and description auto-fill | `web/src/components/cockpit/DentalSeriesSelector.tsx`, `web/src/lib/ds-viewer/dentalSeries.ts`, `NewPatientStudyModal.tsx`, `EditPatientStudyModal.tsx` | `dental_studies.s_alignment` write only; `patients` untouched | selector exposes all 8 series; `findSeries` resolves each `SAlignment`; selection updates `SAlignment` + auto-fills description; zero `patients` writes | [x] |
+
+### Phase 3 — Image Operation Menu (`Pretreatment` & `Filter Presets`)
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 3.1 | Map original `C:\DS Viewer` presets to viewport canvas filters: Original, Endo High-Contrast, Perio Bone Detail, Dentin/Caries, Invert, Sharpen | `web/src/components/editor/XrayCanvas.tsx` + `filters.ts` | `annotations_json` (`presets` array) on `dental_images` | each preset produces deterministic brightness/contrast/gamma/clahe/sharpen/invert values | [x] |
+| 3.2 | Non-destructive real-time filter application on radiograph viewport; raw `sensorFrames` / uploaded JPEGs unaltered | `web/src/components/editor/XrayCanvas.tsx` | — | filters chain is non-mutating on input; source bytes unchanged | [x] |
+| 3.3 | Persist active preset + slider state in image `annotations_json` (`EnhancementPreset[]`) | `web/src/components/editor/XrayCanvas.tsx` + `db.ts`/`syncAnnotations.ts` | `dental_images.annotations_json` UPDATE only | preset round-trips through `annotations_json` | [x] |
+| 3.4 | Glassmorphism retained in editor + preset controls | `web/src/components/editor/XrayCanvas.tsx` | — | test asserts glass tokens on editor panels | [x] |
+
+### Phase 4 — Image Source Menu (`Video Camera`, `SCAN`, `Panorama`)
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 4.1 | Video Camera: `getUserMedia` intraoral camera capture modal with device selector + snapshot button | new modal component | `saveCapturedRadiograph()` writes to Dexie `images`/`captureBlobs`/`sensorFrames`/`syncOutbox` | snapshot saves into active study; outbox `queued` increments | [x] |
+| 4.2 | SCAN / Panorama: multi-file / panoramic radiograph import dialog (JPEG/PNG/BMP/TIFF/DICOM-converted) with `sAlignment` / tooth-location tagging | new modal component | local-first outbox into active study via `saveCapturedRadiograph()` | multiple files ingest; `storagePath`/`patientNo` tagged | [x] |
+| 4.3 | Local-first outbox: queued capture persists until sync; no Supabase Storage write in browser | `web/src/lib/ds-viewer/localCapture.ts`, `captureSync.ts` | `syncOutbox` (Dexie); `diamond_xrays` bucket never written from `web/` | outbox record `kind='capture'`; `queued > 0` after capture | [x] |
+| 4.4 | Glassmorphism retained across capture/import modals | new modal components | — | test asserts `ds-glass`/`ds-rim` present | [x] |
+
+### Phase 5 — Help Menu & Final Verification
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 5.1 | Shortcuts & Info modal: keyboard shortcut reference + live diagnostics (WebUSB/Dexie/outbox/Supabase sync) | new modal component | Dexie counts (read-only); `syncOutbox` (Dexie) | diagnostics modal renders counts; shortcuts listed | [x] |
+| 5.2 | About DS Viewer modal: version, Clínica Dental Diamond workstation info, Handy(UK) VID 0x04b4 / PID 0x0042, local-first architecture summary | new modal component | — | modal renders version + hardware info | [x] |
+| 5.3 | Final: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass; `0` `SUPABASE_SERVICE_ROLE_KEY` refs; `0` `.from('patients')` writes | `web/` all files | — | all three commands exit 0; grep audits return zero | [x] |
+| 5.4 | Update all progress bars & matrices in this doc to `[██████████] 100%` | `docs/UI_AND_MENU_PHASE_PLAN.md` | — | doc reflects 100% for all phases | [x] |
+
+### Phase 6 — Legacy Cockpit & Viewport Parity
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 6.1 | Remove left toolbar branding (`DS` icon block + `DS Viewer` / `Clinical workstation` title) so action buttons start at the left edge | `web/src/components/cockpit/Toolbar.tsx` | — | source test asserts no "Clinical workstation"/icon block; action groups still render | [x] |
+| 6.2 | Resize action bar buttons to `h-10 w-10` (40×40) with `text-lg` (~18px) glyphs, balanced `gap-1.5`, clean group dividers | `web/src/components/cockpit/layoutClasses.ts` (`TOOLBAR_BUTTON_CLASSES`) | — | layout class test asserts `h-10 w-10`, forbids `h-[34px]`/`w-[34px]`/`text-sm` | [x] |
+| 6.3A | Remove `Radiographs` header label from radiograph viewport card | `web/src/components/fmx/StudyGrid.tsx` | — | source test asserts no "Radiographs" header | [x] |
+| 6.3B | Remove layout/slot count label (`Unknown layout · 2 slots`) from viewport card | `web/src/components/fmx/StudyGrid.tsx` | — | source test asserts header div removed | [x] |
+| 6.3C | Remove `Position 1` / `Position 2` / … labels underneath each radiograph tile | `web/src/components/fmx/StudyGrid.tsx` | — | source test asserts no per-tile `ds-floating-label mt-1.5 truncate` label | [x] |
+| 6.3D | Remove footer `Double-click a radiograph to edit · Unknown layout` below viewport | `web/src/components/cockpit/StudyViewport.tsx` | — | source test asserts no "Double-click a radiograph to edit" | [x] |
+| 6.4 | Sort Recent History patient list by latest study date descending (newest first), falling back to `legacyStudyId`/`studyId` desc; `reverseOrder` flips to ascending | `web/src/components/cockpit/patientTree.ts` (`compareGroups`/`compareStudies`) | — | patientTree tests assert date-desc group/study order and reverse flip | [x] |
+| 6.5 | Remove `Search Patient ID, Last Name, First Name` input from Recent History sidebar; header shows total count `Recent History (N)` | `web/src/components/cockpit/PatientStudyTree.tsx` | — | source test asserts no search input; header shows `Recent History (` | [x] |
+| 6.6 | Glassmorphism retained across all modified chrome (toolbar, viewport, history) | `Toolbar.tsx`, `StudyGrid.tsx`, `StudyViewport.tsx`, `PatientStudyTree.tsx`, `layoutClasses.ts` | — | layout class test asserts glass tokens present | [x] |
+
+---
+
+## 3. Constraints (hard, never violated)
+
+1. **Zero writes to Supabase `patients` table.** New study/patient creation, editing, soft-delete write only to local Dexie + Supabase `dental_studies`, `dental_images`, and Storage bucket `diamond_xrays` via denormalized columns (`legacy_patient_id`, `patient_no`, `patient_name`, `patient_first_name`, `patient_last_name`) on `dental_studies`. Never insert/update/delete `patients`.
+2. **Zero `SUPABASE_SERVICE_ROLE_KEY` in `web/`.** All browser writes through `createDentalClient()` + Clerk auth (anon key).
+3. **TDD & clean build.** Add/update `node:test` coverage for every new action; `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass.
+4. **Glassmorphism retained.** Every new/changed panel keeps `ds-glass`, `ds-rim`, `backdrop-blur`, `ring-white`, clinical color tokens.

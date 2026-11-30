@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Window } from '../../../../packages/handy-sensor/src/index.ts';
 import { IMAGE_CACHE_MAX_BYTES, pruneImageCache, type CacheEntry } from './imageCache.ts';
 import { isProtectedLocalCapture } from './localCaptureGuard.ts';
@@ -177,4 +178,111 @@ async function enforceCacheLimit(
   );
   const staleIds = entries.filter(entry => !keptIds.has(entry.imageId)).map(entry => entry.imageId);
   if (staleIds.length > 0) await db.jpegs.bulkDelete(staleIds);
+}
+
+/**
+ * Create a study in the local Dexie mirror only. `remoteId` stays pending
+ * (`undefined`) until a successful Supabase upsert assigns the remote UUID.
+ * Never writes to the `patients` table: the study carries its patient
+ * identity denormalized (`legacyPatientId`, `patientNo`, `patientName`).
+ */
+export async function createLocalStudy(
+  db: ViewerDatabase,
+  input: Omit<ClinicStudy, 'studyId' | 'remoteId'> & {
+    studyId?: string;
+    remoteId?: string;
+  },
+): Promise<ClinicStudy> {
+  const studyId = input.studyId ?? `local-${Date.now()}`;
+  const study: ClinicStudy = {
+    studyId,
+    clinicId: input.clinicId,
+    legacyPatientId: input.legacyPatientId,
+    legacyStudyId: input.legacyStudyId ?? Date.now(),
+    patientNo: input.patientNo,
+    patientName: input.patientName,
+    studyDate: input.studyDate ?? new Date().toISOString(),
+    sAlignment: input.sAlignment,
+    sDescription: input.sDescription,
+    sComments: input.sComments ?? '',
+    isDeleted: false,
+    remoteId: input.remoteId,
+  };
+  await db.studies.put(study);
+  return study;
+}
+
+/**
+ * Soft-delete a study and all of its images in the local Dexie mirror.
+ * Sets `isDeleted = true`; rows are never removed from `patients`.
+ */
+export async function softDeleteStudy(
+  db: ViewerDatabase,
+  studyId: string,
+): Promise<{ study: ClinicStudy | null; imageCount: number }> {
+  const study = await db.studies.get(studyId);
+  if (!study) return { study: null, imageCount: 0 };
+  const images = await db.images.where('studyId').equals(studyId).toArray();
+  await db.transaction('rw', db.studies, db.images, async () => {
+    await db.studies.update(studyId, { isDeleted: true });
+    for (const image of images) {
+      await db.images.update(image.imageId, { isDeleted: true });
+    }
+  });
+  return { study: { ...study, isDeleted: true }, imageCount: images.length };
+}
+
+/**
+ * Upsert a study's denormalized metadata to Supabase `dental_studies`
+ * (anon-key dental client, Clerk auth). Mirrors the column set used by the
+ * capture outbox drain. Returns the remote UUID, or null when it cannot be
+ * resolved. Never touches `patients`.
+ */
+export async function upsertStudyToSupabase(
+  client: SupabaseClient,
+  study: ClinicStudy,
+): Promise<string | null> {
+  const { data, error } = await client
+    .from('dental_studies')
+    .upsert(
+      {
+        legacy_patient_id: String(study.legacyPatientId),
+        legacy_study_id: String(study.legacyStudyId),
+        paciente_id: study.patientNo || String(study.legacyPatientId),
+        patient_no: study.patientNo,
+        patient_name: study.patientName,
+        study_number: `legacy-${study.legacyStudyId}`,
+        directory_name: String(study.legacyPatientId),
+        actual_study_date: study.studyDate,
+        s_alignment: String(study.sAlignment),
+        s_description: study.sDescription,
+        s_comments: study.sComments,
+        is_deleted: study.isDeleted,
+      },
+      { onConflict: 'legacy_patient_id,legacy_study_id' },
+    )
+    .select('id')
+    .single();
+  if (error) throw error;
+  if (!data || typeof (data as { id?: unknown }).id !== 'string') return null;
+  return (data as { id: string }).id;
+}
+
+/**
+ * Soft-delete a study and its images in Supabase by setting `is_deleted =
+ * true` on `dental_studies` and `dental_images`. Never touches `patients`.
+ */
+export async function softDeleteRecordsInSupabase(
+  client: SupabaseClient,
+  study: ClinicStudy,
+  imageIds: readonly number[],
+): Promise<void> {
+  await upsertStudyToSupabase(client, { ...study, isDeleted: true });
+  for (const legacyImageId of imageIds) {
+    const { error } = await client
+      .from('dental_images')
+      .update({ is_deleted: true })
+      .eq('legacy_image_id', String(legacyImageId));
+    if (error) throw error;
+  }
 }

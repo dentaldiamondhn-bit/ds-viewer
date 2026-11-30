@@ -1,0 +1,149 @@
+'use client';
+
+import { useState } from 'react';
+import { openViewerDb, softDeleteStudy } from '../../lib/ds-viewer/db.ts';
+import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
+import { softDeleteRecordsInSupabase } from '../../lib/ds-viewer/db.ts';
+import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
+import type { CockpitMode } from './Toolbar.actions.ts';
+
+export interface DeleteStudyModalProps {
+  study: ClinicStudy;
+  images: readonly ClinicImage[];
+  mode: CockpitMode;
+  onClose: () => void;
+  onStudyDeleted: () => void;
+}
+
+const BUTTON_CLASSES =
+  'ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition ' +
+  'hover:bg-clinical-accent/10 focus-visible:ring-2 focus-visible:ring-clinical-accent';
+const PRIMARY_CLASSES =
+  'ds-rim rounded-lg px-3 py-1.5 text-xs text-white bg-clinical-accent outline-none transition ' +
+  'hover:bg-clinical-accent/90 focus-visible:ring-2 focus-visible:ring-clinical-accent';
+
+export default function DeleteStudyModal({
+  study,
+  images,
+  mode,
+  onClose,
+  onStudyDeleted,
+}: DeleteStudyModalProps) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const legacyImageIds = images.map(image => image.legacyImageId).filter((id): id is number => Number.isFinite(id));
+
+  async function performSoftDelete(): Promise<void> {
+    const db = openViewerDb();
+    let client = createDentalClient();
+
+    try {
+      // Local Dexie mirror first: study + all its images are soft-deleted.
+      await softDeleteStudy(db, study.studyId);
+
+      if (mode === 'remote' && client) {
+        try {
+          await softDeleteRecordsInSupabase(client, study, legacyImageIds);
+        } catch (cause) {
+          setMessage(
+            `Soft-deleted locally but not yet synced to Supabase — ${cause instanceof Error ? cause.message : 'sync failed'}.`,
+          );
+        }
+      }
+
+      setSaving(false);
+      setMessage(mode === 'remote' ? 'Study and its images are soft-deleted.' : 'Study soft-deleted locally.');
+      onStudyDeleted();
+    } catch (cause) {
+      setSaving(false);
+      setMessage(`Could not soft-delete study — ${cause instanceof Error ? cause.message : 'unknown error'}.`);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Delete study"
+    >
+      <div className="ds-glass ds-rim flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
+          <div>
+            <h2 className="text-sm font-semibold text-clinical-ink">Delete Study</h2>
+            <p className="ds-floating-label">
+              {study.patientName || study.patientNo} · {images.length} image(s)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
+          >
+            Cancel
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
+          {!confirmed ? (
+            <>
+              <p className="text-xs text-clinical-ink">
+                This soft-deletes the study and all {images.length} of its
+                images by setting `is_deleted = true` in the local mirror and
+                in Supabase `dental_studies` / `dental_images`.
+              </p>
+              <p className="text-xs text-clinical-ink">
+                No rows are deleted from `patients`, and no image bytes are
+                removed from Storage.
+              </p>
+              <div className="mt-4 rounded-lg bg-clinical-surface/40 p-3 text-xs text-clinical-muted">
+                <div><strong>Study:</strong> {study.sDescription || '—'}</div>
+                <div><strong>Patient:</strong> {study.patientName || study.patientNo}</div>
+                <div><strong>Images to soft-delete:</strong> {images.length}</div>
+              </div>
+              <div className="mt-4 flex items-center gap-2">
+                <input
+                  id="confirm-delete"
+                  type="checkbox"
+                  checked={confirmed}
+                  onChange={event => setConfirmed(event.target.checked)}
+                  className="accent-clinical-accent h-4 w-4"
+                />
+                <label htmlFor="confirm-delete" className="text-xs text-clinical-ink ml-1">
+                  I confirm, soft-delete this study
+                </label>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-clinical-ink">Soft-deleting… this cannot be undone from this view.</p>
+              {message && <p className="ds-floating-label mt-2 min-h-4" aria-live="polite">{message}</p>}
+            </>
+          )}
+        </div>
+
+        <div className="border-t border-clinical-rim/30 px-3 py-2 flex items-center justify-between gap-2">
+          <p className="ds-floating-label text-xs text-clinical-muted">
+            Soft-delete only — writes `is_deleted = true` to `dental_studies` /
+            `dental_images`, never `patients`.
+          </p>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} disabled={saving} className={BUTTON_CLASSES}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={performSoftDelete}
+              disabled={saving || !confirmed}
+              className={PRIMARY_CLASSES}
+            >
+              {saving ? 'Deleting…' : 'Soft-delete study'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

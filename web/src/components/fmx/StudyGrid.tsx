@@ -34,13 +34,6 @@ export default function StudyGrid({
 
   return (
     <section className={className} aria-label="Study images">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold text-clinical-ink">Radiographs</h2>
-        <p className="ds-floating-label">
-          {layout.label} · {slots.length} {slots.length === 1 ? 'slot' : 'slots'}
-        </p>
-      </div>
-
       {slots.length === 0 ? (
         <p className="ds-rim mt-4 rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-muted">
           No images are available for this study yet.
@@ -114,9 +107,6 @@ export default function StudyGrid({
                     />
                   )}
                 </div>
-                <p className="ds-floating-label mt-1.5 truncate" title={label}>
-                  {active ? label : 'Empty slot'}
-                </p>
               </div>
             );
           })}

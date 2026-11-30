@@ -7,7 +7,6 @@ import {
   HISTORY_CARD_CLASSES,
   HISTORY_HEADER_CLASSES,
   HISTORY_LIST_CLASSES,
-  HISTORY_SEARCH_CLASSES,
 } from './layoutClasses.ts';
 import { buildPatientTree, filterPatientTree, formatStudyTimestamp } from './patientTree.ts';
 
@@ -50,17 +49,11 @@ export default function PatientStudyTree({
   return (
     <section className={HISTORY_CARD_CLASSES} aria-label="Recent History">
       <div className={HISTORY_HEADER_CLASSES}>
-        <h2 className="text-sm font-semibold text-clinical-ink">Recent History</h2>
+        <h2 className="text-sm font-semibold text-clinical-ink">
+          Recent History ({groups.length})
+        </h2>
         <span className="ds-floating-label">Patient Data</span>
       </div>
-      <input
-        type="search"
-        value={query}
-        onChange={event => onQueryChange(event.target.value)}
-        placeholder="Search Patient ID, Last Name, First Name..."
-        aria-label="Search Patient ID, Last Name, First Name..."
-        className={HISTORY_SEARCH_CLASSES}
-      />
 
       <div className={HISTORY_LIST_CLASSES}>
         {groups.map((group) => {

@@ -1,0 +1,206 @@
+'use client';
+
+import { useState } from 'react';
+import { openViewerDb } from '../../lib/ds-viewer/db.ts';
+import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
+import { upsertStudyToSupabase } from '../../lib/ds-viewer/db.ts';
+import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
+import type { CockpitMode } from './Toolbar.actions.ts';
+import DentalSeriesSelector, { seriesLabel } from './DentalSeriesSelector.tsx';
+
+export interface EditPatientStudyModalProps {
+  study: ClinicStudy;
+  mode: CockpitMode;
+  onClose: () => void;
+  onStudyUpdated: (study: ClinicStudy) => void;
+}
+
+const BUTTON_CLASSES =
+  'ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition ' +
+  'hover:bg-clinical-accent/10 focus-visible:ring-2 focus-visible:ring-clinical-accent';
+const PRIMARY_CLASSES =
+  'ds-rim rounded-lg px-3 py-1.5 text-xs text-white bg-clinical-accent outline-none transition ' +
+  'hover:bg-clinical-accent/90 focus-visible:ring-2 focus-visible:ring-clinical-accent';
+
+export default function EditPatientStudyModal({
+  study,
+  mode,
+  onClose,
+  onStudyUpdated,
+}: EditPatientStudyModalProps) {
+  const [patientNo, setPatientNo] = useState(study.patientNo);
+  const [patientName, setPatientName] = useState(study.patientName);
+  const [sDescription, setSDescription] = useState(study.sDescription);
+  const [sComments, setSComments] = useState(study.sComments);
+  const [sAlignment, setSAlignment] = useState(study.sAlignment);
+  const [lastAutoFilledLabel, setLastAutoFilledLabel] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function saveStudy(): Promise<void> {
+    const next: ClinicStudy = {
+      ...study,
+      patientNo,
+      patientName,
+      sDescription,
+      sComments,
+      sAlignment,
+    };
+
+    let client = createDentalClient();
+    if (mode === 'remote' && client) {
+      try {
+        await upsertStudyToSupabase(client, next);
+      } catch (cause) {
+        setMessage(
+          `Saved locally but not yet synced to Supabase — ${cause instanceof Error ? cause.message : 'sync failed'}.`,
+        );
+      }
+    }
+
+    const db = openViewerDb();
+    await db.studies.put(next);
+    setSaving(false);
+    setMessage(mode === 'remote' ? 'Study updated and synced.' : 'Study updated locally.');
+    onStudyUpdated(next);
+  }
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setMessage('');
+    void saveStudy();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit patient / study"
+    >
+      <div className="ds-glass ds-rim flex max-h-full w-full max-w-2xl flex-col overflow-hidden overflow-x-hidden rounded-2xl p-3 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
+          <div>
+            <h2 className="text-sm font-semibold text-clinical-ink">Edit Patient / Study</h2>
+            <p className="ds-floating-label">
+              {study.patientName || study.patientNo} · {mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 space-y-3">
+          <fieldset className="ds-rim rounded-lg p-2 border border-clinical-rim/30">
+            <legend className="px-2 text-[0.6rem] font-semibold uppercase tracking-widest text-clinical-muted">
+              Patient
+            </legend>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 grid gap-2">
+              <div>
+                <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
+                  Patient ID
+                </label>
+                <input
+                  type="text"
+                  value={patientNo}
+                  onChange={event => setPatientNo(event.target.value)}
+                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
+                />
+              </div>
+              <div>
+                <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
+                  Patient name
+                </label>
+                <input
+                  type="text"
+                  value={patientName}
+                  onChange={event => setPatientName(event.target.value)}
+                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset className="ds-rim rounded-lg p-2 border border-clinical-rim/30">
+            <legend className="px-2 text-[0.6rem] font-semibold uppercase tracking-widest text-clinical-muted">
+              Study
+            </legend>
+            <div className="mt-2 space-y-2">
+              <div>
+                <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
+                  Layout template (SAlignment)
+                </label>
+                <DentalSeriesSelector
+                  value={sAlignment}
+                  onChange={(nextAlignment, label) => {
+                    setSAlignment(nextAlignment);
+                    const isAutoFillable =
+                      !sDescription ||
+                      sDescription === lastAutoFilledLabel ||
+                      sDescription === seriesLabel(sAlignment);
+                    if (isAutoFillable) {
+                      setSDescription(label);
+                      setLastAutoFilledLabel(label);
+                    }
+                  }}
+                />
+              </div>
+              <div>
+                <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
+                  Description
+                </label>
+                <input
+                  type="text"
+                  value={sDescription}
+                  onChange={event => {
+                    setSDescription(event.target.value);
+                    if (event.target.value !== lastAutoFilledLabel) {
+                      setLastAutoFilledLabel(null);
+                    }
+                  }}
+                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
+                />
+              </div>
+              <div>
+                <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
+                  Comments
+                </label>
+                <textarea
+                  value={sComments}
+                  onChange={event => setSComments(event.target.value)}
+                  rows={2}
+                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
+                />
+              </div>
+            </div>
+          </fieldset>
+
+          {message && (
+            <p className="ds-floating-label mt-2 min-h-4" aria-live="polite">{message}</p>
+          )}
+        </div>
+
+        <div className="border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+          <p className="ds-floating-label text-xs text-clinical-muted">
+            Writes to local Dexie and `dental_studies` only — never to `patients`.
+          </p>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={onClose} disabled={saving} className={BUTTON_CLASSES}>
+              Cancel
+            </button>
+            <button type="button" onClick={handleSubmit} disabled={saving} className={PRIMARY_CLASSES}>
+              {saving ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

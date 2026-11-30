@@ -97,27 +97,18 @@ export default function AuthenticatedCockpit() {
   return (
     <div className="relative">
       <div className="fixed right-4 top-16 z-40"><UserButton /></div>
-      <div className="ds-glass ds-rim fixed left-4 top-16 z-40 flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-clinical-ink">
-        <span data-testid="capture-outbox-status">
-          {outbox.syncing
-            ? 'Uploading captures…'
-            : `${outbox.pending} queued · ${outbox.failed} failed`}
-        </span>
-        <button
-          type="button"
-          onClick={outbox.retry}
-          disabled={outbox.syncing || outbox.pending + outbox.failed === 0}
-          className="rounded border border-current px-2 py-1 disabled:opacity-40"
-        >
-          Retry sync
-        </button>
-      </div>
       <Cockpit
         mode="remote"
         studies={studies}
         images={images}
         syncMessage={syncMessage(sync)}
         onRefresh={() => { setRefreshKey(key => key + 1); }}
+        outbox={{
+          pending: outbox.pending,
+          failed: outbox.failed,
+          syncing: outbox.syncing,
+          onRetry: outbox.retry,
+        }}
       />
     </div>
   );

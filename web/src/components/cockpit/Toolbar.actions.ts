@@ -14,14 +14,8 @@ export interface ToolbarAction {
 type CommandDefinition = Omit<ToolbarAction, 'disabled'>;
 
 const LOCAL_DISABLED = new Set([
-  'new-study',
-  'edit-patient',
-  'delete',
   'delete-image',
-  'capture-scan',
-  'capture-camera',
   'capture-twain',
-  'capture-panorama',
 ]);
 
 const SELECTION_REQUIRED = new Set([
@@ -50,13 +44,23 @@ const IMPLEMENTED = new Set([
   'options-calibration',
   'options-notation',
   'options-theme',
+  'new-study',
+  'edit-patient',
+  'delete',
+  'pretreatment',
+  'filter-presets',
+  'capture-camera',
+  'capture-scan',
+  'capture-panorama',
+  'help-shortcuts',
+  'help-about',
 ]);
 
 /** Single ordered registry shared by the toolbar, menus and cockpit handler. */
 const ACTIONS: readonly CommandDefinition[] = [
   { id: 'new-study', label: 'New Study', title: 'New patient / study', glyph: '+', group: 'patient' },
-  { id: 'delete', label: 'Delete', title: 'Delete patient', glyph: '-', group: 'patient' },
-  { id: 'search', label: 'Search', title: 'Search patient', glyph: '⌕', group: 'patient' },
+  { id: 'delete', label: 'Delete Study', title: 'Soft-delete study and its images', glyph: '-', group: 'patient' },
+  { id: 'search', label: 'Search', title: 'Search patient', glyph: '⌕', group: 'menu-only' },
   { id: 'edit-patient', label: 'Edit Patient', title: 'Edit patient', glyph: '✎', group: 'patient' },
   { id: 'flip-order', label: 'Flip Order', title: 'Flip patient order', glyph: '⇅', group: 'patient' },
   { id: 'tile-grid', label: 'Tile Grid', title: 'Toggle dense tile grid', glyph: '⊞', group: 'viewing' },

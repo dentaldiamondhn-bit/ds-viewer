@@ -9,6 +9,7 @@ import {
   applyUnsharpMask,
   rotate90,
 } from './filters.ts';
+import { applyClinicalPreset, CLINICAL_PRESETS } from '../../lib/ds-viewer/clinicalPresets.ts';
 import { measureMm } from './calibration.ts';
 import CalibrationDialog from './CalibrationDialog.tsx';
 import {
@@ -463,6 +464,16 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     setInvert(preset.invert);
   }
 
+  function applyClinicalPresetToCanvas(preset: (typeof CLINICAL_PRESETS)[number]) {
+    setBrightness(preset.brightness);
+    setContrast(preset.contrast);
+    setGamma(preset.gamma);
+    setClahe(preset.clahe);
+    setSharpen(preset.sharpen);
+    setInvert(preset.invert);
+    onChange(applyClinicalPreset(annotations, preset));
+  }
+
   return (
     <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="X-ray editor">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -685,6 +696,25 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
             Reset Auto Window
           </button>
         )}
+      </div>
+
+      <div className="ds-rim mt-4 rounded-xl bg-clinical-surface/50 p-3">
+        <p className="ds-floating-label">Clinical presets</p>
+        <p className="ds-floating-label text-[0.6rem] text-clinical-muted mb-2">
+          Non-destructive: applied to the viewport only; persisted in this image's annotations.
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {CLINICAL_PRESETS.map(preset => (
+            <button
+              key={preset.name}
+              type="button"
+              onClick={() => void applyClinicalPresetToCanvas(preset)}
+              className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent"
+            >
+              {preset.name}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="ds-rim mt-4 rounded-xl bg-clinical-surface/50 p-3">

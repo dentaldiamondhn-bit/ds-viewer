@@ -1,7 +1,6 @@
 'use client';
 
 import StudyGrid from '../fmx/StudyGrid.tsx';
-import { resolveLayout } from '../../lib/ds-viewer/layouts.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import {
   RADIOGRAPH_CARD_CLASSES,
@@ -76,9 +75,6 @@ export default function StudyViewport({
         className={RADIOGRAPH_CARD_CLASSES}
         tileLayout={tileLayout}
       />
-      <p className="ds-floating-label mt-2">
-        Double-click a radiograph to edit · {resolveLayout(study.sAlignment).label}
-      </p>
     </section>
   );
 }
