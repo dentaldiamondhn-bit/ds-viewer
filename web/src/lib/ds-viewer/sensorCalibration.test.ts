@@ -182,9 +182,10 @@ test('public calibration assets match the fixture calibration bytes', async () =
   }
 });
 
-test('calibration assets are pinned as binary so Git preserves their bytes', () => {
+test('calibration assets are pinned so Git preserves their bytes on Windows', () => {
   const attributesUrl = new URL('../../../../.gitattributes', import.meta.url);
   assert.ok(existsSync(attributesUrl), '.gitattributes must protect calibration asset bytes');
   const attributes = readFileSync(attributesUrl, 'utf8');
   assert.match(attributes, /web\/public\/calibration\/\*\s+-text/);
+  assert.match(attributes, /fixtures\/calibration\/\*\.json\s+text\s+eol=lf/);
 });
