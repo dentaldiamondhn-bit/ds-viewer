@@ -21,12 +21,24 @@ export default function ClerkSupabaseBridge() {
       // Supabase RLS requires role=authenticated, which the 'supabase' Clerk
       // JWT template supplies. Fall back to the default session token when
       // that template is not configured in the Clerk instance.
+      let templateToken: string | null = null;
+      let templateError: string | null = null;
       try {
-        const token = await getToken({ template: 'supabase' });
-        if (token) return token;
-      } catch {
-        // Template unavailable; try the plain session token below.
+        templateToken = await getToken({ template: 'supabase' });
+      } catch (err) {
+        templateError = err instanceof Error ? err.message : String(err);
       }
+      // Diagnostic (development only, no token values logged): records which
+      // Clerk token path was taken so the 'No suitable key or wrong key type'
+      // PostgREST error can be correlated with template availability.
+      if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development') {
+        void console.log('[ds-viewer] Clerk Supabase token path:', {
+          template: !!templateToken,
+          fallback: !templateToken,
+          templateError,
+        });
+      }
+      if (templateToken) return templateToken;
       return getToken();
     });
     return () => registerDentalSupabaseTokenGetter(null);
