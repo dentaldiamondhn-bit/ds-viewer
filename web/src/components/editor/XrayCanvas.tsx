@@ -12,7 +12,8 @@ import {
 import { measureMm } from './calibration.ts';
 import CalibrationDialog from './CalibrationDialog.tsx';
 import {
-  getImageBlob,
+  canUsePublicUrl,
+  getDisplayBlob,
   openViewerDb,
   putImageBlob,
   type StoredSensorFrame,
@@ -151,7 +152,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
       let src: string | null = null;
       let fromCache = false;
       try {
-        const cached = await getImageBlob(db, image.imageId);
+        const cached = await getDisplayBlob(db, image);
         if (cached && !cancelled) {
           objectUrl = URL.createObjectURL(cached);
           src = objectUrl;
@@ -164,7 +165,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         return;
       }
-      if (!src) src = image.publicUrl;
+      if (!src && canUsePublicUrl(image)) src = image.publicUrl;
       if (!src) {
         setStatus('unavailable');
         return;
@@ -199,7 +200,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
 
         // Warm the offline LRU with the bytes we just displayed. Fetch/cache
         // failures (CORS, offline, quota, IndexedDB) must never break display.
-        const publicUrl = image.publicUrl;
+        const publicUrl = canUsePublicUrl(image) ? image.publicUrl : null;
         if (shouldCacheLoadedImage({
           fromCache,
           decoded: true,
