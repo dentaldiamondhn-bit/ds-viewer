@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+function source(relativeUrl: string): string {
+  return readFileSync(new URL(relativeUrl, import.meta.url), 'utf8');
+}
+
+const hook = () => source('../../components/cockpit/useCaptureOutbox.ts');
+const cockpit = () => source('../../components/cockpit/AuthenticatedCockpit.tsx');
+
+test('capture outbox hook wires every worker API and cleans up listeners', () => {
+  const text = hook();
+  assert.match(text, /captureQueueCounts/);
+  assert.match(text, /requestCaptureOutboxDrain/);
+  assert.match(text, /installCaptureSyncTriggers/);
+  assert.match(text, /cleanup\(\)/, 'the trigger cleanup must run on unmount');
+  assert.match(text, /return \(\) => \{/, 'the effect must return a cleanup function');
+  assert.match(text, /retry/, 'a manual retry callback must be exposed');
+});
+
+test('capture outbox hook drains on boot when auth becomes ready', () => {
+  const text = hook();
+  const boot = text.indexOf('void runDrain()');
+  const install = text.indexOf('installCaptureSyncTriggers(');
+  assert.notEqual(boot, -1);
+  assert.notEqual(install, -1);
+  assert.ok(boot < install, 'boot drain happens before listeners are installed');
+  assert.match(text, /if \(!enabled\) return/, 'no drain while signed out');
+});
+
+test('authenticated cockpit renders the outbox badge and a manual retry button', () => {
+  const text = cockpit();
+  assert.ok(text.includes('useCaptureOutbox(isSignedIn === true)'));
+  assert.match(text, /Retry sync/);
+  assert.match(text, /pending/);
+  assert.match(text, /failed/);
+  assert.match(text, /syncing/);
+});

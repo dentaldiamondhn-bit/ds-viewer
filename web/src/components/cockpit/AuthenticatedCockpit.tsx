@@ -7,6 +7,7 @@ import { createDentalClient, getDentalSupabaseAccessToken } from '../../lib/ds-v
 import { pullMetadata } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Cockpit from './Cockpit.tsx';
+import { useCaptureOutbox } from './useCaptureOutbox.ts';
 
 type SyncState =
   | { kind: 'idle' | 'syncing' }
@@ -31,6 +32,7 @@ function syncMessage(state: SyncState): string {
 /** Signed-in shell: mirrors RLS-visible metadata before rendering the cockpit. */
 export default function AuthenticatedCockpit() {
   const { isLoaded, isSignedIn } = useAuth();
+  const outbox = useCaptureOutbox(isSignedIn === true);
   const [sync, setSync] = useState<SyncState>({ kind: 'idle' });
   const [refreshKey, setRefreshKey] = useState(0);
   const [studies, setStudies] = useState<ClinicStudy[]>([]);
@@ -100,6 +102,21 @@ export default function AuthenticatedCockpit() {
   return (
     <div className="relative">
       <div className="fixed right-4 top-16 z-40"><UserButton /></div>
+      <div className="ds-glass ds-rim fixed left-4 top-16 z-40 flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-clinical-ink">
+        <span data-testid="capture-outbox-status">
+          {outbox.syncing
+            ? 'Uploading captures…'
+            : `${outbox.pending} queued · ${outbox.failed} failed`}
+        </span>
+        <button
+          type="button"
+          onClick={outbox.retry}
+          disabled={outbox.syncing || outbox.pending + outbox.failed === 0}
+          className="rounded border border-current px-2 py-1 disabled:opacity-40"
+        >
+          Retry sync
+        </button>
+      </div>
       <Cockpit
         mode="remote"
         studies={studies}
