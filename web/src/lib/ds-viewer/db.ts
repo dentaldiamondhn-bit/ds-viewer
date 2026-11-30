@@ -2,7 +2,13 @@ import Dexie, { type Table } from 'dexie';
 import type { Window } from '../../../../packages/handy-sensor/src/index.ts';
 import { IMAGE_CACHE_MAX_BYTES, pruneImageCache, type CacheEntry } from './imageCache.ts';
 import { isProtectedLocalCapture } from './localCaptureGuard.ts';
-import type { ClinicImage, ClinicPatient, ClinicStudy, ImageAnnotations } from './types.ts';
+import type {
+  ClinicImage,
+  ClinicPatient,
+  ClinicStudy,
+  ImageAnnotations,
+  MetadataPatch,
+} from './types.ts';
 
 export interface CachedJpeg extends CacheEntry {
   blob: Blob;
@@ -12,6 +18,27 @@ export interface PendingSyncRecord {
   id: string;
   imageId: string;
   annotations: ImageAnnotations;
+  metadataPatch?: MetadataPatch;
+  updatedAt: number;
+}
+
+/** Unsynced capture bytes: never evicted by the ordinary JPEG LRU. */
+export interface CaptureBlobRecord {
+  imageId: string;
+  blob: Blob;
+  updatedAt: number;
+}
+
+export interface CaptureOutboxRecord {
+  id: string;
+  kind: 'capture' | 'soft-delete';
+  imageId: string;
+  study: ClinicStudy | null;
+  status: 'queued' | 'in-flight' | 'failed';
+  attempts: number;
+  nextAttemptAt: number;
+  lastError: string | null;
+  createdAt: number;
   updatedAt: number;
 }
 
@@ -37,6 +64,8 @@ export class ViewerDatabase extends Dexie {
   jpegs!: Table<CachedJpeg, string>;
   pendingSync!: Table<PendingSyncRecord, string>;
   sensorFrames!: Table<StoredSensorFrame, string>;
+  syncOutbox!: Table<CaptureOutboxRecord, string>;
+  captureBlobs!: Table<CaptureBlobRecord, string>;
 
   constructor() {
     super('ds-viewer');
@@ -54,6 +83,16 @@ export class ViewerDatabase extends Dexie {
       jpegs: 'imageId, lastUsed',
       pendingSync: 'id, updatedAt',
       sensorFrames: 'imageId, updatedAt',
+    });
+    this.version(3).stores({
+      patients: 'legacyPatientId',
+      studies: 'studyId, legacyPatientId, patientNo',
+      images: 'imageId, studyId, [studyId+iArrayPos]',
+      jpegs: 'imageId, lastUsed',
+      pendingSync: 'id, updatedAt',
+      sensorFrames: 'imageId, updatedAt',
+      syncOutbox: 'id, imageId, status, createdAt, nextAttemptAt',
+      captureBlobs: 'imageId, updatedAt',
     });
   }
 }
@@ -78,6 +117,30 @@ export async function putImageBlob(
 ): Promise<void> {
   await db.jpegs.put({ imageId, bytes: blob.size, lastUsed: Date.now(), blob });
   await enforceCacheLimit(db, new Set([imageId, ...protectedIds]));
+}
+
+/** Bytes captured locally before their first successful upload. */
+export async function getCaptureBlob(
+  db: ViewerDatabase,
+  imageId: string,
+): Promise<Blob | undefined> {
+  const entry = await db.captureBlobs.get(imageId);
+  return entry?.blob;
+}
+
+/** Blob precedence for the editor: protected capture bytes, then the LRU cache. */
+export async function getDisplayBlob(
+  db: ViewerDatabase,
+  image: ClinicImage,
+): Promise<Blob | undefined> {
+  const capture = await getCaptureBlob(db, image.imageId);
+  if (capture) return capture;
+  return (await db.jpegs.get(image.imageId))?.blob;
+}
+
+/** A public URL may only be used once the capture has been synced. */
+export function canUsePublicUrl(image: ClinicImage): boolean {
+  return !isProtectedLocalCapture(image) && (image.syncStatus ?? 'synced') === 'synced';
 }
 
 /** Return a cached JPEG, promoting it to most-recently-used. */

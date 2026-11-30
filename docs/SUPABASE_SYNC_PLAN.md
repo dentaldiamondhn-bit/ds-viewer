@@ -349,7 +349,7 @@ Update `web/src/lib/ds-viewer/sync.ts` with these ordered rules:
 
 1. Page through `dental_studies` / `dental_images` exactly as today; keep the "empty server + non-empty mirror" refusal.
 2. Partition existing Dexie images into `protected = pendingSync === true || (syncStatus ?? 'pending') !== 'synced' || isProtectedLocalCapture(image)` and `synced`.
-3. For any remote row whose `imageId` matches a protected local row, skip the remote version entirely. Keep the local row, comments, metadata patch, annotations, blob, `publicUrl: null`, `pendingSync`, and `syncStatus`.
+3. Reconcile each remote row by matching a local row when `local.remoteId === remote.id` or `local.legacyImageId === Number(remote.legacy_image_id)` (studies: `local.remoteId === remote.id` or matching `legacyPatientId`/`legacyStudyId`). Keep the stable local `imageId`/`studyId` and store the remote UUID in `remoteId`; for a protected local capture, skip the remote version entirely. Keep the local row, comments, metadata patch, annotations, blob, `publicUrl: null`, `pendingSync`, and `syncStatus`. Matching solely by remote `id` as a Dexie `imageId` is forbidden because it orphans `sensorFrames`, `db.pendingSync`, and UI selections.
 4. For `synced` rows, remote metadata is authoritative, including `is_deleted = true`; propagate soft-deletes by setting `isDeleted = true` and dropping non-protected cached blobs.
 5. Merge the newest `db.pendingSync` snapshot and `metadataPatch` over remote rows even when the image itself is synced; a pending annotation/edit must still win over an older remote value.
 6. Retain any local study or patient that is the parent of a protected capture and absent from the server page set, matching current parent-retention behavior.

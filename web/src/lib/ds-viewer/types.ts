@@ -6,6 +6,8 @@ export interface ClinicPatient {
   isDeleted: boolean;
 }
 
+export type SyncStatus = 'pending' | 'in-flight' | 'synced' | 'failed';
+
 export interface ClinicStudy {
   studyId: string;
   clinicId: string;
@@ -18,6 +20,8 @@ export interface ClinicStudy {
   sDescription: string;
   sComments: string;
   isDeleted: boolean;
+  /** Supabase UUID; the stable `studyId` Dexie key never changes. */
+  remoteId?: string;
 }
 
 export interface Calibration {
@@ -66,7 +70,18 @@ export interface ClinicImage {
   annotations: ImageAnnotations;
   storagePath: string;
   publicUrl: string | null;
-  /** Set on captures that exist only in Dexie until Supabase upload is wired. */
+  /** Set on captures that exist only in Dexie until their first upload. */
   localCapture?: boolean;
   pendingSync?: boolean;
+  syncStatus?: SyncStatus;
+  /** Supabase UUID; the stable `imageId` Dexie key never changes. */
+  remoteId?: string;
+}
+
+/** Local edits that must survive a metadata pull and reach Supabase. */
+export interface MetadataPatch {
+  iComments?: string;
+  tLocationRaw?: string;
+  teethUniversal?: number[];
+  dentition?: 'permanent' | 'legacy-deciduous';
 }

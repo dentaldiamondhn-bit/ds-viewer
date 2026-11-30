@@ -25,6 +25,8 @@ packages/handy-sensor/dist/
 *.report.json
 __pycache__/
 *.py[cod]
+*.egg-info/
+.superpowers/
 
 # root scratch duplicates of fixtures/raw and fixtures/captures
 /Sensor0.bin

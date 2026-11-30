@@ -2,7 +2,15 @@
 
 import type { ClinicImage } from './types.ts';
 
-/** True only for a capture that is still awaiting its first server upload. */
+/** True until a local capture has been uploaded and marked synced. */
 export function isProtectedLocalCapture(image: ClinicImage): boolean {
-  return image.localCapture === true && image.pendingSync === true && !image.isDeleted;
+  return (
+    image.localCapture === true &&
+    !image.isDeleted &&
+    (image.pendingSync === true ||
+      image.syncStatus === undefined ||
+      image.syncStatus === 'pending' ||
+      image.syncStatus === 'in-flight' ||
+      image.syncStatus === 'failed')
+  );
 }
