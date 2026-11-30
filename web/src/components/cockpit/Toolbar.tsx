@@ -111,7 +111,7 @@ export default function Toolbar({
       />
 
       {syncMessage && (
-        <p className="hidden min-w-0 max-w-[18rem] truncate text-[0.7rem] text-sky-100/90 lg:block" aria-live="polite">
+        <p className="hidden min-w-0 max-w-[18rem] break-words text-[0.7rem] text-sky-100/90 lg:block" aria-live="polite">
           {syncMessage}
         </p>
       )}

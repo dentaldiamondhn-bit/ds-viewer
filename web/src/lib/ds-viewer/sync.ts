@@ -158,7 +158,7 @@ async function fetchAllRows<T>(
       .from(table)
       .select(columns)
       .range(from, to);
-    if (error) throw new Error(`${table} metadata sync failed: ${error.message}`);
+    if (error) throw new Error(`${table} metadata sync failed: ${error.message} (code: ${error.code ?? 'unknown'})`);
     const pageRows = (data ?? []) as unknown as T[];
     rows.push(...pageRows);
     if (pageRows.length < PAGE_SIZE) return rows;
