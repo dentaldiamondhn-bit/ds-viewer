@@ -35,3 +35,4 @@ __pycache__/
 /usb.pcapng
 /xray.pcapng
 .vercel
+.env*
