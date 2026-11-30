@@ -48,7 +48,7 @@ function assertPolicyClauses(
   sql: string,
   policy: string,
   table: string,
-  action: 'select' | 'update',
+  action: 'select' | 'insert' | 'update',
 ): void {
   const block = policyBlock(sql, policy);
   assert.match(
@@ -57,19 +57,24 @@ function assertPolicyClauses(
     `${policy} must target ${table} FOR ${action.toUpperCase()}`,
   );
   assert.match(block, /TO authenticated/, `${policy} must be scoped TO authenticated`);
-  assert.match(
-    block,
-    /USING \(auth\.role\(\) = 'authenticated'\)/,
-    `${policy} must gate USING auth.role() = 'authenticated'`,
-  );
-  if (action === 'update') {
+  if (action !== 'insert') {
+    assert.match(
+      block,
+      /USING \([^)]*auth\.role\(\) = 'authenticated'[^)]*\)/,
+      `${policy} must gate USING auth.role() = 'authenticated'`,
+    );
+  }
+  if (action !== 'select') {
     // Without WITH CHECK a row could be written with values the SELECT policy
     // would not allow; here both clauses gate on Clerk auth.
     assert.match(
       block,
-      /WITH CHECK \(auth\.role\(\) = 'authenticated'\)/,
+      /WITH CHECK \([^)]*auth\.role\(\) = 'authenticated'[^)]*\)/,
       `${policy} must include WITH CHECK auth.role() = 'authenticated'`,
     );
+  }
+  if (action === 'insert') {
+    assert.doesNotMatch(block, /\bUSING \(/, `${policy} must not need a USING clause for INSERT`);
   }
   assert.doesNotMatch(block, /clinic_id/, `${policy} must not reference clinic_id`);
 }
@@ -152,4 +157,71 @@ END IF;
     () => assertPolicyClauses(synthetic, 'missing_clauses', 'dental_images', 'update'),
     /TO authenticated/,
   );
+});
+
+test('003 adds live-sync columns, reconciliation keys, and Clerk RLS idempotently', () => {
+  const sql = readFileSync(new URL('./003_live_sync.sql', import.meta.url), 'utf8');
+  const names = applyMigrationSql(sql);
+
+  const ddl = sql.match(/^(?:ALTER TABLE [^\n]+ ADD COLUMN|CREATE UNIQUE INDEX|CREATE TABLE)[\s\S]*?;$/gm) ?? [];
+  assert.ok(ddl.length > 0);
+  for (const statement of ddl) {
+    assert.match(statement, /IF NOT EXISTS/i, statement);
+  }
+
+  assert.doesNotMatch(sql, /\bpatients\b/, '003 must not touch the clinical patients table');
+  assert.doesNotMatch(sql, /CREATE TABLE[^\n]*patients\b/);
+  assert.doesNotMatch(sql, /ALTER TABLE\s+patients\b/);
+  assert.doesNotMatch(sql, /POLICY[^\n]*\bpatients\b/);
+
+  for (const expected of [
+    'dental_studies.legacy_study_unique',
+    'dental_images.legacy_image_id_unique',
+  ]) {
+    assert.ok(names.includes(expected), `${expected} unique index must exist`);
+  }
+
+  assert.match(
+    sql,
+    /ALTER TABLE dental_images ADD COLUMN IF NOT EXISTS image_date text;/,
+  );
+  assert.match(
+    sql,
+    /ALTER TABLE dental_images ADD COLUMN IF NOT EXISTS i_modify_date text;/,
+  );
+  assert.match(
+    sql,
+    /ALTER TABLE dental_images ADD COLUMN IF NOT EXISTS captured_by text DEFAULT \(auth\.jwt\(\) ->> 'sub'\);/,
+  );
+
+  const tables = {
+    studies: 'dental_studies',
+    images: 'dental_images',
+  } as const;
+  for (const kind of Object.keys(tables) as Array<keyof typeof tables>) {
+    assert.ok(
+      sql.includes(`ALTER TABLE ${tables[kind]} ENABLE ROW LEVEL SECURITY;`),
+      `${tables[kind]} must have RLS enabled`,
+    );
+    for (const action of ['select', 'insert', 'update'] as const) {
+      const policy = `live_${kind}_${action}`;
+      assert.ok(names.includes(policy), `${policy} must be created`);
+      assertPolicyClauses(sql, policy, tables[kind], action);
+      assert.ok(sql.includes(`DROP POLICY IF EXISTS ${policy} ON ${tables[kind]};`));
+      assert.ok(sql.includes(`policyname = '${policy}'`), `${policy} must be guarded`);
+    }
+  }
+
+  for (const action of ['insert', 'update'] as const) {
+    const policy = `live_diamond_xrays_${action}`;
+    assert.ok(names.includes(policy), `${policy} must be created`);
+    assertPolicyClauses(sql, policy, 'storage.objects', action);
+    assert.match(
+      policyBlock(sql, policy),
+      /bucket_id = 'diamond_xrays'/,
+      `${policy} must be scoped to diamond_xrays`,
+    );
+    assert.ok(sql.includes(`DROP POLICY IF EXISTS ${policy} ON storage.objects;`));
+    assert.ok(sql.includes(`policyname = '${policy}'`), `${policy} must be guarded`);
+  }
 });
