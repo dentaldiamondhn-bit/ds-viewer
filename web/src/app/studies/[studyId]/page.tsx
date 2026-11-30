@@ -9,7 +9,7 @@ import { normaliseAnnotations } from '../../../lib/ds-viewer/annotations.ts';
 import { openViewerDb } from '../../../lib/ds-viewer/db.ts';
 import { buildPatientHref, decodeRouteParam } from '../../../lib/ds-viewer/deeplinks.ts';
 import { flushPendingSync } from '../../../lib/ds-viewer/flushSync.ts';
-import { createDentalClient, getDentalSupabaseAccessToken } from '../../../lib/ds-viewer/supabase.ts';
+import { createDentalClient } from '../../../lib/ds-viewer/supabase.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../../lib/ds-viewer/sync.ts';
 import { queueAnnotationSave } from '../../../lib/ds-viewer/syncAnnotations.ts';
 import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../../lib/ds-viewer/types.ts';
@@ -108,8 +108,6 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
       if (!client) return;
       flushInFlight.current = true;
       try {
-        const token = await getDentalSupabaseAccessToken();
-        if (!token) return;
         // Failed writes stay queued for the next flush; never crash the page.
         try {
           await flushPendingSync(client, db);

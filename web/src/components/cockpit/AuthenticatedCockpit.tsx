@@ -3,7 +3,7 @@
 import { useAuth, UserButton } from '@clerk/nextjs';
 import { useEffect, useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
-import { createDentalClient, getDentalSupabaseAccessToken } from '../../lib/ds-viewer/supabase.ts';
+import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
 import { pullMetadata } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Cockpit from './Cockpit.tsx';
@@ -64,11 +64,6 @@ export default function AuthenticatedCockpit() {
       if (!isSignedIn) return offline('Sign in to sync metadata');
       const client = createDentalClient();
       if (!client) return offline('Supabase is not configured');
-
-      // A missing/rejected Clerk token would make the dental client fall back
-      // to an anon request; under authenticated-only RLS that returns zero rows.
-      const token = await getDentalSupabaseAccessToken();
-      if (!token) return offline('Clerk token unavailable — sign in again to sync');
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {

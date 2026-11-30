@@ -1,7 +1,6 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import ClerkSupabaseBridge from '../components/ClerkSupabaseBridge.tsx';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar.tsx';
 import { isLocalFixtureMode } from '../lib/ds-viewer/localMode.ts';
 import 'tailwindcss/tailwind.css';
@@ -72,7 +71,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       signInFallbackRedirectUrl="/"
       afterSignOutUrl="/sign-in"
     >
-      {shell(<ClerkSupabaseBridge />)}
+      {shell()}
     </ClerkProvider>
   );
 }

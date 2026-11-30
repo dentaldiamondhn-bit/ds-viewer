@@ -2,33 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import process from 'node:process';
-import {
-  createDentalClient,
-  getDentalSupabaseAccessToken,
-  registerDentalSupabaseTokenGetter,
-} from './supabase.ts';
-
-test('token getter round-trips and null clears it', async () => {
-  try {
-    registerDentalSupabaseTokenGetter(async () => 'clerk-token-123');
-    assert.equal(await getDentalSupabaseAccessToken(), 'clerk-token-123');
-    registerDentalSupabaseTokenGetter(null);
-    assert.equal(await getDentalSupabaseAccessToken(), null);
-  } finally {
-    registerDentalSupabaseTokenGetter(null);
-  }
-});
-
-test('a rejecting getter resolves to null without throwing', async () => {
-  try {
-    registerDentalSupabaseTokenGetter(async () => {
-      throw new Error('token refresh failed');
-    });
-    assert.equal(await getDentalSupabaseAccessToken(), null);
-  } finally {
-    registerDentalSupabaseTokenGetter(null);
-  }
-});
+import { createDentalClient } from './supabase.ts';
 
 test('createDentalClient returns null when Supabase env vars are absent', () => {
   const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -47,10 +21,11 @@ test('createDentalClient returns null when Supabase env vars are absent', () => 
   }
 });
 
-test('supabase.ts keeps the getter on globalThis with a refreshable accessToken', () => {
+test('createDentalClient does not attach a Clerk accessToken callback', () => {
   const source = readFileSync(new URL('./supabase.ts', import.meta.url), 'utf8');
-  assert.match(source, /globalThis/);
-  assert.match(source, /accessToken: async/);
+  assert.doesNotMatch(source, /accessToken/);
+  assert.match(source, /NEXT_PUBLIC_SUPABASE_URL/);
+  assert.match(source, /NEXT_PUBLIC_SUPABASE_ANON_KEY/);
 });
 
 test('env template documents every browser-visible variable without a service-role key', () => {
