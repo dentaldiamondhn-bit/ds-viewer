@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normaliseAnnotations } from './annotations.ts';
 import type { PendingSyncRecord, ViewerDatabase } from './db.ts';
-import { isProtectedLocalCapture } from './localCapture.ts';
+import { isProtectedLocalCapture } from './localCaptureGuard.ts';
 import type { ClinicImage, ClinicStudy } from './types.ts';
 
 /** PostgREST caps a single select; page below that cap so images are never truncated. */
@@ -165,10 +165,15 @@ async function fetchAllRows<T>(
   }
 }
 
+function legacyStudyKey(patient: number, study: number): string {
+  return `${patient}:${study}`;
+}
+
 /**
  * Mirror all RLS-visible metadata into Dexie. This selects columns only: no
- * Storage call and no JPEG bytes are ever fetched here. The metadata tables are
- * replaced atomically so a re-sync never leaves stale rows in the offline index.
+ * Storage call and no JPEG bytes are ever fetched here. Remote UUIDs are
+ * reconciled onto stable local keys so frames, the sync queue, and any held
+ * selection keep resolving after a pull.
  */
 export async function pullMetadata(
   client: SupabaseClient,
@@ -193,9 +198,8 @@ export async function pullMetadata(
     }
   }
 
-  // Pending annotations are the offline source of truth. Merge the newest
-  // snapshot per image back into the pulled rows so a sync cannot resurrect an
-  // older server copy; the queue itself stays intact for the later flush.
+  // Pending annotations and metadata patches are the offline source of truth.
+  // The queue itself stays intact for the later flush.
   const pending = await db.pendingSync.toArray();
   const latestByImage = new Map<string, PendingSyncRecord>();
   for (const record of pending) {
@@ -205,38 +209,116 @@ export async function pullMetadata(
     }
   }
 
-  const studies = studyRows.map(mapStudy).filter((study): study is ClinicStudy => study !== null);
-  const serverImages = imageRows
-    .map(mapImage)
-    .filter((image): image is ClinicImage => image !== null)
-    .map((image) => {
-      const record = latestByImage.get(image.imageId);
-      return record ? { ...image, annotations: record.annotations } : image;
-    });
+  const localStudyByRemote = new Map(
+    existingStudies.filter(study => study.remoteId).map(study => [study.remoteId!, study]),
+  );
+  const localStudyByLegacy = new Map(
+    existingStudies.map(study => [legacyStudyKey(study.legacyPatientId, study.legacyStudyId), study]),
+  );
 
-  // Local captures have no server row yet; keep the Dexie copy verbatim until
-  // the future upload path replaces `pendingSync` with a real record.
-  const localCaptures = existingImages.filter(isProtectedLocalCapture);
-  const protectedIds = new Set(localCaptures.map(image => image.imageId));
-  const images = [
-    ...serverImages.filter(image => !protectedIds.has(image.imageId)),
-    ...localCaptures,
-  ];
+  const mergedStudies: ClinicStudy[] = [];
+  for (const row of studyRows) {
+    if (typeof row.id !== 'string') continue;
+    const mapped = mapStudy(row);
+    if (!mapped) continue;
+    const local = localStudyByRemote.get(row.id)
+      ?? localStudyByLegacy.get(legacyStudyKey(mapped.legacyPatientId, mapped.legacyStudyId));
+    mergedStudies.push(local
+      ? { ...local, ...mapped, studyId: local.studyId, remoteId: row.id }
+      : { ...mapped, remoteId: row.id });
+  }
+
+  const mergedStudyIds = new Set(mergedStudies.map(study => study.studyId));
 
   // A capture's study may not exist on the server yet; keep its local parent so
   // the image remains reachable in the patient/study tree after the swap.
-  const localStudyIds = new Set(localCaptures.map(image => image.studyId));
-  const serverStudyIds = new Set(studies.map(study => study.studyId));
-  const retainedStudies = existingStudies.filter(
-    study => localStudyIds.has(study.studyId) && !serverStudyIds.has(study.studyId),
-  );
-  const mergedStudies = [...studies, ...retainedStudies];
+  const protectedLocals = existingImages.filter(isProtectedLocalCapture);
+  for (const localStudy of existingStudies) {
+    if (
+      protectedLocals.some(image => image.studyId === localStudy.studyId) &&
+      !mergedStudyIds.has(localStudy.studyId)
+    ) {
+      mergedStudies.push(localStudy);
+      mergedStudyIds.add(localStudy.studyId);
+    }
+  }
 
-  await db.transaction('rw', db.studies, db.images, async () => {
+  const studyIdByRemote = new Map<string, string>();
+  for (const study of mergedStudies) {
+    if (study.remoteId) studyIdByRemote.set(study.remoteId, study.studyId);
+  }
+
+  const localImageByRemote = new Map(
+    existingImages.filter(image => image.remoteId).map(image => [image.remoteId!, image]),
+  );
+  const localImageByLegacy = new Map(
+    existingImages.map(image => [image.legacyImageId, image]),
+  );
+
+  const mergedImages: ClinicImage[] = [];
+  for (const row of imageRows) {
+    if (typeof row.id !== 'string') continue;
+    const mapped = mapImage(row);
+    if (!mapped) continue;
+    const legacyId = Number(row.legacy_image_id);
+    const local = localImageByRemote.get(row.id)
+      ?? (Number.isFinite(legacyId) ? localImageByLegacy.get(legacyId) : undefined);
+
+    // A protected capture is the offline source of truth: skip the remote row.
+    if (local && isProtectedLocalCapture(local)) {
+      mergedImages.push(local);
+      continue;
+    }
+
+    const stableStudyId = local?.studyId
+      ?? studyIdByRemote.get(mapped.studyId)
+      ?? mapped.studyId;
+    mergedImages.push(local
+      ? { ...local, ...mapped, imageId: local.imageId, studyId: stableStudyId, remoteId: row.id }
+      : { ...mapped, studyId: stableStudyId, remoteId: row.id });
+  }
+
+  const mergedImageIds = new Set(mergedImages.map(image => image.imageId));
+  for (const local of protectedLocals) {
+    if (!mergedImageIds.has(local.imageId)) mergedImages.push(local);
+  }
+
+  const withPendingOverlay = mergedImages.map((image) => {
+    const record = latestByImage.get(image.imageId);
+    if (!record) return image;
+    const patch = record.metadataPatch;
+    return {
+      ...image,
+      annotations: record.annotations,
+      iComments: patch?.iComments ?? image.iComments,
+      tLocationRaw: patch?.tLocationRaw ?? image.tLocationRaw,
+      teethUniversal: patch?.teethUniversal ?? image.teethUniversal,
+      dentition: patch?.dentition ?? image.dentition,
+    };
+  });
+
+  // A remotely deleted, already-synced image has no offline value left to
+  // protect; drop only its refetchable bytes. The patients and pendingSync
+  // tables are never part of this swap.
+  const deletedBlobIds = withPendingOverlay
+    .filter(image => image.isDeleted && !isProtectedLocalCapture(image))
+    .map(image => image.imageId);
+
+  const swap = async () => {
     await db.studies.clear();
     await db.images.clear();
     await db.studies.bulkPut(mergedStudies);
-    await db.images.bulkPut(images);
-  });
-  return { studies: mergedStudies.length, images: images.length };
+    await db.images.bulkPut(withPendingOverlay);
+    for (const imageId of deletedBlobIds) {
+      await db.jpegs.delete(imageId);
+      await db.captureBlobs.delete(imageId);
+    }
+  };
+
+  if (deletedBlobIds.length > 0) {
+    await db.transaction('rw', db.studies, db.images, db.jpegs, db.captureBlobs, swap);
+  } else {
+    await db.transaction('rw', db.studies, db.images, swap);
+  }
+  return { studies: mergedStudies.length, images: withPendingOverlay.length };
 }
