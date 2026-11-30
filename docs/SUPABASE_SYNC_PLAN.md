@@ -413,10 +413,11 @@ Update `web/src/lib/ds-viewer/sync.ts` with these ordered rules:
   - Accept: verification mode is read-only; 100% of active objects return HEAD `200` with exact manifest byte length; `0` missing objects; `0` blobs newly uploaded for deleted rows; sampled/full hash comparisons report `0 mismatches`; `dental_studies`/`dental_images` totals match `baseline + migrated`; a separate read-only count confirms the clinical patient row count equals the accepted baseline.
   - Verified: `596` `dental_studies` and `4,249` `dental_images` (`238 + 358` and `1,761 + 2,488`); `2,245` objects verified in `diamond_xrays` with `0` missing, `0` length mismatches, and `0` SHA-256 sample mismatches across `25` sampled objects; `0` writes to `patients`. The accepted patient row count is `661` after a user-confirmed legitimate manual clinic addition.
 
-- [ ] **Gate 6 — Web outbox implementation**
+- [x] **Gate 6 — Web outbox implementation**
   - Add v3 Dexie stores, `syncStatus`, `remoteId`, `metadataPatch`, the rewritten guard, `captureSync.ts`, and conflict tests including reference-attachment on UUID adoption.
   - Run `npm test`, `npx tsc --noEmit`, and `npm run build` in `web/`.
   - Accept: new RED tests for every §3.3 rule turn GREEN; all existing tests remain green; typecheck and build exit 0.
+  - Verified: `247/247` web tests pass (`0` failures); `npx tsc --noEmit` and `npm run build` exit `0` on Next.js `15.5.29`; `0` `SUPABASE_SERVICE_ROLE_KEY` references in `web/src` or `.next`; `0` writes to `patients` or any non-DS-Viewer table (browser `.from()` targets only `dental_studies` and `dental_images`). Captures render from `captureBlobs` until the single-flight worker uploads them; stable Dexie `imageId`/`studyId` survive UUID reconciliation, and the cockpit drains on boot/online/visible-tab plus a manual **Retry sync**. Windows fixture byte drift was fixed by pinning `fixtures/calibration/*.json` to LF in `.gitattributes`.
 
 - [ ] **Gate 7 — Live offline/online rehearsal**
   - In a browser with clinic credentials: go offline, capture a radiograph, edit comments/TLocation/annotations, then go online.
