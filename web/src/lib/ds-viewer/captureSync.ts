@@ -94,8 +94,11 @@ export async function drainCaptureOutbox(
             {
               legacy_patient_id: String(study.legacyPatientId),
               legacy_study_id: String(study.legacyStudyId),
+              paciente_id: study.patientNo || String(study.legacyPatientId),
               patient_no: study.patientNo,
               patient_name: study.patientName,
+              study_number: `legacy-${study.legacyStudyId}`,
+              directory_name: String(study.legacyPatientId),
               actual_study_date: study.studyDate,
               s_alignment: String(study.sAlignment),
               s_description: study.sDescription,
