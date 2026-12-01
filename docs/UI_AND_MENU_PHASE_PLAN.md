@@ -17,7 +17,8 @@
 | 4 | Image Source Menu (Video Camera & SCAN / Panorama) | 4 | `[██████████] 100%` | done | gate passed |
 | 5 | Help Menu & Final Verification | 4 | `[██████████] 100%` | done | gate passed |
 | 6 | Legacy Cockpit & Viewport Parity | 5 | `[██████████] 100%` | done | gate passed |
-| 7 | New Patient / Study Creation Pipeline Fix | 3 | `[██████████] 100%` | done | gate passed |
+| 7 | Cockpit Viewport, FDI Default & Sensor Slot Parity | 6 | `[██████████] 100%` | done | gate passed |
+| 8 | New Patient / Study Creation Pipeline Fix | 3 | `[██████████] 100%` | done | gate passed |
 
 Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all pass in `web/`, plus `0` references to `SUPABASE_SERVICE_ROLE_KEY` and `0` `.from('patients')` writes in `web/src/**`.
 
@@ -88,15 +89,26 @@ Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all 
 | 6.5 | Remove `Search Patient ID, Last Name, First Name` input from Recent History sidebar; header shows total count `Recent History (N)` | `web/src/components/cockpit/PatientStudyTree.tsx` | — | source test asserts no search input; header shows `Recent History (` | [x] |
 | 6.6 | Glassmorphism retained across all modified chrome (toolbar, viewport, history) | `Toolbar.tsx`, `StudyGrid.tsx`, `StudyViewport.tsx`, `PatientStudyTree.tsx`, `layoutClasses.ts` | — | layout class test asserts glass tokens present | [x] |
 
-### Phase 7 — New Patient / Study Creation Pipeline Fix
+### Phase 7 — Cockpit Viewport, FDI Default & Sensor Slot Parity
 
 | # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
 |---|---|---|---|---|---|
-| 7.1 | `createLocalStudy()` writes new patient to local Dexie `patients` table (`firstName`, `lastName`, `patientNo`, `legacyPatientId`) alongside `db.studies`, with ISO `studyDate` so it sorts first in Recent History | `web/src/lib/ds-viewer/db.ts` | `db.patients` (local Dexie mirror only); `db.studies` | test asserts patient row exists in Dexie `patients` with correct fields | [x] |
-| 7.2 | `pullMetadata()` preserves local-only studies that have no Supabase counterpart (no `legacy_study_id` match in server rows); never wipes un-synced local studies | `web/src/lib/ds-viewer/sync.ts` | `db.studies` (Dexie mirror only); never Supabase `patients` | test asserts local-only study survives `pullMetadata` with server rows present | [x] |
-| 7.3 | `upsertStudyToSupabase()` sends only valid `dental_studies` columns (removed `paciente_id`, `study_number`, `directory_name`); stores returned UUID in `study.remoteId`; throws on Supabase error (loud surfacing, no silent swallow) | `web/src/lib/ds-viewer/db.ts` | `dental_studies` INSERT/UPSERT only (RLS: `live_studies_insert`); `0` writes to `patients` | test asserts payload has only valid columns; test asserts throws on Supabase error | [x] |
-| 7.4 | `NewPatientStudyModal.createStudy()` passes `firstName`/`lastName` to `createLocalStudy()`; surfaces Supabase error message visibly instead of false success toast; auto-selects new study after creation | `web/src/components/cockpit/NewPatientStudyModal.tsx` | `db.patients` (local Dexie), `db.studies` (local Dexie), `dental_studies` (Supabase upsert); `0` writes to `patients` table | test asserts error surfaces on Supabase rejection; test asserts new patient/study appears in Recent History | [x] |
-| 7.5 | Glassmorphism retained across New/Edit Patient/Study modals | `NewPatientStudyModal.tsx`, `EditPatientStudyModal.tsx` | — | layout/visual inspection via source test | [x] |
+| 7.1 | Remove unwanted vertical scroll in radiograph cockpit: 4×5 / multi-slot mount grid fits inside main viewport height using `h-full min-h-0`, `grid-rows-[repeat(var(--rows),minmax(0,1fr))]` and flex-fill tiles so all 20 slots are visible at once | `web/src/components/fmx/StudyGrid.tsx`, `web/src/components/cockpit/StudyViewport.tsx`, `web/src/components/cockpit/layoutClasses.ts` | `dental_images` read only; `0` writes to `patients` | `RADIOGRAPH_CARD_CLASSES` uses `lg:overflow-hidden` not `lg:overflow-y-auto`; StudyGrid grid uses `minmax(0, 1fr)` rows; grid div has `h-full min-h-0` | [x] |
+| 7.2 | Default odontogram chart notation to `FDI`: state initialized to `'fdi'` instead of `'universal'` so FDI is selected on initial load while manual switching to `CH` or `UNIVERSAL` still works | `web/src/components/cockpit/Cockpit.tsx` | `0` writes to Supabase; read-only display toggle | test or source asserts `useState<ToothNotation>('fdi')` | [x] |
+| 7.3 | Default Recent History patient list to collapsed: all patient group cards start collapsed on load, matching legacy Recent History behavior | `web/src/components/cockpit/PatientStudyTree.tsx` | `0` writes to Supabase; local UI state only | `collapsed` state initialized with all group keys | [x] |
+| 7.4 | Glassmorphism retained across all modified chrome (viewport, history, odontogram) | `StudyGrid.tsx`, `StudyViewport.tsx`, `PatientStudyTree.tsx`, `layoutClasses.ts` | — | layout class test asserts glass tokens present | [x] |
+| 7.5 | `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass; `0` `SUPABASE_SERVICE_ROLE_KEY` refs; `0` `.from('patients')` writes | `web/` all files | — | all three commands exit 0; grep audits return zero | [x] |
+| 7.6 | Update all progress bars & matrices in this doc to `[██████████] 100%` | `docs/UI_AND_MENU_PHASE_PLAN.md` | — | doc reflects 100% for all phases | [x] |
+
+### Phase 8 — New Patient / Study Creation Pipeline Fix
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 8.1 | `createLocalStudy()` writes new patient to local Dexie `patients` table (`firstName`, `lastName`, `patientNo`, `legacyPatientId`) alongside `db.studies`, with ISO `studyDate` so it sorts first in Recent History | `web/src/lib/ds-viewer/db.ts` | `db.patients` (local Dexie mirror only); `db.studies` | test asserts patient row exists in Dexie `patients` with correct fields | [x] |
+| 8.2 | `pullMetadata()` preserves local-only studies that have no Supabase counterpart (no `legacy_study_id` match in server rows); never wipes un-synced local studies | `web/src/lib/ds-viewer/sync.ts` | `db.studies` (Dexie mirror only); never Supabase `patients` | test asserts local-only study survives `pullMetadata` with server rows present | [x] |
+| 8.3 | `upsertStudyToSupabase()` sends only valid `dental_studies` columns (removed `paciente_id`, `study_number`, `directory_name`); stores returned UUID in `study.remoteId`; throws on Supabase error (loud surfacing, no silent swallow) | `web/src/lib/ds-viewer/db.ts` | `dental_studies` INSERT/UPSERT only (RLS: `live_studies_insert`); `0` writes to `patients` | test asserts payload has only valid columns; test asserts throws on Supabase error | [x] |
+| 8.4 | `NewPatientStudyModal.createStudy()` passes `firstName`/`lastName` to `createLocalStudy()`; surfaces Supabase error message visibly instead of false success toast; auto-selects new study after creation | `web/src/components/cockpit/NewPatientStudyModal.tsx` | `db.patients` (local Dexie), `db.studies` (local Dexie), `dental_studies` (Supabase upsert); `0` writes to `patients` table | test asserts error surfaces on Supabase rejection; test asserts new patient/study appears in Recent History | [x] |
+| 8.5 | Glassmorphism retained across New/Edit Patient/Study modals | `NewPatientStudyModal.tsx`, `EditPatientStudyModal.tsx` | — | layout/visual inspection via source test | [x] |
 
 ---
 

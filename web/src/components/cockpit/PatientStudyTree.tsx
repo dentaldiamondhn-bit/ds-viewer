@@ -30,12 +30,12 @@ export default function PatientStudyTree({
   onQueryChange,
   onSelectStudy,
 }: PatientStudyTreeProps) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const pinned = useMemo(() => new Set(fixtureStudyIds), [fixtureStudyIds.join('|')]);
   const groups = useMemo(
     () => filterPatientTree(buildPatientTree(studies, fixtureStudyIds, reverseOrder), query),
     [studies, fixtureStudyIds.join('|'), reverseOrder, query],
   );
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set(groups.map(group => group.key)));
+  const pinned = useMemo(() => new Set(fixtureStudyIds), [fixtureStudyIds.join('|')]);
 
   function toggleGroup(key: string) {
     setCollapsed((current) => {

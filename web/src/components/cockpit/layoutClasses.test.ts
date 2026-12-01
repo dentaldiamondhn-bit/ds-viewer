@@ -135,7 +135,7 @@ test('scroll class contracts pin the odontogram and isolate radiograph scrolling
   assertClasses(WORKSTATION_CLASSES, ['lg:min-h-0']);
   assertClasses(STUDY_VIEWPORT_EMPTY_CLASSES, ['lg:min-h-0', 'lg:flex-1', 'lg:overflow-y-auto']);
   assertClasses(STUDY_VIEWPORT_CLASSES, ['lg:min-h-0', 'lg:flex-1']);
-  assertClasses(RADIOGRAPH_CARD_CLASSES, ['lg:min-h-0', 'lg:flex-1', 'lg:overflow-y-auto']);
+  assertClasses(RADIOGRAPH_CARD_CLASSES, ['lg:min-h-0', 'lg:flex-1', 'lg:overflow-hidden']);
 });
 
 test('scroll class contracts isolate inspector scrolling without trapping mobile flow', () => {

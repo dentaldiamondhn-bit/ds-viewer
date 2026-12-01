@@ -61,7 +61,7 @@ export default function Cockpit({
   const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [notation, setNotation] = useState<ToothNotation>('universal');
+  const [notation, setNotation] = useState<ToothNotation>('fdi');
   const [dentition, setDentition] = useState<Dentition>('permanent');
   const [toothOverrides, setToothOverrides] = useState<Record<string, string>>({});
   const [annotationOverrides, setAnnotationOverrides] = useState<Record<string, ImageAnnotations>>({});

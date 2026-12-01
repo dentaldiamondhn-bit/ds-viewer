@@ -29,7 +29,7 @@ export default function StudyGrid({
   const tileAspect = tileLayout ? 'aspect-square' : 'aspect-[4/3]';
   const gridStyle: CSSProperties | undefined = responsive ? undefined : {
     gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`,
-    gridTemplateRows: `repeat(${layout.rows}, auto)`,
+    gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
   };
 
   return (
@@ -40,9 +40,7 @@ export default function StudyGrid({
         </p>
       ) : (
         <div
-          className={`mt-4 grid ${tileLayout ? 'gap-2' : 'gap-3'} ${
-            responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''
-          }`}
+          className={`mt-4 grid h-full min-h-0 ${tileLayout ? 'gap-2' : 'gap-3'} ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
           style={gridStyle}
         >
           {slots.map((slot, index) => {
