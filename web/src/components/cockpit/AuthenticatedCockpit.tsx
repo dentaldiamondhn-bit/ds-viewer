@@ -35,7 +35,7 @@ function syncMessage(state: SyncState): string {
 /** Signed-in shell: mirrors RLS-visible metadata before rendering the cockpit. */
 export default function AuthenticatedCockpit() {
   const { isLoaded, isSignedIn } = useAuth();
-  const outbox = useCaptureOutbox(isSignedIn === true);
+  const outbox = useCaptureOutbox(true);
   const [sync, setSync] = useState<SyncState>({ kind: 'idle' });
   const [refreshKey, setRefreshKey] = useState(0);
   const [studies, setStudies] = useState<ClinicStudy[]>([]);

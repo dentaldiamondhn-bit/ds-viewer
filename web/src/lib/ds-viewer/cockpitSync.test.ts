@@ -32,7 +32,7 @@ test('capture outbox hook drains on boot when auth becomes ready', () => {
 
 test('authenticated cockpit threads the capture outbox into the cockpit', () => {
   const text = cockpit();
-  assert.ok(text.includes('useCaptureOutbox(isSignedIn === true)'));
+  assert.ok(text.includes('useCaptureOutbox(true)'));
   assert.ok(text.includes('outbox={{'), 'AuthenticatedCockpit must pass the outbox to Cockpit');
   assert.match(text, /pending/);
   assert.match(text, /failed/);
