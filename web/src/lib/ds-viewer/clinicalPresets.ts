@@ -80,7 +80,10 @@ export function applyClinicalPreset(
 ): ImageAnnotations {
   return {
     ...annotations,
-    presets: [...annotations.presets, { ...preset }],
+    presets: [
+      ...annotations.presets,
+      { ...preset, id: `${preset.name}-${Date.now()}-${Math.random().toString(36).slice(2)}` },
+    ],
   };
 }
 

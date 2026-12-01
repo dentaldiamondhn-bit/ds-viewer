@@ -50,6 +50,9 @@ export interface EnhancementPreset {
   clahe: boolean;
   sharpen: boolean;
   invert: boolean;
+  /** Unique id assigned when a preset is applied to an image, so duplicate
+   *  names (e.g. "Original" applied twice) never collide as React keys. */
+  id?: string;
 }
 
 export interface ImageAnnotations {

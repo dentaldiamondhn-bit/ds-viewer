@@ -738,7 +738,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
           </button>
           {annotations.presets.map(preset => (
             <button
-              key={preset.name}
+              key={preset.id ?? preset.name}
               type="button"
               onClick={() => applyPreset(preset)}
               className="rounded-lg bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent"
