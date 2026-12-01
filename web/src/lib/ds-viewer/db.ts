@@ -32,8 +32,10 @@ export interface CaptureBlobRecord {
 
 export interface CaptureOutboxRecord {
   id: string;
-  kind: 'capture' | 'soft-delete';
-  imageId: string;
+  kind: 'capture' | 'soft-delete' | 'study-create' | 'study-update' | 'study-delete';
+  /** Only set for `capture`/`soft-delete` kinds; undefined for study operations. */
+  imageId?: string;
+  /** The study to upsert/soft-delete for study operations. */
   study: ClinicStudy | null;
   status: 'queued' | 'in-flight' | 'failed';
   attempts: number;
@@ -210,6 +212,8 @@ export async function createLocalStudy(
     sComments: input.sComments ?? '',
     isDeleted: false,
     remoteId: input.remoteId,
+    pendingSync: input.pendingSync,
+    syncStatus: input.syncStatus,
   };
   await db.transaction('rw', db.studies, db.patients, async () => {
     await db.studies.put(study);

@@ -1,9 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { openViewerDb, createLocalStudy } from '../../lib/ds-viewer/db.ts';
-import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
-import { upsertStudyToSupabase } from '../../lib/ds-viewer/db.ts';
+import { openViewerDb, createLocalStudy, type CaptureOutboxRecord } from '../../lib/ds-viewer/db.ts';
+import { requestCaptureOutboxDrain } from '../../lib/ds-viewer/captureSync.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import type { CockpitMode } from './Toolbar.actions.ts';
 import DentalSeriesSelector, { seriesLabel } from './DentalSeriesSelector.tsx';
@@ -81,38 +80,42 @@ export default function NewPatientStudyModal({
       sDescription,
       sComments: '',
       isDeleted: false,
+      pendingSync: true,
+      syncStatus: 'pending',
     };
-
-    let client = createDentalClient();
-    let remoteId: string | undefined;
-    if (mode === 'remote' && client) {
-      try {
-        const id = await upsertStudyToSupabase(client, {
-          ...study,
-          studyId: `local-${legacyPatientId}-${legacyStudyId}`,
-        });
-        if (id) remoteId = id;
-      } catch (cause) {
-        const message = cause instanceof Error ? cause.message : 'Supabase sync failed';
-        setMessage(`Study created locally but not yet synced — ${message}`);
-      }
-    }
 
     const db = openViewerDb();
     const created = await createLocalStudy(
       db,
-      {
-        ...study,
-        remoteId,
-        firstName,
-        lastName,
-      },
+      { ...study, firstName, lastName },
     );
+
+    // Queue a durable outbox job so the study is upserted to Supabase
+    // even if the network is unavailable right now. The drain retries
+    // with exponential backoff until it succeeds.
+    if (mode === 'remote') {
+      const now = Date.now();
+      const job: CaptureOutboxRecord = {
+        id: `study-create:${created.studyId}`,
+        kind: 'study-create',
+        imageId: undefined,
+        study: created,
+        status: 'queued',
+        attempts: 0,
+        nextAttemptAt: now,
+        lastError: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.syncOutbox.put(job);
+      void requestCaptureOutboxDrain();
+    }
+
     setSaving(false);
     setMessage(
-      mode === 'remote' && remoteId
-        ? 'Study created and synced to the workstation.'
-        : 'Study created locally; queued for sync.',
+      mode === 'remote'
+        ? 'Study created locally; queued for sync.'
+        : 'Study created locally.',
     );
     onStudyCreated(created);
   }

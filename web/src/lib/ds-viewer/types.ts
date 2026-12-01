@@ -22,6 +22,9 @@ export interface ClinicStudy {
   isDeleted: boolean;
   /** Supabase UUID; the stable `studyId` Dexie key never changes. */
   remoteId?: string;
+  /** Set on studies that exist only locally until their first upsert to Supabase. */
+  pendingSync?: boolean;
+  syncStatus?: SyncStatus;
 }
 
 export interface Calibration {

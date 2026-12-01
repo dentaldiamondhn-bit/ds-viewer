@@ -4,7 +4,7 @@ import { useAuth, UserButton } from '@clerk/nextjs';
 import { useEffect, useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
 import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
-import { pullMetadata } from '../../lib/ds-viewer/sync.ts';
+import { pullMetadata, subscribeToRealtimeSync } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Cockpit from './Cockpit.tsx';
 import { useCaptureOutbox } from './useCaptureOutbox.ts';
@@ -93,6 +93,21 @@ export default function AuthenticatedCockpit() {
       cancelled = true;
     };
   }, [isLoaded, isSignedIn, refreshKey]);
+
+  // Subscribe to Realtime changes on dental_studies and dental_images.
+  // Merges remote changes into Dexie and refreshes the cockpit state live.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const client = createDentalClient();
+    if (!client) return;
+    const db = openViewerDb();
+    const cleanup = subscribeToRealtimeSync(client, db, () => {
+      setRefreshKey((key) => key + 1);
+    });
+    return () => {
+      cleanup();
+    };
+  }, [isLoaded, isSignedIn]);
 
   return (
     <div className="relative">

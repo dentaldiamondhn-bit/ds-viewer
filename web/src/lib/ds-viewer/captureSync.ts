@@ -53,7 +53,7 @@ export async function drainCaptureOutbox(
     await db.syncOutbox.update(job.id, { status: 'in-flight', updatedAt: now() });
 
     try {
-      const image = await db.images.get(job.imageId);
+      const image = await db.images.get(job.imageId!);
       if (!image) throw new Error('capture image is missing locally');
 
       if (job.kind === 'soft-delete') {
@@ -67,6 +67,67 @@ export async function drainCaptureOutbox(
         if (deleteError) throw deleteError;
         await db.transaction('rw', db.images, db.syncOutbox, async () => {
           await db.images.update(image.imageId, {
+            isDeleted: true,
+            syncStatus: 'synced' as const,
+            pendingSync: false,
+          });
+          await db.syncOutbox.delete(job.id);
+        });
+        result.pushed += 1;
+        continue;
+      }
+
+      if (job.kind === 'study-create' || job.kind === 'study-update') {
+        const study = job.study;
+        if (!study) throw new Error('study is missing locally');
+        const { data, error } = await client
+          .from('dental_studies')
+          .upsert(
+            {
+              legacy_patient_id: String(study.legacyPatientId),
+              legacy_study_id: String(study.legacyStudyId),
+              patient_no: study.patientNo,
+              patient_name: study.patientName,
+              actual_study_date: study.studyDate,
+              s_alignment: String(study.sAlignment),
+              s_description: study.sDescription,
+              s_comments: study.sComments,
+              is_deleted: study.isDeleted,
+            },
+            { onConflict: 'legacy_patient_id,legacy_study_id' },
+          )
+          .select('id')
+          .single();
+        if (error) throw error;
+        if (!data || typeof (data as { id?: unknown }).id !== 'string') {
+          throw new Error('study upsert did not return an id');
+        }
+        const remoteId = (data as { id: string }).id;
+        await db.transaction('rw', db.studies, db.syncOutbox, async () => {
+          await db.studies.update(study.studyId, {
+            remoteId,
+            syncStatus: 'synced' as const,
+            pendingSync: false,
+          });
+          await db.syncOutbox.delete(job.id);
+        });
+        result.pushed += 1;
+        continue;
+      }
+
+      if (job.kind === 'study-delete') {
+        const study = job.study;
+        if (!study) throw new Error('study is missing locally');
+        const { error: deleteError } = await client
+          .from('dental_studies')
+          .update({ is_deleted: true })
+          .eq(
+            study.remoteId ? 'id' : 'legacy_study_id',
+            study.remoteId ?? String(study.legacyStudyId),
+          );
+        if (deleteError) throw deleteError;
+        await db.transaction('rw', db.studies, db.syncOutbox, async () => {
+          await db.studies.update(study.studyId, {
             isDeleted: true,
             syncStatus: 'synced' as const,
             pendingSync: false,
@@ -174,7 +235,7 @@ export async function drainCaptureOutbox(
     } catch (cause) {
       const attempts = job.attempts + 1;
       await db.transaction('rw', db.images, db.syncOutbox, async () => {
-        await db.images.update(job.imageId, { syncStatus: 'failed', pendingSync: true });
+        await db.images.update(job.imageId!, { syncStatus: 'failed', pendingSync: true });
         await db.syncOutbox.update(job.id, {
           status: 'failed',
           attempts,

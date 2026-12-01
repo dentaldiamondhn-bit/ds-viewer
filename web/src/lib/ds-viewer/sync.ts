@@ -336,3 +336,128 @@ export async function pullMetadata(
   }
   return { studies: mergedStudies.length, images: withPendingOverlay.length };
 }
+
+/**
+ * Subscribe to Realtime changes on dental_studies and dental_images.
+ * Merges remote INSERT/UPDATE/DELETE changes into the local Dexie mirror
+ * while protecting un-synced local edits (pendingSync === true).
+ * Returns a cleanup function that unsubscribes the channel.
+ * Degrades gracefully when Realtime is not enabled on the tables.
+ */
+export function subscribeToRealtimeSync(
+  client: SupabaseClient,
+  db: ViewerDatabase,
+  onChange: () => void,
+): () => void {
+  const channel = client.channel('ds-viewer-live-sync');
+
+  channel
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'dental_studies' },
+      async (payload) => {
+        await handleStudyRealtimeChange(db, payload, onChange);
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'dental_images' },
+      async (payload) => {
+        await handleImageRealtimeChange(db, payload, onChange);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    channel.unsubscribe();
+  };
+}
+
+async function handleStudyRealtimeChange(
+  db: ViewerDatabase,
+  payload: any,
+  onChange: () => void,
+): Promise<void> {
+  const record = payload.new ?? payload.old;
+  if (!record) return;
+
+  const studyId = record.id;
+  const existing = await db.studies.get(studyId);
+  if (existing?.pendingSync) return; // Protect un-synced local edits
+
+  const study: ClinicStudy = {
+    studyId,
+    clinicId: record.clinic_id ?? '',
+    legacyPatientId: Number(record.legacy_patient_id),
+    legacyStudyId: Number(record.legacy_study_id),
+    patientNo: record.patient_no ?? '',
+    patientName: record.patient_name ?? '',
+    studyDate: record.actual_study_date ?? record.study_date ?? '',
+    sAlignment: Number(record.s_alignment) || 0,
+    sDescription: record.s_description ?? '',
+    sComments: record.s_comments ?? '',
+    isDeleted: record.is_deleted ?? false,
+    remoteId: record.id,
+    pendingSync: false,
+    syncStatus: 'synced',
+  };
+
+  if (payload.event === 'DELETE') {
+    await db.studies.update(studyId, {
+      isDeleted: true,
+      syncStatus: 'synced',
+      pendingSync: false,
+    });
+  } else {
+    await db.studies.put(study);
+  }
+  onChange();
+}
+
+async function handleImageRealtimeChange(
+  db: ViewerDatabase,
+  payload: any,
+  onChange: () => void,
+): Promise<void> {
+  const record = payload.new ?? payload.old;
+  if (!record) return;
+
+  const imageId = record.id;
+  const existing = await db.images.get(imageId);
+  if (existing?.pendingSync) return; // Protect un-synced local edits
+
+  const image: ClinicImage = {
+    imageId,
+    studyId: record.study_id,
+    clinicId: record.clinic_id ?? '',
+    legacyImageId: Number(record.legacy_image_id),
+    iArrayPos: record.i_array_pos ?? null,
+    tLocationRaw: record.t_location_raw ?? '',
+    teethUniversal: Array.isArray(record.teeth_universal)
+      ? record.teeth_universal.filter(Number.isFinite)
+      : [],
+    dentition: record.dentition === 'legacy-deciduous' ? 'legacy-deciduous' : 'permanent',
+    iComments: record.i_comments ?? '',
+    acquireMode: record.acquire_mode ?? null,
+    isDeleted: record.is_deleted ?? false,
+    annotations: record.annotations_json
+      ? record.annotations_json
+      : { calibration: null, rulerLines: [], presets: [] },
+    storagePath: record.image_path ?? '',
+    publicUrl: record.public_url ?? null,
+    remoteId: record.id,
+    pendingSync: false,
+    syncStatus: 'synced',
+  };
+
+  if (payload.event === 'DELETE') {
+    await db.images.update(imageId, {
+      isDeleted: true,
+      syncStatus: 'synced',
+      pendingSync: false,
+    });
+  } else {
+    await db.images.put(image);
+  }
+  onChange();
+}

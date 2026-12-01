@@ -1,9 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { openViewerDb, softDeleteStudy } from '../../lib/ds-viewer/db.ts';
-import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
-import { softDeleteRecordsInSupabase } from '../../lib/ds-viewer/db.ts';
+import { openViewerDb, softDeleteStudy, type CaptureOutboxRecord } from '../../lib/ds-viewer/db.ts';
+import { requestCaptureOutboxDrain } from '../../lib/ds-viewer/captureSync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import type { CockpitMode } from './Toolbar.actions.ts';
 
@@ -37,24 +36,59 @@ export default function DeleteStudyModal({
 
   async function performSoftDelete(): Promise<void> {
     const db = openViewerDb();
-    let client = createDentalClient();
 
     try {
       // Local Dexie mirror first: study + all its images are soft-deleted.
       await softDeleteStudy(db, study.studyId);
 
-      if (mode === 'remote' && client) {
-        try {
-          await softDeleteRecordsInSupabase(client, study, legacyImageIds);
-        } catch (cause) {
-          setMessage(
-            `Soft-deleted locally but not yet synced to Supabase — ${cause instanceof Error ? cause.message : 'sync failed'}.`,
-          );
+      if (mode === 'remote') {
+        const now = Date.now();
+
+        // Queue a study-delete job so the study is marked is_deleted on Supabase.
+        if (study.remoteId) {
+          const studyJob: CaptureOutboxRecord = {
+            id: `study-delete:${study.studyId}`,
+            kind: 'study-delete',
+            imageId: undefined,
+            study,
+            status: 'queued',
+            attempts: 0,
+            nextAttemptAt: now,
+            lastError: null,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await db.syncOutbox.put(studyJob);
         }
+
+        // Queue image soft-delete jobs for synced images only.
+        for (const image of images) {
+          if (image.remoteId) {
+            const imageJob: CaptureOutboxRecord = {
+              id: `image-delete:${image.imageId}`,
+              kind: 'soft-delete',
+              imageId: image.imageId,
+              study,
+              status: 'queued',
+              attempts: 0,
+              nextAttemptAt: now,
+              lastError: null,
+              createdAt: now,
+              updatedAt: now,
+            };
+            await db.syncOutbox.put(imageJob);
+          }
+        }
+
+        void requestCaptureOutboxDrain();
       }
 
       setSaving(false);
-      setMessage(mode === 'remote' ? 'Study and its images are soft-deleted.' : 'Study soft-deleted locally.');
+      setMessage(
+        mode === 'remote'
+          ? 'Study and its images soft-deleted locally; queued for sync.'
+          : 'Study and its images soft-deleted locally.',
+      );
       onStudyDeleted();
     } catch (cause) {
       setSaving(false);

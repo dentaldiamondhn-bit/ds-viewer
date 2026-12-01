@@ -1,9 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { openViewerDb } from '../../lib/ds-viewer/db.ts';
-import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
-import { upsertStudyToSupabase } from '../../lib/ds-viewer/db.ts';
+import { openViewerDb, type CaptureOutboxRecord } from '../../lib/ds-viewer/db.ts';
+import { requestCaptureOutboxDrain } from '../../lib/ds-viewer/captureSync.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import type { CockpitMode } from './Toolbar.actions.ts';
 import DentalSeriesSelector, { seriesLabel } from './DentalSeriesSelector.tsx';
@@ -45,23 +44,39 @@ export default function EditPatientStudyModal({
       sDescription,
       sComments,
       sAlignment,
+      pendingSync: true,
+      syncStatus: 'pending',
     };
-
-    let client = createDentalClient();
-    if (mode === 'remote' && client) {
-      try {
-        await upsertStudyToSupabase(client, next);
-      } catch (cause) {
-        setMessage(
-          `Saved locally but not yet synced to Supabase — ${cause instanceof Error ? cause.message : 'sync failed'}.`,
-        );
-      }
-    }
 
     const db = openViewerDb();
     await db.studies.put(next);
+
+    // Queue a durable outbox job so the study edit is upserted to Supabase
+    // even if the network is unavailable right now.
+    if (mode === 'remote') {
+      const now = Date.now();
+      const job: CaptureOutboxRecord = {
+        id: `study-update:${next.studyId}`,
+        kind: 'study-update',
+        imageId: undefined,
+        study: next,
+        status: 'queued',
+        attempts: 0,
+        nextAttemptAt: now,
+        lastError: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.syncOutbox.put(job);
+      void requestCaptureOutboxDrain();
+    }
+
     setSaving(false);
-    setMessage(mode === 'remote' ? 'Study updated and synced.' : 'Study updated locally.');
+    setMessage(
+      mode === 'remote'
+        ? 'Study updated locally; queued for sync.'
+        : 'Study updated locally.',
+    );
     onStudyUpdated(next);
   }
 
