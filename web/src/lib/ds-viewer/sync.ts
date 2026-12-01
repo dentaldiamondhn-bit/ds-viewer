@@ -334,7 +334,10 @@ export async function pullMetadata(
   } else {
     await db.transaction('rw', db.studies, db.images, swap);
   }
-  return { studies: mergedStudies.filter(study => !study.isDeleted).length, images: withPendingOverlay.filter(image => !image.isDeleted).length };
+  return {
+    studies: studyRows.filter(row => row.is_deleted !== true).length,
+    images: imageRows.filter(row => row.is_deleted !== true).length,
+  };
 }
 
 /**

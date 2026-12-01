@@ -254,8 +254,9 @@ test('pullMetadata still swaps rows when the server returns metadata', async () 
   const { client } = fakeClient([serverStudyRow], [serverImageRow]);
 
   // old-study has no images and no server counterpart by legacy key, so it is
-  // preserved as a local-only study (new behavior per rule 5b).
-  assert.deepEqual(await pullMetadata(client, db), { studies: 2, images: 1 });
+  // preserved as a local-only study (new behavior per rule 5b). The count
+  // reflects server rows only, matching Supabase exactly.
+  assert.deepEqual(await pullMetadata(client, db), { studies: 1, images: 1 });
   assert.deepEqual([...studyRows.keys()], ['s-1', 'old-study']);
   assert.deepEqual([...imageRows.keys()], ['i-1']);
   assert.deepEqual(writes, [
@@ -277,8 +278,9 @@ test('pullMetadata preserves a pending local capture across the server swap', as
   const { client } = fakeClient([serverStudyRow], [serverImageRow]);
 
   // old-study has no images and no server counterpart by legacy key, so it is
-  // preserved as a local-only study (new behavior per rule 5b).
-  assert.deepEqual(await pullMetadata(client, db), { studies: 2, images: 2 });
+  // preserved as a local-only study (new behavior per rule 5b). The count
+  // reflects server rows only, matching Supabase exactly.
+  assert.deepEqual(await pullMetadata(client, db), { studies: 1, images: 1 });
   assert.deepEqual([...imageRows.keys()], ['i-1', 'local-1']);
   assert.deepEqual(imageRows.get('local-1'), localCapture);
   assert.deepEqual(writes, [
@@ -306,7 +308,8 @@ test('pullMetadata keeps the study that owns a pending local capture', async () 
   });
   const { client } = fakeClient([serverStudyRow], [serverImageRow]);
 
-  assert.deepEqual(await pullMetadata(client, db), { studies: 2, images: 2 });
+  // Count reflects server rows only, matching Supabase exactly.
+  assert.deepEqual(await pullMetadata(client, db), { studies: 1, images: 1 });
   assert.deepEqual([...studyRows.keys()], ['s-1', 'local-study']);
   assert.deepEqual([...imageRows.keys()], ['i-1', 'local-1']);
 });
