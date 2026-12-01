@@ -4,7 +4,7 @@ import { useAuth, UserButton } from '@clerk/nextjs';
 import { useEffect, useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
 import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
-import { pullMetadata, subscribeToRealtimeSync } from '../../lib/ds-viewer/sync.ts';
+import { pullMetadata, subscribeToRealtimeSync, filterVisibleStudies, filterVisibleImages } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Cockpit from './Cockpit.tsx';
 import { useCaptureOutbox } from './useCaptureOutbox.ts';
@@ -12,7 +12,7 @@ import { useCaptureOutbox } from './useCaptureOutbox.ts';
 type SyncState =
   | { kind: 'idle' | 'syncing' }
   | { kind: 'offline'; reason: string }
-  | { kind: 'synced'; studies: number; images: number }
+  | { kind: 'synced'; studies: number; images: number; pending: number; failed: number }
   | { kind: 'error'; reason: string };
 
 function syncMessage(state: SyncState): string {
@@ -20,6 +20,9 @@ function syncMessage(state: SyncState): string {
     case 'syncing':
       return 'Syncing study metadata…';
     case 'synced':
+      if (state.pending > 0 || state.failed > 0) {
+        return `${state.studies} studies · ${state.pending} pending${state.failed > 0 ? ` · ${state.failed} failed` : ''}`;
+      }
       return `Synced ${state.studies} studies and ${state.images} images`;
     case 'offline':
     case 'error':
@@ -67,16 +70,25 @@ export default function AuthenticatedCockpit() {
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {
-        const counts = await pullMetadata(client, openViewerDb());
+        await pullMetadata(client, openViewerDb());
         const db = openViewerDb();
         const [storedStudies, storedImages] = await Promise.all([
           db.studies.toArray(),
           db.images.toArray(),
         ]);
         if (cancelled) return;
+        // Compute counts from local Dexie mirror, filtering soft-deleted studies/images.
+        const visibleStudies = studies.filter((s) => !s.isDeleted);
+        const visibleImages = storedImages.filter((i) => !i.isDeleted);
         setStudies(storedStudies);
         setImages(storedImages);
-        setSync({ kind: 'synced', ...counts });
+        setSync({
+          kind: 'synced',
+          studies: visibleStudies.length,
+          images: visibleImages.length,
+          pending: outbox.pending,
+          failed: outbox.failed,
+        });
       } catch (cause) {
         if (!cancelled) {
           setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'metadata sync failed' });

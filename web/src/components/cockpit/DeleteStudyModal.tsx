@@ -44,8 +44,13 @@ export default function DeleteStudyModal({
       if (mode === 'remote') {
         const now = Date.now();
 
-        // Queue a study-delete job so the study is marked is_deleted on Supabase.
-        if (study.remoteId) {
+        // If the study was created locally and never synced (no remoteId),
+        // cancel its pending study-create outbox job instead of queueing a
+        // study-delete for a nonexistent remote row.
+        if (!study.remoteId) {
+          await db.syncOutbox.delete(`study-create:${study.studyId}`);
+        } else {
+          // Queue a study-delete job so the study is marked is_deleted on Supabase.
           const studyJob: CaptureOutboxRecord = {
             id: `study-delete:${study.studyId}`,
             kind: 'study-delete',
