@@ -565,10 +565,10 @@ export default function SensorCapturePanel({
                             : 'border-slate-500/40 bg-slate-950/40 text-clinical-muted'
                       }`}
                       onClick={() => setSelectedSlot(slot)}
-                      aria-label={`Slot ${slot}${occupied ? ', occupied' : ''}${selected ? ', selected' : ''}`}
+                      aria-label={`Slot ${slot + 1}${occupied ? ', occupied' : ''}${selected ? ', selected' : ''}`}
                       aria-pressed={selected}
                     >
-                      {slot}
+                      {slot + 1}
                     </button>
                   );
                 })}
@@ -653,7 +653,7 @@ export default function SensorCapturePanel({
             <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap justify-center gap-2 text-[0.7rem] text-slate-100">
               <span className="rounded-md bg-slate-900/80 px-2 py-1">F34 {sliders.f34}</span>
               <span className="rounded-md bg-slate-900/80 px-2 py-1">F38 {sliders.f38}</span>
-              <span className="rounded-md bg-slate-900/80 px-2 py-1">Slot {selectedSlot}</span>
+              <span className="rounded-md bg-slate-900/80 px-2 py-1">Slot {selectedSlot + 1}</span>
               <span className="rounded-md bg-slate-900/80 px-2 py-1">{layout.label}</span>
             </div>
           </div>

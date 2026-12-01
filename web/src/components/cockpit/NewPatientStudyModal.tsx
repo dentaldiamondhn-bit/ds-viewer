@@ -44,7 +44,7 @@ export default function NewPatientStudyModal({
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [sDescription, setSDescription] = useState('');
-  const [sAlignment, setSAlignment] = useState(2);
+  const [sAlignment, setSAlignment] = useState(20);
   const [lastAutoFilledLabel, setLastAutoFilledLabel] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
@@ -55,7 +55,7 @@ export default function NewPatientStudyModal({
       setFirstName('');
       setLastName('');
       setSDescription('');
-      setSAlignment(2);
+      setSAlignment(20);
       setLastAutoFilledLabel(null);
     }
   }, [modeKind]);

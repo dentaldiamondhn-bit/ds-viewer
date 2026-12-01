@@ -34,11 +34,11 @@ export default function PatientStudyTree({
     () => filterPatientTree(buildPatientTree(studies, fixtureStudyIds, reverseOrder), query),
     [studies, fixtureStudyIds.join('|'), reverseOrder, query],
   );
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set(groups.map(group => group.key)));
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set());
   const pinned = useMemo(() => new Set(fixtureStudyIds), [fixtureStudyIds.join('|')]);
 
   function toggleGroup(key: string) {
-    setCollapsed((current) => {
+    setExpandedIds((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -57,13 +57,13 @@ export default function PatientStudyTree({
 
       <div className={HISTORY_LIST_CLASSES}>
         {groups.map((group) => {
-          const isCollapsed = collapsed.has(group.key);
+          const isExpanded = expandedIds.has(group.key);
           return (
             <div key={group.key}>
               <button
                 type="button"
                 onClick={() => toggleGroup(group.key)}
-                aria-expanded={!isCollapsed}
+                aria-expanded={isExpanded}
                 className="ds-rim flex w-full items-center justify-between gap-2 rounded-lg bg-clinical-surface/40 px-3 py-2 text-left text-xs text-clinical-ink outline-none focus-visible:ring-2 focus-visible:ring-clinical-accent"
               >
                 <span className="truncate font-medium">{group.label}</span>
@@ -73,11 +73,11 @@ export default function PatientStudyTree({
                       {group.fixtureCount}
                     </span>
                   )}
-                  <span aria-hidden="true" className="ds-floating-label">{isCollapsed ? '▸' : '▾'}</span>
+                  <span aria-hidden="true" className="ds-floating-label">{isExpanded ? '▾' : '▸'}</span>
                 </span>
               </button>
 
-              {!isCollapsed && (
+              {isExpanded && (
                 <div className="mt-1 space-y-1 pl-2">
                   {group.studies.map(study => (
                     <StudyRow

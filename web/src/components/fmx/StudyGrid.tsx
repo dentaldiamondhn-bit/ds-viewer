@@ -26,11 +26,12 @@ export default function StudyGrid({
   const layout = resolveLayout(study.sAlignment);
   const slots = mergeTemplateSlots(layout, getSlotImages(images, study.sAlignment));
   const responsive = layout.kind === 'responsive';
-  const tileAspect = tileLayout ? 'aspect-square' : 'aspect-[4/3]';
   const gridStyle: CSSProperties | undefined = responsive ? undefined : {
     gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`,
     gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
   };
+
+  const tileBase = 'ds-radiograph h-full w-full min-h-0 flex items-center justify-center overflow-hidden text-center text-white';
 
   return (
     <section className={className} aria-label="Study images">
@@ -59,12 +60,12 @@ export default function StudyGrid({
                 key={slot.slot}
                 className={layout.kind === 'split' && index === 0 ? 'col-span-full sm:col-span-4' : ''}
               >
-                <div className="ds-rim relative overflow-hidden rounded-xl bg-clinical-surface/50 focus-within:ring-2 focus-within:ring-clinical-accent">
+                <div className="ds-rim relative overflow-hidden rounded-xl bg-clinical-surface/50 focus-within:ring-2 focus-within:ring-clinical-accent h-full min-h-0">
                   {!active ? (
                     <div
                       role="img"
                       aria-label={`Empty slot ${slot.slot + 1}`}
-                      className={`ds-radiograph flex ${tileAspect} w-full flex-col items-center justify-center gap-1 text-center text-white`}
+                      className={`${tileBase} flex-col gap-1`}
                     >
                       <span className="text-2xl font-semibold">{slot.slot + 1}</span>
                       <span className="text-xs text-white/70">Empty slot</span>
@@ -75,13 +76,13 @@ export default function StudyGrid({
                       onClick={() => onSelect(active.imageId)}
                       aria-label={`Select radiograph: ${label}`}
                       aria-pressed={active.imageId === selectedImageId}
-                      className="block w-full text-left outline-none"
+                      className="block w-full text-left outline-none h-full"
                     >
                       {active.publicUrl === null ? (
                         <div
                           role="img"
                           aria-label={`Image unavailable: ${label}`}
-                          className={`ds-radiograph flex ${tileAspect} w-full flex-col items-center justify-center gap-1 text-center text-white`}
+                          className={`${tileBase} flex-col gap-1`}
                         >
                           <span className="text-sm font-medium">Image unavailable</span>
                           <span className="text-xs text-white/70">No JPEG synced for this row</span>
@@ -91,7 +92,7 @@ export default function StudyGrid({
                           src={active.publicUrl}
                           alt={`Radiograph: ${label}`}
                           loading="lazy"
-                          className={`ds-radiograph ${tileAspect} w-full object-contain`}
+                          className="max-h-full max-w-full w-auto h-auto object-contain"
                         />
                       )}
                     </button>
