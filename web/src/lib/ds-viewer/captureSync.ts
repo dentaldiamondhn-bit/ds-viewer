@@ -22,7 +22,6 @@ export function buildCaptureObjectPath(study: ClinicStudy, image: ClinicImage): 
   return `${patient}/${legacyStudy}/${patient}-${legacyStudy}-${image.legacyImageId}.jpg`;
 }
 
-/** Fixed exponential backoff: 60s, 2m, 4m, 8m, 16m, then capped at 1h. */
 export function nextAttemptDelayMs(attempt: number): number {
   return Math.min(60_000 * 2 ** Math.min(Math.max(attempt - 1, 0), 5), 3_600_000);
 }
@@ -53,20 +52,29 @@ export async function drainCaptureOutbox(
     await db.syncOutbox.update(job.id, { status: 'in-flight', updatedAt: now() });
 
     try {
-      const image = await db.images.get(job.imageId!);
-      if (!image) throw new Error('capture image is missing locally');
+      // Study-kind jobs don't reference an image; skip image lookup.
+      let image: ClinicImage | undefined;
+      if (
+        job.kind !== 'study-create' &&
+        job.kind !== 'study-update' &&
+        job.kind !== 'study-delete'
+      ) {
+        image = await db.images.get(job.imageId!);
+        if (!image) throw new Error('capture image is missing locally');
+      }
 
       if (job.kind === 'soft-delete') {
+        const imageRef = image!;
         const { error: deleteError } = await client
           .from('dental_images')
           .update({ is_deleted: true })
           .eq(
-            image.remoteId ? 'id' : 'legacy_image_id',
-            image.remoteId ?? String(image.legacyImageId),
+            imageRef.remoteId ? 'id' : 'legacy_image_id',
+            imageRef.remoteId ?? String(image!.legacyImageId),
           );
         if (deleteError) throw deleteError;
         await db.transaction('rw', db.images, db.syncOutbox, async () => {
-          await db.images.update(image.imageId, {
+          await db.images.update(image!.imageId, {
             isDeleted: true,
             syncStatus: 'synced' as const,
             pendingSync: false,
@@ -138,29 +146,33 @@ export async function drainCaptureOutbox(
         continue;
       }
 
-      const study = job.study ?? (await db.studies.get(image.studyId));
+      // Capture jobs need image and study
+      const study = job.study ?? (await db.studies.get(image!.studyId));
       if (!study) throw new Error('capture study is missing locally');
-      const blob = await db.captureBlobs.get(image.imageId);
+      const blob = await db.captureBlobs.get(image!.imageId);
       if (!blob) throw new Error('capture blob is missing locally');
 
       let studyRemoteId = study.remoteId;
       if (!studyRemoteId) {
         const { data, error } = await client
           .from('dental_studies')
-          .upsert({
-            legacy_patient_id: String(study.legacyPatientId),
-            legacy_study_id: String(study.legacyStudyId),
-            paciente_id: study.patientNo || String(study.legacyPatientId),
-            patient_no: study.patientNo,
-            patient_name: study.patientName,
-            study_number: `legacy-${study.legacyStudyId}`,
-            directory_name: String(study.legacyPatientId),
-            actual_study_date: study.studyDate,
-            s_alignment: String(study.sAlignment),
-            s_description: study.sDescription,
-            s_comments: study.sComments,
-            is_deleted: study.isDeleted,
-          }, { onConflict: 'legacy_patient_id,legacy_study_id' })
+          .upsert(
+            {
+              legacy_patient_id: String(study.legacyPatientId),
+              legacy_study_id: String(study.legacyStudyId),
+              paciente_id: study.patientNo || String(study.legacyPatientId),
+              patient_no: study.patientNo,
+              patient_name: study.patientName,
+              study_number: `legacy-${study.legacyStudyId}`,
+              directory_name: String(study.legacyPatientId),
+              actual_study_date: study.studyDate,
+              s_alignment: String(study.sAlignment),
+              s_description: study.sDescription,
+              s_comments: study.sComments,
+              is_deleted: study.isDeleted,
+            },
+            { onConflict: 'legacy_patient_id,legacy_study_id' },
+          )
           .select('id')
           .single();
         if (error) throw error;
@@ -170,7 +182,7 @@ export async function drainCaptureOutbox(
         studyRemoteId = (data as { id: string }).id;
       }
 
-      const objectPath = buildCaptureObjectPath(study, image);
+      const objectPath = buildCaptureObjectPath(study, image!);
       const storage = client.storage.from(STORAGE_BUCKET);
       const { error: uploadError } = await storage.upload(objectPath, blob.blob, {
         upsert: true,
@@ -179,25 +191,30 @@ export async function drainCaptureOutbox(
       if (uploadError) throw uploadError;
       const publicUrl = storage.getPublicUrl(objectPath).data.publicUrl;
 
-      const patch = await latestPendingPatch(db, image.imageId);
+      const patch = await latestPendingPatch(db, image!.imageId);
       const { data: imageData, error: imageError } = await client
         .from('dental_images')
-        .upsert({
-          legacy_image_id: String(image.legacyImageId),
-          study_id: studyRemoteId,
-          image_path: objectPath,
-          public_url: publicUrl,
-          file_size: blob.blob.size,
-          mime_type: blob.blob.type || 'image/jpeg',
-          i_array_pos: image.iArrayPos,
-          t_location_raw: patch?.metadataPatch?.tLocationRaw ?? image.tLocationRaw,
-          teeth_universal: patch?.metadataPatch?.teethUniversal ?? image.teethUniversal,
-          dentition: patch?.metadataPatch?.dentition ?? image.dentition,
-          i_comments: patch?.metadataPatch?.iComments ?? image.iComments,
-          acquire_mode: image.acquireMode,
-          annotations_json: patch?.annotations ?? image.annotations,
-          is_deleted: image.isDeleted,
-        }, { onConflict: 'legacy_image_id' })
+        .upsert(
+          {
+            legacy_image_id: String(image!.legacyImageId),
+            study_id: studyRemoteId,
+            image_path: objectPath,
+            public_url: publicUrl,
+            file_size: blob.blob.size,
+            mime_type: blob.blob.type || 'image/jpeg',
+            i_array_pos: image!.iArrayPos,
+            t_location_raw:
+              patch?.metadataPatch?.tLocationRaw ?? image!.tLocationRaw,
+            teeth_universal:
+              patch?.metadataPatch?.teethUniversal ?? image!.teethUniversal,
+            dentition: patch?.metadataPatch?.dentition ?? image!.dentition,
+            i_comments: patch?.metadataPatch?.iComments ?? image!.iComments,
+            acquire_mode: image!.acquireMode,
+            annotations_json: patch?.annotations ?? image!.annotations,
+            is_deleted: image!.isDeleted,
+          },
+          { onConflict: 'legacy_image_id' },
+        )
         .select('id')
         .single();
       if (imageError) throw imageError;
@@ -213,7 +230,7 @@ export async function drainCaptureOutbox(
         db.captureBlobs,
         db.syncOutbox,
         async () => {
-          await db.images.update(image.imageId, {
+          await db.images.update(image!.imageId, {
             remoteId: (imageData as { id: string }).id,
             publicUrl,
             storagePath: objectPath,
@@ -222,12 +239,12 @@ export async function drainCaptureOutbox(
           });
           await db.studies.update(study.studyId, { remoteId: studyRemoteId });
           await db.jpegs.put({
-            imageId: image.imageId,
+            imageId: image!.imageId,
             bytes: blob.blob.size,
             lastUsed: now(),
             blob: blob.blob,
           });
-          await db.captureBlobs.delete(image.imageId);
+          await db.captureBlobs.delete(image!.imageId);
           await db.syncOutbox.delete(job.id);
         },
       );
@@ -235,7 +252,10 @@ export async function drainCaptureOutbox(
     } catch (cause) {
       const attempts = job.attempts + 1;
       await db.transaction('rw', db.images, db.syncOutbox, async () => {
-        await db.images.update(job.imageId!, { syncStatus: 'failed', pendingSync: true });
+        await db.images.update(job.imageId!, {
+          syncStatus: 'failed',
+          pendingSync: true,
+        });
         await db.syncOutbox.update(job.id, {
           status: 'failed',
           attempts,
@@ -303,8 +323,7 @@ export function installCaptureSyncTriggers(deps: CaptureTriggerDeps = {}): () =>
   const target = deps.target ?? (typeof window === 'undefined' ? undefined : window);
   if (!target) return () => {};
   const drain = deps.drain ?? (() => requestCaptureOutboxDrain());
-  const isVisible = deps.isVisible ?? (() =>
-    typeof document === 'undefined' || document.visibilityState === 'visible');
+  const isVisible = deps.isVisible ?? (() => typeof document === 'undefined' || document.visibilityState === 'visible');
 
   const onOnline = () => {
     try {
@@ -313,7 +332,7 @@ export function installCaptureSyncTriggers(deps: CaptureTriggerDeps = {}): () =>
         void Promise.resolve(outcome).catch(() => {});
       }
     } catch {
-      // Best effort only: a failed trigger must never break the cockpit.
+      // Best effort only; a failed trigger must never break the cockpit.
     }
   };
   const onVisibility = () => {
