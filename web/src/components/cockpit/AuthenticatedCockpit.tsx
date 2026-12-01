@@ -4,7 +4,7 @@ import { useAuth, UserButton } from '@clerk/nextjs';
 import { useEffect, useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
 import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
-import { pullMetadata, subscribeToRealtimeSync, filterVisibleStudies, filterVisibleImages } from '../../lib/ds-viewer/sync.ts';
+import { pullMetadata, subscribeToRealtimeSync } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Cockpit from './Cockpit.tsx';
 import { useCaptureOutbox } from './useCaptureOutbox.ts';
@@ -70,25 +70,16 @@ export default function AuthenticatedCockpit() {
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {
-        await pullMetadata(client, openViewerDb());
+        const counts = await pullMetadata(client, openViewerDb());
         const db = openViewerDb();
         const [storedStudies, storedImages] = await Promise.all([
           db.studies.toArray(),
           db.images.toArray(),
         ]);
         if (cancelled) return;
-        // Compute counts from local Dexie mirror, filtering soft-deleted studies/images.
-        const visibleStudies = studies.filter((s) => !s.isDeleted);
-        const visibleImages = storedImages.filter((i) => !i.isDeleted);
         setStudies(storedStudies);
         setImages(storedImages);
-        setSync({
-          kind: 'synced',
-          studies: visibleStudies.length,
-          images: visibleImages.length,
-          pending: outbox.pending,
-          failed: outbox.failed,
-        });
+        setSync({ kind: 'synced', ...counts, pending: outbox.pending, failed: outbox.failed });
       } catch (cause) {
         if (!cancelled) {
           setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'metadata sync failed' });
