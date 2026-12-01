@@ -252,10 +252,12 @@ export async function drainCaptureOutbox(
     } catch (cause) {
       const attempts = job.attempts + 1;
       await db.transaction('rw', db.images, db.syncOutbox, async () => {
-        await db.images.update(job.imageId!, {
-          syncStatus: 'failed',
-          pendingSync: true,
-        });
+        if (job.imageId) {
+          await db.images.update(job.imageId!, {
+            syncStatus: 'failed',
+            pendingSync: true,
+          });
+        }
         await db.syncOutbox.update(job.id, {
           status: 'failed',
           attempts,
