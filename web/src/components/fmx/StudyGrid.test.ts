@@ -96,3 +96,42 @@ test('mergeTemplateSlots fills gaps in an exact template with empty slots', () =
   assert.equal(merged[8]!.images.length, 1);
   assert.equal(merged[9]!.images.length, 1);
 });
+
+test('radiograph tiles are centered with dark mount background', () => {
+  const text = source('../../components/fmx/StudyGrid.tsx');
+  assert.ok(text.includes('flex items-center justify-center w-full h-full outline-none'), 'tile button centers images');
+  assert.ok(text.includes('max-h-full max-w-full w-auto h-auto object-contain'), 'image is centered in tile');
+  assert.ok(text.includes('bg-neutral-950/90'), 'tile has dark background');
+});
+
+test('X-ray editor modal is wide three-pane workstation', () => {
+  const text = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh]'), 'modal is wide');
+  assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden'), 'right pane Function Area');
+  assert.ok(text.includes('w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden'), 'center canvas fills full height');
+  assert.ok(text.includes('Red'), 'Color Adjust red slider present');
+  assert.ok(text.includes('Green'), 'Color Adjust green slider present');
+  assert.ok(text.includes('Blue'), 'Color Adjust blue slider present');
+  assert.ok(text.includes('Contrast'), 'Bright/Contrast slider present');
+  assert.ok(text.includes('Gamma'), 'Gamma slider present');
+  assert.ok(text.includes('Smart contrast'), 'Smart contrast filter present');
+  assert.ok(text.includes('Smart Sharpen'), 'Smart Sharpen filter present');
+  assert.ok(text.includes('Negative'), 'Negative filter present');
+  assert.ok(text.includes('Colorize'), 'Colorize filter present');
+  assert.ok(text.includes('Embossment'), 'Embossment filter present');
+  assert.ok(text.includes('Normalize'), 'Normalize filter present');
+  assert.ok(text.includes('Denoise'), 'Denoise filter present');
+  assert.ok(text.includes('Soft'), 'Soft filter present');
+  assert.ok(text.includes('Saprodontia'), 'Saprodontia diagnosis stamp present');
+  assert.ok(text.includes('Root canal'), 'Root canal diagnosis stamp present');
+  assert.ok(text.includes('Periodontal'), 'Periodontal diagnosis stamp present');
+  assert.ok(text.includes('Crown'), 'Crown diagnosis stamp present');
+  assert.ok(text.includes('Diagnosis'), 'Diagnosis stamp present');
+  assert.ok(text.includes('Pan'), 'Pan tool button present');
+  assert.ok(text.includes('Ruler'), 'Ruler tool button present');
+  assert.ok(text.includes('Calibrate'), 'Calibrate tool button present');
+  assert.ok(text.includes('Save'), 'Save button present');
+  assert.ok(text.includes('Reset Filters'), 'Reset filters button present');
+  assert.ok(text.includes('overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is scrollable');
+  assert.ok(!text.includes('Preview only — not saved'), 'no bottom footer strip');
+});

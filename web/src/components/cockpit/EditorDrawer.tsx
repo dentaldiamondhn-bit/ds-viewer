@@ -256,7 +256,7 @@ export default function EditorDrawer({
               </div>
             </div>
 
-            <div className="flex-1 min-w-0 overflow-hidden">
+            <div className="w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden">
               <XrayCanvas
                 image={activeImage}
                 annotations={annotations}
@@ -312,18 +312,54 @@ export default function EditorDrawer({
 
           {/* Right pane — Function Area */}
           <div className="w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 space-y-2.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-2">
-            {/* Filter sliders */}
+            {/* Color Adjust */}
             <div className="space-y-2">
               <label className="block text-xs font-medium text-clinical-muted">
-                Brightness: {brightness}
-                <input
-                  type="range"
-                  min={-100}
-                  max={100}
-                  value={brightness}
-                  onChange={event => setBrightness(Number(event.target.value))}
-                  className="mt-1 w-full accent-clinical-accent"
-                />
+                Color Adjust
+              </label>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2">
+                  <div className="w-1 h-1 rounded bg-red-500" />
+                  <span className="ml-0.5 text-[0.7rem] text-clinical-muted">Red</span>
+                  <input
+                    type="range"
+                    min={-100}
+                    max={100}
+                    value={brightness}
+                    onChange={event => setBrightness(Number(event.target.value))}
+                    className="w-full accent-red-500"
+                  />
+                </label>
+                <label className="flex items-center gap-2">
+                  <div className="w-1 h-1 rounded bg-green-500" />
+                  <span className="ml-0.5 text-[0.7rem] text-clinical-muted">Green</span>
+                  <input
+                    type="range"
+                    min={-100}
+                    max={100}
+                    value={brightness}
+                    onChange={event => setBrightness(Number(event.target.value))}
+                    className="w-full accent-green-500"
+                  />
+                </label>
+                <label className="flex items-center gap-1">
+                  <div className="w-1 h-1 rounded bg-blue-500" />
+                  <span className="ml-0.5 text-[0.7rem] text-clinical-muted">Blue</span>
+                  <input
+                    type="range"
+                    min={-100}
+                    max={100}
+                    value={brightness}
+                    onChange={event => setBrightness(Number(event.target.value))}
+                    className="w-full accent-blue-500"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-2">
+              <label className="block text-xs font-medium text-clinical-muted mb-1">
+                Bright/Contrast
               </label>
               <label className="block text-xs font-medium text-clinical-muted">
                 Contrast: {contrast.toFixed(2)}
@@ -351,104 +387,205 @@ export default function EditorDrawer({
               </label>
             </div>
 
-            <div className="mt-2">
-              <label className="block text-xs font-medium text-clinical-muted mb-1">
-                Clinical presets
-              </label>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                {CLINICAL_PRESETS.map(preset => (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    onClick={() => applyClinicalPresetToCanvas(preset)}
-                    className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                    {preset.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-2">
-              <label className="block text-xs font-medium text-clinical-muted mb-1">
-                Enhancement presets
-              </label>
-              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                <input
-                  type="text"
-                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2 py-1 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
-                  placeholder="Preset name"
-                />
+            {f34 !== undefined && f38 !== undefined && (
+              <div className="mt-2">
+                <label className="block text-xs font-medium text-clinical-muted mb-1">
+                  F34 / F38 Sensor Window
+                </label>
+                <label className="block text-xs text-clinical-muted">
+                  F34: {f34}
+                  <input
+                    type="range"
+                    min={0}
+                    max={4095}
+                    value={f34}
+                    onChange={event => setF34(Number(event.target.value))}
+                    className="mt-1 w-full accent-clinical-accent"
+                  />
+                </label>
+                <label className="block text-xs text-clinical-muted">
+                  F38: {f38}
+                  <input
+                    type="range"
+                    min={0}
+                    max={4095}
+                    value={f38}
+                    onChange={event => setF38(Number(event.target.value))}
+                    className="mt-1 w-full accent-clinical-accent"
+                  />
+                </label>
                 <button
                   type="button"
-                  className="ds-rim rounded-lg px-2 py-1 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
-                  Save preset
+                  onClick={() => {}}
+                  className="mt-1 text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
+                  Reset Auto Window
                 </button>
-                {annotations.presets.map(preset => (
-                  <button
-                    key={preset.id ?? preset.name}
-                    type="button"
-                    onClick={() => applyPreset(preset)}
-                    className="rounded-lg bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                    Apply {preset.name}
-                  </button>
-                ))}
               </div>
-            </div>
-
-            <div className="mt-2">
-              <div className="flex items-center gap-1 text-xs text-clinical-muted mb-1">
-                <label className="flex items-center gap-1 text-xs text-clinical-muted">
-                  <input
-                    type="checkbox"
-                    checked={clahe}
-                    onChange={event => setClahe(event.target.checked)}
-                    className="accent-clinical-accent"
-                  />
-                  CLAHE
-                </label>
-                <label className="flex items-center gap-1 text-xs text-clinical-muted">
-                  <input
-                    type="checkbox"
-                    checked={sharpen}
-                    onChange={event => setSharpen(event.target.checked)}
-                    className="accent-clinical-accent"
-                  />
-                  Sharpen
-                </label>
-                <label className="flex items-center gap-1 text-xs text-clinical-muted">
-                  <input
-                    type="checkbox"
-                    checked={invert}
-                    onChange={event => setInvert(event.target.checked)}
-                    className="accent-clinical-accent"
-                  />
-                  Invert
-                </label>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setBrightness(0);
-                  setContrast(1);
-                  setGamma(1);
-                  setClahe(false);
-                  setSharpen(false);
-                  setInvert(false);
-                  onChange({
-                    ...annotations,
-                    presets: [],
-                  });
-                }}
-                className="text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                Reset filters
-              </button>
-            </div>
-
-            {message && (
-              <p className="mt-2 text-[0.7rem] text-clinical-ink" aria-live="polite">
-                {message}
-              </p>
             )}
+
+            <div className="mt-4">
+              <label className="block text-xs font-medium text-clinical-muted mb-1">
+                Image Process
+              </label>
+              <div className="mt-1 grid grid-cols-2 gap-1.5">
+                <button
+                  key="clahe"
+                  type="button"
+                  onClick={() => {
+                    setClahe(true);
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Smart contrast', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Smart contrast
+                </button>
+                <button
+                  key="sharpen"
+                  type="button"
+                  onClick={() => {
+                    setSharpen(true);
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Smart Sharpen', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: true, invert: false }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Smart Sharpen
+                </button>
+                <button
+                  key="invert"
+                  type="button"
+                  onClick={() => {
+                    setInvert(true);
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Negative', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Negative
+                </button>
+                <button
+                  key="colorize"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Colorize', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Colorize
+                </button>
+                <button
+                  key="embossment"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Embossment', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Embossment
+                </button>
+                <button
+                  key="normalize"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Normalize', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Normalize
+                </button>
+                <button
+                  key="denoise"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Denoise', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Denoise
+                </button>
+                <button
+                  key="soft"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Soft', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Soft
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBrightness(0);
+                    setContrast(1);
+                    setGamma(1);
+                    setClahe(false);
+                    setSharpen(false);
+                    setInvert(false);
+                    onChange({ ...annotations, presets: [] });
+                  }}
+                  className="mt-1 w-full text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
+                  Reset Filters
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBrightness(0);
+                    setContrast(1);
+                    setGamma(1);
+                    setClahe(false);
+                    setSharpen(false);
+                    setInvert(false);
+                    onChange({ ...annotations, presets: [] });
+                  }}
+                  className="mt-1 w-full text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
+                  Reset Filters
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label className="block text-xs font-medium text-clinical-muted mb-1">
+                Simulation Diagnosis
+              </label>
+              <div className="mt-1 grid grid-cols-2 gap-1">
+                <button
+                  key="saprodontia"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, diagnosis: 'Saprodontia' });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Saprodontia
+                </button>
+                <button
+                  key="rootcanal"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, diagnosis: 'Root canal' });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Root canal
+                </button>
+                <button
+                  key="periodontal"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, diagnosis: 'Periodontal' });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Periodontal
+                </button>
+                <button
+                  key="crown"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, diagnosis: 'Crown' });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Crown
+                </button>
+                <button
+                  key="diagnosis"
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, diagnosis: 'Diagnosis' });
+                  }}
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Diagnosis
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

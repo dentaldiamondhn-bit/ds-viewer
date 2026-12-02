@@ -59,6 +59,7 @@ export interface ImageAnnotations {
   calibration: Calibration | null;
   rulerLines: RulerLine[];
   presets: EnhancementPreset[];
+  diagnosis?: string | null;
 }
 
 export interface ClinicImage {
