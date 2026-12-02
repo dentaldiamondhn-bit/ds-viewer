@@ -200,6 +200,7 @@ export async function drainCaptureOutbox(
         .upsert(
           {
             legacy_image_id: String(image!.legacyImageId),
+            image_name: String(image!.legacyImageId),
             study_id: studyRemoteId,
             image_path: objectPath,
             public_url: publicUrl,
@@ -271,18 +272,6 @@ export async function drainCaptureOutbox(
       });
       if (isNetworkError(cause)) result.deferred += 1;
       else result.failed += 1;
-      console.error('[captureSync] job failed', {
-        jobId: job.id,
-        kind: job.kind,
-        study: job.study ? { legacyPatientId: job.study.legacyPatientId, legacyStudyId: job.study.legacyStudyId, studyId: job.study.studyId, remoteId: job.study.remoteId } : null,
-        imageId: job.imageId,
-        attempts,
-        error: errorMessage(cause),
-        pgCode: (cause as { code?: string }).code,
-        pgDetails: (cause as { details?: string }).details,
-        pgHint: (cause as { hint?: string }).hint,
-        errorDetail: cause,
-      });
     }
   }
 
