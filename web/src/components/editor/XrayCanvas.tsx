@@ -192,7 +192,7 @@ export default function XrayCanvas({
   const [source, setSource] = useState<Source | null>(null);
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [calibrationPixels, setCalibrationPixels] = useState<number | null>(null);
-  const [drawings, setDrawings] = useState<DrawingStroke[]>(annotations.drawings);
+  const [drawings, setDrawings] = useState<DrawingStroke[]>(annotations.drawings ?? []);
   const [magnifierPos, setMagnifierPos] = useState<{ x: number; y: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -425,7 +425,7 @@ export default function XrayCanvas({
       context2d.stroke();
     }
     // Draw diagnosis markers
-    for (const marker of annotations.diagnosisMarkers) {
+    for (const marker of annotations.diagnosisMarkers ?? []) {
       const c = toDisplay(marker.center, source.width, source.height, turns);
       const radius = Math.max(1, Math.round(displayWidth / 40));
       context2d.beginPath();
