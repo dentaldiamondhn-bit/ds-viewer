@@ -334,6 +334,10 @@ export async function pullMetadata(
   } else {
     await db.transaction('rw', db.studies, db.images, swap);
   }
+  console.log('[pullMetadata] server rows:', {
+    studies: studyRows.length,
+    images: imageRows.length,
+  });
   return {
     studies: studyRows.length,
     images: imageRows.length,
