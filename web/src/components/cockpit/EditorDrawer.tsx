@@ -51,6 +51,9 @@ export default function EditorDrawer({
   const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate'>('pan');
   const [f34, setF34] = useState(0);
   const [f38, setF38] = useState(4095);
+  const [colorR, setColorR] = useState(0);
+  const [colorG, setColorG] = useState(0);
+  const [colorB, setColorB] = useState(0);
 
   // Derive the active image from the study list (allows Photo List switching).
   const activeImage = useMemo(
@@ -246,12 +249,28 @@ export default function EditorDrawer({
                 <button
                   type="button"
                   onClick={() => {
-                    if (annotations.rulerLines.length === 0) return;
-                    onChange({ ...annotations, rulerLines: [] });
+                    setBrightness(0);
+                    setContrast(1);
+                    setGamma(1);
+                    setClahe(false);
+                    setSharpen(false);
+                    setInvert(false);
+                    setColorR(0);
+                    setColorG(0);
+                    setColorB(0);
+                    onChange({ ...annotations, presets: [] });
                   }}
-                  disabled={annotations.rulerLines.length === 0}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
-                  Clear rulers ({annotations.rulerLines.length})
+                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Reset Filters
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...annotations, presets: [] });
+                    setMessage('Saved.');
+                  }}
+                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Save
                 </button>
               </div>
             </div>
@@ -317,47 +336,47 @@ export default function EditorDrawer({
               <label className="block text-xs font-medium text-clinical-muted">
                 Color Adjust
               </label>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-2">
-                  <div className="w-1 h-1 rounded bg-red-500" />
-                  <span className="ml-0.5 text-[0.7rem] text-clinical-muted">Red</span>
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-xs text-clinical-muted">
+                  <span className="w-1 h-1 rounded bg-red-500" />
+                  <span className="ml-0.5">Red</span>
                   <input
                     type="range"
                     min={-100}
                     max={100}
-                    value={brightness}
-                    onChange={event => setBrightness(Number(event.target.value))}
+                    value={colorR}
+                    onChange={event => setColorR(Number(event.target.value))}
                     className="w-full accent-red-500"
                   />
                 </label>
-                <label className="flex items-center gap-2">
+                <label className="flex items-center gap-2 text-xs text-clinical-muted">
                   <div className="w-1 h-1 rounded bg-green-500" />
-                  <span className="ml-0.5 text-[0.7rem] text-clinical-muted">Green</span>
+                  <span className="ml-0.5">Green</span>
                   <input
                     type="range"
                     min={-100}
                     max={100}
-                    value={brightness}
-                    onChange={event => setBrightness(Number(event.target.value))}
+                    value={colorG}
+                    onChange={event => setColorG(Number(event.target.value))}
                     className="w-full accent-green-500"
                   />
                 </label>
-                <label className="flex items-center gap-1">
+                <label className="flex items-center gap-2 text-xs text-clinical-muted">
                   <div className="w-1 h-1 rounded bg-blue-500" />
-                  <span className="ml-0.5 text-[0.7rem] text-clinical-muted">Blue</span>
+                  <span className="ml-0.5">Blue</span>
                   <input
                     type="range"
                     min={-100}
                     max={100}
-                    value={brightness}
-                    onChange={event => setBrightness(Number(event.target.value))}
+                    value={colorB}
+                    onChange={event => setColorB(Number(event.target.value))}
                     className="w-full accent-blue-500"
                   />
                 </label>
               </div>
             </div>
 
-            <div className="mt-2">
+            <div className="mt-4">
               <label className="block text-xs font-medium text-clinical-muted mb-1">
                 Bright/Contrast
               </label>
@@ -388,7 +407,7 @@ export default function EditorDrawer({
             </div>
 
             {f34 !== undefined && f38 !== undefined && (
-              <div className="mt-2">
+              <div className="mt-4">
                 <label className="block text-xs font-medium text-clinical-muted mb-1">
                   F34 / F38 Sensor Window
                 </label>
@@ -416,7 +435,11 @@ export default function EditorDrawer({
                 </label>
                 <button
                   type="button"
-                  onClick={() => {}}
+                  onClick={() => {
+                    setF34(0);
+                    setF38(4095);
+                    setGamma(1);
+                  }}
                   className="mt-1 text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
                   Reset Auto Window
                 </button>
@@ -433,7 +456,13 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => {
                     setClahe(true);
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Smart contrast', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false }] });
+                    onChange({
+                      ...annotations,
+                      presets: [
+                        ...annotations.presets,
+                        { name: 'Smart contrast', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false },
+                      ],
+                    });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Smart contrast
@@ -443,7 +472,13 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => {
                     setSharpen(true);
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Smart Sharpen', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: true, invert: false }] });
+                    onChange({
+                      ...annotations,
+                      presets: [
+                        ...annotations.presets,
+                        { name: 'Smart Sharpen', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: true, invert: false },
+                      ],
+                    });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Smart Sharpen
@@ -453,7 +488,10 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => {
                     setInvert(true);
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Negative', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }] });
+                    onChange({
+                      ...annotations,
+                      presets: [...annotations.presets, { name: 'Negative', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }],
+                    });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Negative
@@ -512,20 +550,9 @@ export default function EditorDrawer({
                     setClahe(false);
                     setSharpen(false);
                     setInvert(false);
-                    onChange({ ...annotations, presets: [] });
-                  }}
-                  className="mt-1 w-full text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
-                  Reset Filters
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBrightness(0);
-                    setContrast(1);
-                    setGamma(1);
-                    setClahe(false);
-                    setSharpen(false);
-                    setInvert(false);
+                    setColorR(0);
+                    setColorG(0);
+                    setColorB(0);
                     onChange({ ...annotations, presets: [] });
                   }}
                   className="mt-1 w-full text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
