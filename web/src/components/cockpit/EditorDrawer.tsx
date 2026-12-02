@@ -256,7 +256,7 @@ export default function EditorDrawer({
               </div>
             </div>
 
-            <div className="flex flex-1 min-w-0 overflow-hidden">
+            <div className="w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden">
               <XrayCanvas
                 image={activeImage}
                 annotations={annotations}
@@ -310,9 +310,9 @@ export default function EditorDrawer({
           </div>
 
           {/* Right pane — Function Area */}
-          <div className="w-80 min-w-80 overflow-y-auto rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-3">
+          <div className="w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 space-y-2.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-2">
             {/* Filter sliders */}
-            <div className="space-y-3">
+            <div className="space-y-2">
               <label className="block text-xs font-medium text-clinical-muted">
                 Brightness: {brightness}
                 <input
@@ -350,36 +350,36 @@ export default function EditorDrawer({
               </label>
             </div>
 
-            <div className="mt-4">
-              <label className="block text-xs font-medium text-clinical-muted mb-2">
+            <div className="mt-2">
+              <label className="block text-xs font-medium text-clinical-muted mb-1">
                 Clinical presets
               </label>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 {CLINICAL_PRESETS.map(preset => (
                   <button
                     key={preset.name}
                     type="button"
                     onClick={() => applyClinicalPresetToCanvas(preset)}
-                    className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                    className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                     {preset.name}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="mt-4">
-              <label className="block text-xs font-medium text-clinical-muted mb-2">
+            <div className="mt-2">
+              <label className="block text-xs font-medium text-clinical-muted mb-1">
                 Enhancement presets
               </label>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <input
                   type="text"
-                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
+                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2 py-1 text-[0.7rem] text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                   placeholder="Preset name"
                 />
                 <button
                   type="button"
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
+                  className="ds-rim rounded-lg px-2 py-1 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
                   Save preset
                 </button>
                 {annotations.presets.map(preset => (
@@ -387,16 +387,16 @@ export default function EditorDrawer({
                     key={preset.id ?? preset.name}
                     type="button"
                     onClick={() => applyPreset(preset)}
-                    className="rounded-lg bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                    className="rounded-lg bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                     Apply {preset.name}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="mt-4">
-              <div className="flex items-center gap-1.5 text-xs text-clinical-muted mb-2">
-                <label className="flex items-center gap-1.5 text-xs text-clinical-muted">
+            <div className="mt-2">
+              <div className="flex items-center gap-1 text-xs text-clinical-muted mb-1">
+                <label className="flex items-center gap-1 text-xs text-clinical-muted">
                   <input
                     type="checkbox"
                     checked={clahe}
@@ -405,7 +405,7 @@ export default function EditorDrawer({
                   />
                   CLAHE
                 </label>
-                <label className="flex items-center gap-1.5 text-xs text-clinical-muted">
+                <label className="flex items-center gap-1 text-xs text-clinical-muted">
                   <input
                     type="checkbox"
                     checked={sharpen}
@@ -414,7 +414,7 @@ export default function EditorDrawer({
                   />
                   Sharpen
                 </label>
-                <label className="flex items-center gap-1.5 text-xs text-clinical-muted">
+                <label className="flex items-center gap-1 text-xs text-clinical-muted">
                   <input
                     type="checkbox"
                     checked={invert}
@@ -438,24 +438,19 @@ export default function EditorDrawer({
                     presets: [],
                   });
                 }}
-                className="text-xs text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                className="text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
                 Reset filters
               </button>
             </div>
 
             {message && (
-              <p className="mt-3 text-xs text-clinical-ink" aria-live="polite">
+              <p className="mt-2 text-[0.7rem] text-clinical-ink" aria-live="polite">
                 {message}
               </p>
             )}
           </div>
         </div>
 
-        <p className="ds-floating-label border-t border-clinical-rim/30 px-4 py-2" aria-live="polite">
-          {readOnly
-            ? 'Preview only — not saved'
-            : message || 'Filters are transient; ruler lines, calibration and presets are saved.'}
-        </p>
       </div>
     </div>
   );

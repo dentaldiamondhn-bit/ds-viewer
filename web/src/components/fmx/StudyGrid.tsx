@@ -76,7 +76,7 @@ export default function StudyGrid({
                       onClick={() => onSelect(active.imageId)}
                       aria-label={`Select radiograph: ${label}`}
                       aria-pressed={active.imageId === selectedImageId}
-                      className="block w-full text-left outline-none h-full"
+                      className="flex items-center justify-center w-full h-full outline-none"
                     >
                       {active.publicUrl === null ? (
                         <div
