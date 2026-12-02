@@ -44,7 +44,14 @@ function image(overrides: Partial<{ imageId: string; studyId: string; legacyImag
     iComments: '',
     acquireMode: null,
     isDeleted: false,
-    annotations: { calibration: null, rulerLines: [], presets: [] },
+    annotations: {
+      calibration: null,
+      rulerLines: [],
+      drawings: [],
+      diagnosisMarkers: [],
+      mmPerPixel: null,
+      presets: [],
+    },
     storagePath: '',
     publicUrl: null,
   };

@@ -445,7 +445,14 @@ async function handleImageRealtimeChange(
     isDeleted: record.is_deleted ?? false,
     annotations: record.annotations_json
       ? record.annotations_json
-      : { calibration: null, rulerLines: [], presets: [] },
+      : {
+          calibration: null,
+          rulerLines: [],
+          drawings: [],
+          diagnosisMarkers: [],
+          mmPerPixel: null,
+          presets: [],
+        },
     storagePath: record.image_path ?? '',
     publicUrl: record.public_url ?? null,
     remoteId: record.id,

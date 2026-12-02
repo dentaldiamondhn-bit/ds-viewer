@@ -2,11 +2,6 @@
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  applyBrightnessContrast,
-  applyClahe,
-  applyGamma,
-  applyInvert,
-  applyUnsharpMask,
   rotate90,
 } from './filters.ts';
 import { measureMm } from './calibration.ts';
@@ -19,11 +14,13 @@ import {
 } from '../../lib/ds-viewer/db.ts';
 import { getSensorFrame } from '../../lib/ds-viewer/localCapture.ts';
 import { shouldCacheLoadedImage } from '../../lib/ds-viewer/imageCache.ts';
+import { applyImageFilters, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
 import type {
   ClinicImage,
   EnhancementPreset,
   ImageAnnotations,
   RulerLine,
+  DrawingStroke,
 } from '../../lib/ds-viewer/types.ts';
 import { sensorWindowDefaults, toneMapSensorFrame } from './sensorWindow.ts';
 
@@ -66,6 +63,12 @@ export interface XrayCanvasProps {
   /** Tool mode: pan | ruler | calibrate | draw. */
   mode: 'pan' | 'ruler' | 'calibrate' | 'draw';
   onModeChange: (v: 'pan' | 'ruler' | 'calibrate' | 'draw') => void;
+  /** Magnifier loupe active state. */
+  magnifierActive: boolean;
+  onMagnifierToggle: () => void;
+  /** Active simulation-diagnosis tool (none | one of 5 types). */
+  activeDiagnosisTool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null;
+  onDiagnosisToolChange: (v: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null) => void;
   /** Quick actions. */
   onResetView: () => void;
   onResetFilters: () => void;
@@ -136,151 +139,6 @@ function clampPoint(point: Point, width: number, height: number): Point {
   };
 }
 
-function rgbToGray(r: number, g: number, b: number): number {
-  return Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-}
-
-function grayToRgb(gray: number): number {
-  return Math.max(0, Math.min(255, Math.round(gray)));
-}
-
-function applyColorAdjust(
-  data: Uint8ClampedArray,
-  r: number,
-  g: number,
-  b: number,
-): Uint8ClampedArray {
-  const dataOut = new Uint8ClampedArray(data.length);
-  for (let i = 0; i < data.length; i += 4) {
-    const rVal = grayToRgb(Math.max(0, Math.min(255, data[i] + r)));
-    const gVal = grayToRgb(Math.max(0, Math.min(255, data[i + 1] + g)));
-    const bVal = grayToRgb(Math.max(0, Math.min(255, data[i + 2] + b)));
-    dataOut[i] = rVal;
-    dataOut[i + 1] = gVal;
-    dataOut[i + 2] = bVal;
-    dataOut[i + 3] = data[i + 3];
-  }
-  return dataOut;
-}
-
-function applyColorize(data: Uint8ClampedArray): Uint8ClampedArray {
-  const dataOut = new Uint8ClampedArray(data.length);
-  for (let i = 0; i < data.length; i += 4) {
-    const lum = data[i];
-    let r: number, g: number, b: number;
-    if (lum < 64) {
-      r = Math.round((lum / 64) * 60);
-      g = Math.round((lum / 64) * 120);
-      b = Math.round((lum / 64) * 255);
-    } else if (lum < 128) {
-      const t = (lum - 64) / 64;
-      r = Math.round(60 + t * 40);
-      g = Math.round(120 + t * 100);
-      b = 255;
-    } else if (lum < 192) {
-      const t = (lum - 128) / 64;
-      r = Math.round(100 + t * 120);
-      g = Math.round(220 + t * 30);
-      b = Math.round(255 - t * 120);
-    } else {
-      const t = (lum - 192) / 64;
-      r = Math.round(220 + t * 35);
-      g = Math.round(250 + t * 5);
-      b = Math.round(135 - t * 135);
-    }
-    dataOut[i] = r;
-    dataOut[i + 1] = g;
-    dataOut[i + 2] = b;
-    dataOut[i + 3] = data[i + 3];
-  }
-  return dataOut;
-}
-
-function applyEmbossment(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
-  const dataOut = new Uint8ClampedArray(data.length);
-  const kernel = [-2, -1, 0, -1, 1, 1, 0, 1, 2];
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      const idx = y * width + x;
-      let sum = 0;
-      for (let ky = -1; ky <= 1; ky++) {
-        for (let kx = -1; kx <= 1; kx++) {
-          const idx2 = (y + ky) * width + (x + kx);
-          sum += data[idx2] * kernel[(ky + 1) * 3 + (kx + 1)];
-        }
-      }
-      const val = Math.max(0, Math.min(255, sum + 128));
-      dataOut[idx] = val;
-      dataOut[idx + 1] = val;
-      dataOut[idx + 2] = val;
-    }
-  }
-  return dataOut;
-}
-
-function applyNormalize(data: Uint8ClampedArray): Uint8ClampedArray {
-  let min = 255;
-  let max = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    const val = data[i];
-    if (val < min) min = val;
-    if (val > max) max = val;
-  }
-  if (min === max) return data.slice();
-  const dataOut = new Uint8ClampedArray(data.length);
-  const range = max - min;
-  for (let i = 0; i < data.length; i += 4) {
-    const val = Math.round(((data[i] - min) / range) * 255);
-    dataOut[i] = val;
-    dataOut[i + 1] = val;
-    dataOut[i + 2] = val;
-    dataOut[i + 3] = data[i + 3];
-  }
-  return dataOut;
-}
-
-function applyDenoise(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
-  const dataOut = new Uint8ClampedArray(data.length);
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      const idx = y * width + x;
-      const neighbors = [
-        data[idx - width - 1], data[idx - width], data[idx - width + 1],
-        data[idx - 1], data[idx], data[idx + 1],
-        data[idx + width - 1], data[idx + width], data[idx + width + 1],
-      ];
-      neighbors.sort((a, b) => a - b);
-      dataOut[idx] = neighbors[4];
-      dataOut[idx + 1] = neighbors[4];
-      dataOut[idx + 2] = neighbors[4];
-    }
-  }
-  return dataOut;
-}
-
-function applySoft(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
-  const dataOut = new Uint8ClampedArray(data.length);
-  const kernel = [1, 2, 1, 2, 4, 2, 1, 2, 1];
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      let sum = 0;
-      let idx = 0;
-      for (let ky = -1; ky <= 1; ky++) {
-        for (let kx = -1; kx <= 1; kx++) {
-          const idx2 = (y + ky) * width + (x + kx);
-          sum += data[idx2] * kernel[idx];
-          idx++;
-        }
-      }
-      const val = Math.round(sum / 16);
-      dataOut[y * width + x] = val;
-      dataOut[y * width + x + 1] = val;
-      dataOut[y * width + x + 2] = val;
-    }
-  }
-  return dataOut;
-}
-
 export default function XrayCanvas({
   image,
   annotations,
@@ -315,6 +173,10 @@ export default function XrayCanvas({
   onTurnsChange,
   mode,
   onModeChange,
+  magnifierActive,
+  onMagnifierToggle,
+  activeDiagnosisTool,
+  onDiagnosisToolChange,
   onResetView,
   onResetFilters,
   onResetSensorWindow,
@@ -330,7 +192,8 @@ export default function XrayCanvas({
   const [source, setSource] = useState<Source | null>(null);
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [calibrationPixels, setCalibrationPixels] = useState<number | null>(null);
-  const [drawings, setDrawings] = useState<Array<{ id: string; points: Point[] }>>([]);
+  const [drawings, setDrawings] = useState<DrawingStroke[]>(annotations.drawings);
+  const [magnifierPos, setMagnifierPos] = useState<{ x: number; y: number } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -450,12 +313,17 @@ export default function XrayCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !source || status !== 'ready') return;
-    let data = applyBrightnessContrast(source.data, brightness, contrast);
-    data = applyGamma(data, gamma);
-    data = applyColorAdjust(data, colorR, colorG, colorB);
-    if (clahe) data = applyClahe(data, source.width, source.height);
-    if (sharpen) data = applyUnsharpMask(data, source.width, source.height, 1, 1);
-    if (invert) data = applyInvert(data);
+    let data = applyImageFilters(source.data, source.width, source.height, {
+      brightness,
+      contrast,
+      gamma,
+      clahe,
+      sharpen,
+      invert,
+      colorR,
+      colorG,
+      colorB,
+    } as FilterState);
 
     let width = source.width;
     let height = source.height;
@@ -521,27 +389,28 @@ export default function XrayCanvas({
       context2d.fillText(label, (a.x + b.x) / 2 + 6, (a.y + b.y) / 2 - 6);
     };
 
+    const mmPerPixel = annotations.mmPerPixel ?? 0.020;
+
     for (const line of annotations.rulerLines) {
-      const mm = measureMm(line, annotations.calibration) ?? line.mm;
+      const dx = line.x2 - line.x1;
+      const dy = line.y2 - line.y1;
+      const mm = Math.round(Math.hypot(dx, dy) * mmPerPixel * 100) / 100;
       draw(
         { x: line.x1, y: line.y1 },
         { x: line.x2, y: line.y2 },
-        mm === null ? 'not calibrated' : `${mm} mm`,
+        `${mm} mm`,
       );
     }
     if (preview) {
       const pixels = Math.round(Math.hypot(preview.end.x - preview.start.x, preview.end.y - preview.start.y) * 100) / 100;
-      const measured = measureMm(
-        { id: 'preview', x1: preview.start.x, y1: preview.start.y, x2: preview.end.x, y2: preview.end.y, mm: null },
-        annotations.calibration,
-      );
+      const mm = Math.round(pixels * mmPerPixel * 100) / 100;
       draw(
         preview.start,
         preview.end,
-        mode === 'calibrate' ? `${pixels} px` : measured === null ? 'not calibrated' : `${measured} mm`,
+        mode === 'calibrate' ? `${pixels} px` : `${mm} mm`,
       );
     }
-    // Draw drawings
+    // Draw drawings (freehand pencil strokes)
     for (const drawing of drawings) {
       if (drawing.points.length < 2) continue;
       context2d.beginPath();
@@ -555,7 +424,66 @@ export default function XrayCanvas({
       context2d.lineWidth = Math.max(1, Math.round(displayWidth / 400));
       context2d.stroke();
     }
-  }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings]);
+    // Draw diagnosis markers
+    for (const marker of annotations.diagnosisMarkers) {
+      const c = toDisplay(marker.center, source.width, source.height, turns);
+      const radius = Math.max(1, Math.round(displayWidth / 40));
+      context2d.beginPath();
+      context2d.arc(c.x, c.y, radius, 0, Math.PI * 2);
+      context2d.strokeStyle = marker.type === 'saprodontia' ? '#ef4444'
+        : marker.type === 'root-canal' ? '#f59e0b'
+        : marker.type === 'periodontal' ? '#10b981'
+        : marker.type === 'crown' ? '#3b82f6'
+        : '#8b5cf6';
+      context2d.lineWidth = 2;
+      context2d.stroke();
+      context2d.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      context2d.font = `bold ${Math.max(10, Math.round(displayWidth / 50))}px ui-sans-serif, system-ui, sans-serif`;
+      context2d.textBaseline = 'middle';
+      context2d.textAlign = 'center';
+      context2d.fillText(marker.type, c.x, c.y);
+    }
+    // Magnifier loupe — 2.5× circular zoom at pointer position
+    if (magnifierActive && magnifierPos && canvasRef.current) {
+      const loupeRadius = Math.max(60, Math.round(displayWidth / 5));
+      const zoom = 2.5;
+      const cx = magnifierPos.x;
+      const cy = magnifierPos.y;
+      const sourceCanvas = canvasRef.current;
+      // Draw a magnified circular region of the source canvas
+      context2d.save();
+      context2d.beginPath();
+      context2d.arc(cx, cy, loupeRadius, 0, Math.PI * 2);
+      context2d.clip();
+      context2d.drawImage(
+        sourceCanvas,
+        cx - loupeRadius / zoom,
+        cy - loupeRadius / zoom,
+        (loupeRadius * 2) / zoom,
+        (loupeRadius * 2) / zoom,
+        cx - loupeRadius,
+        cy - loupeRadius,
+        loupeRadius * 2,
+        loupeRadius * 2,
+      );
+      context2d.restore();
+      // Loupe border
+      context2d.beginPath();
+      context2d.arc(cx, cy, loupeRadius, 0, Math.PI * 2);
+      context2d.strokeStyle = '#38bdf8';
+      context2d.lineWidth = 2;
+      context2d.stroke();
+      // Crosshair at center
+      context2d.beginPath();
+      context2d.moveTo(cx - 8, cy);
+      context2d.lineTo(cx + 8, cy);
+      context2d.moveTo(cx, cy - 8);
+      context2d.lineTo(cx, cy + 8);
+      context2d.strokeStyle = '#38bdf8';
+      context2d.lineWidth = 1;
+      context2d.stroke();
+    }
+  }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel, magnifierActive, magnifierPos]);
 
   function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
     const overlay = overlayRef.current;
@@ -589,6 +517,19 @@ export default function XrayCanvas({
       setPreview({ start, end: start });
       return;
     }
+    if (activeDiagnosisTool) {
+      // Place a diagnosis marker on click (no drag needed)
+      const id = `diag-${Date.now().toString(36)}`;
+      onChange({
+        ...annotations,
+        diagnosisMarkers: [
+          ...annotations.diagnosisMarkers,
+          { id, type: activeDiagnosisTool, center: start, radius: 20 },
+        ],
+      });
+      onDiagnosisToolChange(null);
+      return;
+    }
     dragRef.current = { kind: 'measure', start };
     setPreview({ start, end: start });
   }
@@ -605,6 +546,9 @@ export default function XrayCanvas({
     }
     const end = locate(event);
     if (end) setPreview({ start: drag.start, end });
+    if (magnifierActive && end) {
+      setMagnifierPos(end);
+    }
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
@@ -622,6 +566,10 @@ export default function XrayCanvas({
     if (drag.kind === 'draw') {
       const points = [drag.start, end];
       setDrawings(existing => [...existing, { id: nextDrawingId(), points }]);
+      onChange({
+        ...annotations,
+        drawings: [...annotations.drawings, { id: nextDrawingId(), points }],
+      });
       return;
     }
     if (mode === 'calibrate') {
@@ -665,13 +613,13 @@ export default function XrayCanvas({
     >
       <canvas
         ref={canvasRef}
-        className="max-w-full max-h-full block"
+        className="max-w-full max-h-full w-auto h-auto object-contain block"
         width={source?.width ?? 0}
         height={source?.height ?? 0}
       />
       <canvas
         ref={overlayRef}
-        className="absolute inset-0 max-w-full max-h-full block"
+        className="absolute inset-0 max-w-full max-h-full w-auto h-auto object-contain block"
         width={source?.width ?? 0}
         height={source?.height ?? 0}
       />

@@ -1,5 +1,7 @@
 import type {
   Calibration,
+  DiagnosisMarker,
+  DrawingStroke,
   EnhancementPreset,
   ImageAnnotations,
   RulerLine,
@@ -38,15 +40,52 @@ function isEnhancementPreset(value: unknown): value is EnhancementPreset {
   );
 }
 
+function isDrawingStroke(value: unknown): value is DrawingStroke {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    Array.isArray(value.points) &&
+    value.points.every(
+      (p) =>
+        isRecord(p) &&
+        isFiniteNumber(p.x) &&
+        isFiniteNumber(p.y)
+    )
+  );
+}
+
+function isDiagnosisMarker(value: unknown): value is DiagnosisMarker {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    (value.type === 'saprodontia' ||
+      value.type === 'root-canal' ||
+      value.type === 'periodontal' ||
+      value.type === 'crown' ||
+      value.type === 'diagnosis') &&
+    isRecord(value.center) &&
+    isFiniteNumber(value.center.x) &&
+    isFiniteNumber(value.center.y) &&
+    isFiniteNumber(value.radius)
+  );
+}
+
 export function emptyAnnotations(): ImageAnnotations {
-  return { calibration: null, rulerLines: [], presets: [] };
+  return {
+    calibration: null,
+    rulerLines: [],
+    drawings: [],
+    diagnosisMarkers: [],
+    mmPerPixel: null,
+    presets: [],
+  };
 }
 
 export function normaliseAnnotations(raw: unknown): ImageAnnotations {
   const result = emptyAnnotations();
   if (!isRecord(raw)) return result;
 
-  const { calibration, rulerLines, presets } = raw;
+  const { calibration, rulerLines, drawings, diagnosisMarkers, mmPerPixel, presets } = raw;
   if (calibration !== undefined && calibration !== null) {
     if (
       !isRecord(calibration) ||
@@ -67,6 +106,26 @@ export function normaliseAnnotations(raw: unknown): ImageAnnotations {
   if (rulerLines !== undefined) {
     if (!Array.isArray(rulerLines) || !rulerLines.every(isRulerLine)) return emptyAnnotations();
     result.rulerLines = rulerLines.map((line) => ({ ...line }));
+  }
+
+  if (drawings !== undefined) {
+    if (!Array.isArray(drawings) || !drawings.every(isDrawingStroke)) return emptyAnnotations();
+    result.drawings = drawings.map((d) => ({ ...d }));
+  }
+
+  if (diagnosisMarkers !== undefined) {
+    if (
+      !Array.isArray(diagnosisMarkers) ||
+      !diagnosisMarkers.every(isDiagnosisMarker)
+    ) {
+      return emptyAnnotations();
+    }
+    result.diagnosisMarkers = diagnosisMarkers.map((m) => ({ ...m }));
+  }
+
+  if (mmPerPixel !== undefined) {
+    result.mmPerPixel =
+      mmPerPixel === null || typeof mmPerPixel === 'number' ? mmPerPixel : null;
   }
 
   if (presets !== undefined) {

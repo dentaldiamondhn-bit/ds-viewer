@@ -37,7 +37,14 @@ function image(overrides: Partial<ClinicImage> = {}): ClinicImage {
     iComments: '',
     acquireMode: null,
     isDeleted: false,
-    annotations: { calibration: null, rulerLines: [], presets: [] },
+    annotations: {
+      calibration: null,
+      rulerLines: [],
+      drawings: [],
+      diagnosisMarkers: [],
+      mmPerPixel: null,
+      presets: [],
+    },
     storagePath: '',
     publicUrl: null,
     ...overrides,
@@ -87,11 +94,17 @@ const serverStudyRow = {
 const serverAnnotations: ImageAnnotations = {
   calibration: { pixelDistance: 10, mmDistance: 2, ratio: 0.2 },
   rulerLines: [],
+  drawings: [],
+  diagnosisMarkers: [],
+  mmPerPixel: null,
   presets: [],
 };
 const editedAnnotations: ImageAnnotations = {
   calibration: { pixelDistance: 20, mmDistance: 5, ratio: 0.25 },
   rulerLines: [],
+  drawings: [],
+  diagnosisMarkers: [],
+  mmPerPixel: null,
   presets: [],
 };
 

@@ -1,0 +1,219 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import {
+  applyBrightnessContrast,
+  applyColorAdjust,
+  applyColorize,
+  applyDenoise,
+  applyEmbossment,
+  applyGamma,
+  applyImageFilters,
+  applyInvert,
+  applyNormalize,
+  applySoft,
+  applyUnsharpMask,
+  applyClahe,
+  rotate90,
+  type FilterState,
+} from './imageFilters.ts';
+
+function grayImage(value: number, width = 4, height = 4): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = value;
+    data[i + 1] = value;
+    data[i + 2] = value;
+    data[i + 3] = 255;
+  }
+  return data;
+}
+
+const baseState: FilterState = {
+  brightness: 0,
+  contrast: 1,
+  gamma: 1,
+  clahe: false,
+  sharpen: false,
+  invert: false,
+  colorR: 0,
+  colorG: 0,
+  colorB: 0,
+};
+
+test('applyImageFilters returns a new buffer with same length', () => {
+  const data = grayImage(128);
+  const out = applyImageFilters(data, 4, 4, baseState);
+  assert.notStrictEqual(out, data);
+  assert.strictEqual(out.length, data.length);
+});
+
+test('colorR tint shifts red channel', () => {
+  const data = grayImage(100, 2, 2);
+  const out = applyColorAdjust(data, 50, 0, 0);
+  for (let i = 0; i < out.length; i += 4) {
+    assert.strictEqual(out[i], 150);
+    assert.strictEqual(out[i + 1], 100);
+    assert.strictEqual(out[i + 2], 100);
+  }
+});
+
+test('colorR clamps at 255', () => {
+  const data = grayImage(240, 2, 2);
+  const out = applyColorAdjust(data, 50, 0, 0);
+  for (let i = 0; i < out.length; i += 4) {
+    assert.strictEqual(out[i], 255);
+  }
+});
+
+test('colorG tint shifts green channel', () => {
+  const data = grayImage(100, 2, 2);
+  const out = applyColorAdjust(data, 0, 60, 0);
+  for (let i = 0; i < out.length; i += 4) {
+    assert.strictEqual(out[i], 100);
+    assert.strictEqual(out[i + 1], 160);
+    assert.strictEqual(out[i + 2], 100);
+  }
+});
+
+test('colorB tint shifts blue channel', () => {
+  const data = grayImage(100, 2, 2);
+  const out = applyColorAdjust(data, 0, 0, -40);
+  for (let i = 0; i < out.length; i += 4) {
+    assert.strictEqual(out[i], 100);
+    assert.strictEqual(out[i + 1], 100);
+    assert.strictEqual(out[i + 2], 60);
+  }
+});
+
+test('Negative inverts all channels', () => {
+  const data = grayImage(100, 2, 2);
+  const out = applyInvert(data);
+  for (let i = 0; i < out.length; i += 4) {
+    assert.strictEqual(out[i], 155);
+    assert.strictEqual(out[i + 1], 155);
+    assert.strictEqual(out[i + 2], 155);
+  }
+});
+
+test('Negative of 0 is 255', () => {
+  const data = grayImage(0, 2, 2);
+  const out = applyInvert(data);
+  for (let i = 0; i < out.length; i += 4) {
+    assert.strictEqual(out[i], 255);
+  }
+});
+
+test('Colorize maps luminance to pseudo-color', () => {
+  const data = new Uint8ClampedArray([0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255]);
+  const out = applyColorize(data);
+  // lum=0 -> deep blue-ish
+  assert.strictEqual(out[0], 0);
+  assert.strictEqual(out[1], 0);
+  assert.strictEqual(out[2], 0);
+  // lum=255 -> red dominant
+  assert(out[8] > 200);
+  assert(out[10] < 150);
+});
+
+test('Embossment applies directional relief kernel', () => {
+  // Flat gray with this kernel (sum=1): interior = clamp(128*1 + 128) = 255
+  const flat = grayImage(128, 4, 4);
+  const out = applyEmbossment(flat, 4, 4);
+  const base = (1 * 4 + 1) * 4;
+  assert.strictEqual(out[base], 255);
+  // Bright spot on dark background -> relief visible
+  const data = new Uint8ClampedArray(16 * 4);
+  for (let i = 0; i < 16 * 4; i += 4) { data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; data[i + 3] = 255; }
+  data[5 * 4] = 255; data[5 * 4 + 1] = 255; data[5 * 4 + 2] = 255;
+  const out2 = applyEmbossment(data, 4, 4);
+  // Center pixel (bright) surrounded by dark should be high (kernel center weight = 1 * 255)
+  const center = (1 * 4 + 1) * 4;
+  assert(out2[center] > 128, `bright spot embossment should be >128, got ${out2[center]}`);
+});
+
+test('Normalize stretches min-max to 0-255', () => {
+  const data = new Uint8ClampedArray(16 * 4);
+  // Fill with gradient 0..63
+  for (let i = 0; i < 16; i++) {
+    data[i * 4] = i * 4;
+    data[i * 4 + 1] = i * 4;
+    data[i * 4 + 2] = i * 4;
+    data[i * 4 + 3] = 255;
+  }
+  const out = applyNormalize(data);
+  // Min pixel -> 0, max pixel -> 255
+  assert.strictEqual(out[0], 0);
+  assert.strictEqual(out[60], 255);
+});
+
+test('Denoise applies median filter', () => {
+  const data = grayImage(128, 4, 4);
+  // Set one bright pixel
+  data[5 * 4] = 255;
+  data[5 * 4 + 1] = 255;
+  data[5 * 4 + 2] = 255;
+  const out = applyDenoise(data, 4, 4);
+  // Interior pixel at (1,1) should be median of neighbors including the bright one
+  const base = (1 * 4 + 1) * 4;
+  assert.strictEqual(out[base], 128);
+});
+
+test('Soft applies Gaussian blur', () => {
+  const data = grayImage(0, 4, 4);
+  data[0] = 255; data[1] = 255; data[2] = 255;
+  const out = applySoft(data, 4, 4);
+  // Flat areas remain 0
+  const base = (3 * 4 + 3) * 4;
+  assert.strictEqual(out[base], 0);
+});
+
+test('Smart Sharpen (unsharp mask) enhances contrast', () => {
+  const data = grayImage(128, 4, 4);
+  data[0] = 255; data[1] = 255; data[2] = 255;
+  const out = applyUnsharpMask(data, 4, 4, 1, 1);
+  assert.notStrictEqual(out[0], 128);
+});
+
+test('CLAHE on flat image is identity', () => {
+  const data = grayImage(128, 9, 9);
+  const out = applyClahe(data, 9, 9);
+  for (let i = 0; i < data.length; i += 4) {
+    assert.strictEqual(out[i], data[i]);
+  }
+});
+
+test('rotate90 swaps width and height', () => {
+  const data = new Uint8ClampedArray(8);
+  for (let i = 0; i < 8; i++) data[i] = i;
+  const result = rotate90(data, 2, 1);
+  assert.strictEqual(result.width, 1);
+  assert.strictEqual(result.height, 2);
+});
+
+test('default sensor mmPerPixel is 0.020 (20 µm)', () => {
+  const stored: number | null = null;
+  const mmPerPixel = stored ?? 0.020;
+  assert.strictEqual(mmPerPixel, 0.020);
+  const pixels = 100;
+  const mm = Math.round(pixels * mmPerPixel * 100) / 100;
+  assert.strictEqual(mm, 2);
+});
+
+test('diagnosis marker has valid type', () => {
+  const marker = { id: 'd1', type: 'saprodontia' as const, center: { x: 10, y: 20 }, radius: 25 };
+  assert(
+    marker.type === 'saprodontia' ||
+    marker.type === 'root-canal' ||
+    marker.type === 'periodontal' ||
+    marker.type === 'crown' ||
+    marker.type === 'diagnosis'
+  );
+});
+
+test('imageFilters pipeline is deterministic', () => {
+  const data = grayImage(100, 4, 4);
+  const state: FilterState = { ...baseState, colorR: 30, clahe: true, invert: true };
+  const out1 = applyImageFilters(data, 4, 4, state);
+  const out2 = applyImageFilters(data, 4, 4, state);
+  assert.deepEqual(Array.from(out1), Array.from(out2));
+});

@@ -38,6 +38,8 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
   const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw'>('pan');
+  const [magnifierActive, setMagnifierActive] = useState(false);
+  const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
   const flushInFlight = useRef(false);
   const selectedImage = images.find(image => image.imageId === selectedImageId) ?? null;
 
@@ -236,6 +238,10 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   onTurnsChange={setTurns}
                   mode={editorMode}
                   onModeChange={setEditorMode}
+                  magnifierActive={magnifierActive}
+                  onMagnifierToggle={() => setMagnifierActive(!magnifierActive)}
+                  activeDiagnosisTool={activeDiagnosisTool}
+                  onDiagnosisToolChange={setActiveDiagnosisTool}
                   onResetView={() => {
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
@@ -254,6 +260,9 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                     commitAnnotations(selectedImage.imageId, {
                       ...selectedImage.annotations,
                       rulerLines: [],
+                      drawings: [],
+                      diagnosisMarkers: [],
+                      mmPerPixel: null,
                     });
                   }}
                   onUndo={() => {}}

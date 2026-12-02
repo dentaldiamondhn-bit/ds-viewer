@@ -42,6 +42,18 @@ export interface RulerLine {
   mm: number | null;
 }
 
+export interface DrawingStroke {
+  id: string;
+  points: { x: number; y: number }[];
+}
+
+export interface DiagnosisMarker {
+  id: string;
+  type: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis';
+  center: { x: number; y: number };
+  radius: number;
+}
+
 export interface EnhancementPreset {
   name: string;
   brightness: number;
@@ -58,6 +70,9 @@ export interface EnhancementPreset {
 export interface ImageAnnotations {
   calibration: Calibration | null;
   rulerLines: RulerLine[];
+  drawings: DrawingStroke[];
+  diagnosisMarkers: DiagnosisMarker[];
+  mmPerPixel: number | null;
   presets: EnhancementPreset[];
   diagnosis?: string | null;
 }

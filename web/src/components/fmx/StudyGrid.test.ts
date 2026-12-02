@@ -27,7 +27,14 @@ function image(overrides: ImageOverrides = {}): ClinicImage {
     iComments: '',
     acquireMode: null,
     isDeleted: false,
-    annotations: { calibration: null, rulerLines: [], presets: [] },
+    annotations: {
+      calibration: null,
+      rulerLines: [],
+      drawings: [],
+      diagnosisMarkers: [],
+      mmPerPixel: null,
+      presets: [],
+    },
     storagePath: '',
     publicUrl: 'https://example.test/image.jpg',
     ...rest,
@@ -49,7 +56,7 @@ test('X-ray editor modal is wide three-pane workstation with no footer strip', (
   const text = source('../../components/cockpit/EditorDrawer.tsx');
   assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh]'), 'modal is wide and full height');
   assert.ok(text.includes('w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20'), 'left pane is photo list');
-  assert.ok(text.includes('flex-1 min-w-0 overflow-hidden relative bg-black'), 'center pane fills center');
+  assert.ok(text.includes('flex-1 min-w-0 flex flex-col overflow-hidden bg-black'), 'center pane fills center');
   assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is function area');
   assert.ok(text.includes('Pan'), 'pan mode button present');
   assert.ok(text.includes('Ruler'), 'ruler mode button present');
@@ -108,7 +115,7 @@ test('X-ray editor modal is wide three-pane workstation', () => {
   const text = source('../../components/cockpit/EditorDrawer.tsx');
   assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh]'), 'modal is wide');
   assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden'), 'right pane Function Area');
-  assert.ok(text.includes('w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden'), 'center canvas fills full height');
+  assert.ok(text.includes('flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2'), 'center canvas fills full height');
   assert.ok(text.includes('Red'), 'Color Adjust red slider present');
   assert.ok(text.includes('Green'), 'Color Adjust green slider present');
   assert.ok(text.includes('Blue'), 'Color Adjust blue slider present');
