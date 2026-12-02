@@ -118,7 +118,7 @@ export default function EditorDrawer({
       aria-modal="true"
       aria-label={`X-ray editor: ${activeImage.imageId}`}>
       <div
-        className="ds-glass ds-rim flex max-h-[88vh] max-w-[90vw] flex-col overflow-hidden rounded-2xl">
+        className="ds-glass ds-rim w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh] flex flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold text-clinical-ink">X-ray editor</h2>
@@ -148,31 +148,19 @@ export default function EditorDrawer({
                     onClick={() => switchImage(img)}
                     aria-label={`Slot ${slotIndex + 1}`}
                     aria-pressed={isActive}
-                    className={`flex items-center gap-2 rounded-lg px-2 py-2 text-left outline-none transition ${
+                    className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 outline-none transition ${
                       isActive
                         ? 'bg-clinical-accent/20 border border-clinical-accent/50'
                         : 'border-transparent hover:bg-white/5'
                     }`}>
-                    <span className="text-[0.65rem] font-bold text-clinical-accent w-4 text-center">
+                    <img
+                      src={img.publicUrl || ''}
+                      alt={`Slot ${slotIndex + 1} thumbnail`}
+                      className="aspect-square w-full rounded-lg bg-black object-contain"
+                    />
+                    <span className="text-[0.6rem] font-bold text-clinical-accent">
                       {slotIndex + 1}
                     </span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs truncate text-clinical-ink">{img.imageId}</p>
-                      <p className="text-[0.55rem] truncate text-clinical-muted">
-                        Legacy #{img.legacyImageId}
-                      </p>
-                    </div>
-                    {img.publicUrl ? (
-                      <img
-                        src={img.publicUrl}
-                        alt={`Slot thumbnail`}
-                        className="w-8 h-8 object-cover rounded bg-black"
-                      />
-                    ) : (
-                      <div className="w-8 h-8 rounded bg-white/10 flex items-center justify-center">
-                        <span className="text-[0.5rem] text-white/50">–</span>
-                      </div>
-                    )}
                   </button>
                 );
               })}
@@ -202,7 +190,43 @@ export default function EditorDrawer({
                   +
                 </button>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="ds-rim inline-flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('pan')}
+                  aria-pressed={editorMode === 'pan'}
+                  aria-label="Pan mode"
+                  className={`rounded-md px-2 py-1 text-xs font-medium outline-none transition ${
+                    editorMode === 'pan'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Pan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('ruler')}
+                  aria-pressed={editorMode === 'ruler'}
+                  aria-label="Ruler mode"
+                  className={`rounded-md px-2 py-1 text-xs font-medium outline-none transition ${
+                    editorMode === 'ruler'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Ruler
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorMode('calibrate')}
+                  aria-pressed={editorMode === 'calibrate'}
+                  aria-label="Calibrate mode"
+                  className={`rounded-md px-2 py-1 text-xs font-medium outline-none transition ${
+                    editorMode === 'calibrate'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Calibrate
+                </button>
                 <button
                   type="button"
                   onClick={() => setTurns(value => (value + 1) % 4)}
