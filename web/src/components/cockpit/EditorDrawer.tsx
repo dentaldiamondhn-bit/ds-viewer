@@ -256,7 +256,7 @@ export default function EditorDrawer({
               </div>
             </div>
 
-            <div className="w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden">
+            <div className="flex-1 min-w-0 overflow-hidden">
               <XrayCanvas
                 image={activeImage}
                 annotations={annotations}
@@ -305,6 +305,7 @@ export default function EditorDrawer({
                 onClearRulers={() => {
                   onChange({ ...annotations, rulerLines: [] });
                 }}
+                sensorFrame={undefined}
               />
             </div>
           </div>
@@ -360,7 +361,7 @@ export default function EditorDrawer({
                     key={preset.name}
                     type="button"
                     onClick={() => applyClinicalPresetToCanvas(preset)}
-                    className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                    className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                     {preset.name}
                   </button>
                 ))}
@@ -374,7 +375,7 @@ export default function EditorDrawer({
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <input
                   type="text"
-                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2 py-1 text-[0.7rem] text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
+                  className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2 py-1 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                   placeholder="Preset name"
                 />
                 <button
@@ -450,7 +451,6 @@ export default function EditorDrawer({
             )}
           </div>
         </div>
-
       </div>
     </div>
   );

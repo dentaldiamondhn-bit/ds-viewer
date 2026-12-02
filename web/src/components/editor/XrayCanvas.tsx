@@ -9,7 +9,6 @@ import {
   applyUnsharpMask,
   rotate90,
 } from './filters.ts';
-import { applyClinicalPreset, CLINICAL_PRESETS } from '../../lib/ds-viewer/clinicalPresets.ts';
 import { measureMm } from './calibration.ts';
 import CalibrationDialog from './CalibrationDialog.tsx';
 import {
@@ -121,12 +120,6 @@ function clampPoint(point: Point, width: number, height: number): Point {
   };
 }
 
-/**
- * Radiograph canvas with transient pan/zoom/filter exploration and committed
- * calibration, ruler lines and enhancement presets. All filter/viewport state
- * is controlled by the parent editor shell; this component owns only image
- * loading and pointer interaction.
- */
 export default function XrayCanvas({
   image,
   annotations,
@@ -184,7 +177,6 @@ export default function XrayCanvas({
         const frame = await getSensorFrame(db, image.imageId);
         if (frame && !cancelled) {
           const defaults = sensorWindowDefaults(frame);
-          setSensorFrameLocal(frame);
           onF34Change(defaults.f34);
           onF38Change(defaults.f38);
           onGammaChange(defaults.gamma);
@@ -463,45 +455,8 @@ export default function XrayCanvas({
     setPreview(null);
   }
 
-  // Sensor-frame state (loaded asynchronously from IndexedDB).
-  const [localSensorFrame, setSensorFrameLocal] = useState<StoredSensorFrame | null>(null);
-
   return (
     <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="X-ray editor">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-clinical-ink">Radiograph editor</h2>
-          <p className="ds-floating-label mt-0.5">
-            {annotations.calibration
-              ? `Calibrated: ${annotations.calibration.ratio.toFixed(4)} mm/px`
-              : 'Draw a calibration span before measuring in mm'}
-          </p>
-          {localSensorFrame && (
-            <p className="ds-floating-label mt-0.5">Local sensor frame · true F34/F38 windowing</p>
-          )}
-        </div>
-        <div className="ds-rim inline-flex rounded-lg p-0.5" role="group" aria-label="Editor tool">
-          {([
-            ['pan', 'Pan'],
-            ['ruler', 'Ruler'],
-            ['calibrate', 'Calibrate'],
-          ] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => onModeChange(value)}
-              aria-pressed={mode === value}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
-                mode === value
-                  ? 'bg-clinical-accent/20 text-clinical-ink'
-                  : 'text-clinical-muted hover:text-clinical-ink'
-              }`}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <div className="ds-rim mt-4 overflow-hidden rounded-xl bg-black">
         <div
           className="flex min-h-[16rem] touch-none items-center justify-center overflow-hidden sm:min-h-[24rem]"
@@ -538,50 +493,6 @@ export default function XrayCanvas({
             </p>
           )}
         </div>
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <div className="ds-rim inline-flex items-center gap-2 rounded-lg px-2 py-1.5">
-          <button
-            type="button"
-            onClick={() => onZoomChange(Math.max(0.5, Math.round(zoom * 80) / 100))}
-            aria-label="Zoom out"
-            className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-            −
-          </button>
-          <span className="min-w-12 text-center text-xs tabular-nums text-clinical-muted">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => onZoomChange(Math.min(6, Math.round(zoom * 125) / 100))}
-            aria-label="Zoom in"
-            className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-            +
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={() => onTurnsChange((turns + 1) % 4)}
-          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
-          Rotate 90°
-        </button>
-        <button
-          type="button"
-          onClick={onResetView}
-          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
-          Reset view
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (annotations.rulerLines.length === 0) return;
-            onClearRulers();
-          }}
-          disabled={annotations.rulerLines.length === 0}
-          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
-          Clear rulers ({annotations.rulerLines.length})
-        </button>
       </div>
 
       {calibrationPixels !== null && (
