@@ -60,13 +60,17 @@ export interface XrayCanvasProps {
   onZoomChange: (v: number) => void;
   onPanChange: (p: { x: number; y: number }) => void;
   onTurnsChange: (v: number) => void;
-  /** Tool mode: pan | ruler | calibrate | draw. */
-  mode: 'pan' | 'ruler' | 'calibrate' | 'draw';
-  onModeChange: (v: 'pan' | 'ruler' | 'calibrate' | 'draw') => void;
-  /** Magnifier loupe active state. */
+  /** Tool mode: pan | ruler | calibrate | draw | diagnosis (mutually exclusive). */
+  mode: 'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis';
+  onModeChange: (v: 'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis') => void;
+  /** Magnifier loupe — independent toggle (never blocks pointer tools). */
   magnifierActive: boolean;
   onMagnifierToggle: () => void;
-  /** Active simulation-diagnosis tool (none | one of 5 types). */
+  magnifierRate: 2 | 3;
+  onMagnifierRateChange: (v: 2 | 3) => void;
+  magnifierArea: 'small' | 'medium' | 'large';
+  onMagnifierAreaChange: (v: 'small' | 'medium' | 'large') => void;
+  /** Active simulation-diagnosis tool (only meaningful when mode === 'diagnosis'). */
   activeDiagnosisTool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null;
   onDiagnosisToolChange: (v: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null) => void;
   /** Quick actions. */
@@ -77,9 +81,13 @@ export interface XrayCanvasProps {
   onUndo: () => void;
   onRedo: () => void;
   onReload: () => void;
-  onFlipHorizontal: () => void;
+  /** Relocation actions (replaces standalone Flip H / Rotate 90°). */
+  onMirrorHorizontal: () => void;
+  onFlipVertical: () => void;
+  onRotateLeft: () => void;
+  onRotateRight: () => void;
   onSave: () => void;
-  onPartitionToggle: () => void;
+  onPartitionChange: (view: '1x1' | '2x1' | '2x2') => void;
   /** Sensor frame available for true F34/F38 windowing. */
   sensorFrame?: StoredSensorFrame | null;
 }
@@ -175,6 +183,10 @@ export default function XrayCanvas({
   onModeChange,
   magnifierActive,
   onMagnifierToggle,
+  magnifierRate,
+  onMagnifierRateChange,
+  magnifierArea,
+  onMagnifierAreaChange,
   activeDiagnosisTool,
   onDiagnosisToolChange,
   onResetView,
@@ -184,8 +196,12 @@ export default function XrayCanvas({
   onUndo,
   onRedo,
   onReload,
-  onFlipHorizontal,
+  onMirrorHorizontal,
+  onFlipVertical,
+  onRotateLeft,
+  onRotateRight,
   onSave,
+  onPartitionChange,
   sensorFrame,
 }: XrayCanvasProps) {
   const [status, setStatus] = useState<LoadState>('loading');
@@ -443,10 +459,11 @@ export default function XrayCanvas({
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-    // Magnifier loupe — 2.5× circular zoom at pointer position
+    // Magnifier loupe — independent overlay (pointer-events-none, never blocks tools)
     if (magnifierActive && magnifierPos && canvasRef.current) {
-      const loupeRadius = Math.max(60, Math.round(displayWidth / 5));
-      const zoom = 2.5;
+      const areaPx = { small: 60, medium: 90, large: 130 }[magnifierArea];
+      const loupeRadius = Math.max(areaPx, Math.round(displayWidth / 5));
+      const zoom = magnifierRate;
       const cx = magnifierPos.x;
       const cy = magnifierPos.y;
       const sourceCanvas = canvasRef.current;
@@ -483,7 +500,7 @@ export default function XrayCanvas({
       context2d.lineWidth = 1;
       context2d.stroke();
     }
-  }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel, magnifierActive, magnifierPos]);
+  }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel, magnifierActive, magnifierPos, magnifierRate, magnifierArea]);
 
   function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
     const overlay = overlayRef.current;
@@ -517,8 +534,10 @@ export default function XrayCanvas({
       setPreview({ start, end: start });
       return;
     }
-    if (activeDiagnosisTool) {
-      // Place a diagnosis marker on click (no drag needed)
+    if (mode === 'diagnosis') {
+      if (!activeDiagnosisTool) return;
+      // Place a diagnosis marker on click; stays in diagnosis placement mode
+      // until the clinician picks Pan / Ruler / Draw / Calibrate from the bar.
       const id = `diag-${Date.now().toString(36)}`;
       onChange({
         ...annotations,
@@ -527,7 +546,6 @@ export default function XrayCanvas({
           { id, type: activeDiagnosisTool, center: start, radius: 20 },
         ],
       });
-      onDiagnosisToolChange(null);
       return;
     }
     dragRef.current = { kind: 'measure', start };
@@ -619,7 +637,7 @@ export default function XrayCanvas({
       />
       <canvas
         ref={overlayRef}
-        className="absolute inset-0 max-w-full max-h-full w-auto h-auto object-contain block"
+        className="absolute inset-0 max-w-full max-h-full w-auto h-auto object-contain block pointer-events-none"
         width={source?.width ?? 0}
         height={source?.height ?? 0}
       />

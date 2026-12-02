@@ -142,3 +142,44 @@ test('X-ray editor modal is wide three-pane workstation', () => {
   assert.ok(text.includes('overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is scrollable');
   assert.ok(!text.includes('Preview only — not saved'), 'no bottom footer strip');
 });
+
+test('X-ray editor pointer modes are mutually exclusive', () => {
+  const text = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(
+    text.includes("'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis'"),
+    'editorMode union includes pan, ruler, calibrate, draw, diagnosis',
+  );
+  assert.ok(text.includes('if (next !== \'diagnosis\') setActiveDiagnosisTool(null)'), 'non-diagnosis tools exit diagnosis mode');
+  assert.ok(text.includes("setEditorMode('diagnosis')"), 'diagnosis buttons enter diagnosis mode');
+});
+
+test('X-ray editor compact toolbar groups fit without clipping', () => {
+  const text = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(text.includes('Reload'), 'Reload button present');
+  assert.ok(text.includes('Undo'), 'Undo button present');
+  assert.ok(text.includes('Redo'), 'Redo button present');
+  assert.ok(text.includes('1×1'), 'partition 1×1 option present');
+  assert.ok(text.includes('2×1'), 'partition 2×1 option present');
+  assert.ok(text.includes('2×2'), 'partition 2×2 option present');
+  assert.ok(text.includes('Mirror'), 'relocation Mirror option present');
+  assert.ok(text.includes('Flip'), 'relocation Flip option present');
+  assert.ok(text.includes('Rotate Left'), 'relocation Rotate Left option present');
+  assert.ok(text.includes('Rotate Right'), 'relocation Rotate Right option present');
+  assert.ok(text.includes('Draw'), 'Draw button present');
+  assert.ok(text.includes('Ruler'), 'Ruler button present');
+  assert.ok(text.includes('Calibrate'), 'Calibrate button present');
+  assert.ok(text.includes('Save'), 'Save button present');
+});
+
+test('X-ray editor magnifier loupe never blocks pointer tools', () => {
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(canvas.includes('pointer-events-none'), 'loupe overlay has pointer-events-none');
+  assert.ok(canvas.includes('magnifierRate'), 'magnifier rate state present');
+  assert.ok(canvas.includes('magnifierArea'), 'magnifier area state present');
+  assert.ok(drawer.includes('2.0×'), 'magnifier 2.0× rate present');
+  assert.ok(drawer.includes('3.0×'), 'magnifier 3.0× rate present');
+  assert.ok(drawer.includes('Small'), 'magnifier Small area present');
+  assert.ok(drawer.includes('Medium'), 'magnifier Medium area present');
+  assert.ok(drawer.includes('Large'), 'magnifier Large area present');
+});

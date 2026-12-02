@@ -37,8 +37,10 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
-  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw'>('pan');
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis'>('pan');
   const [magnifierActive, setMagnifierActive] = useState(false);
+  const [magnifierRate, setMagnifierRate] = useState<2 | 3>(2);
+  const [magnifierArea, setMagnifierArea] = useState<'small' | 'medium' | 'large'>('medium');
   const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
   const flushInFlight = useRef(false);
   const selectedImage = images.find(image => image.imageId === selectedImageId) ?? null;
@@ -240,6 +242,10 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   onModeChange={setEditorMode}
                   magnifierActive={magnifierActive}
                   onMagnifierToggle={() => setMagnifierActive(!magnifierActive)}
+                  magnifierRate={magnifierRate}
+                  onMagnifierRateChange={setMagnifierRate}
+                  magnifierArea={magnifierArea}
+                  onMagnifierAreaChange={setMagnifierArea}
                   activeDiagnosisTool={activeDiagnosisTool}
                   onDiagnosisToolChange={setActiveDiagnosisTool}
                   onResetView={() => {
@@ -268,9 +274,12 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   onUndo={() => {}}
                   onRedo={() => {}}
                   onReload={() => {}}
-                  onFlipHorizontal={() => {}}
+                  onMirrorHorizontal={() => {}}
+                  onFlipVertical={() => {}}
+                  onRotateLeft={() => {}}
+                  onRotateRight={() => {}}
                   onSave={() => {}}
-                  onPartitionToggle={() => {}}
+                  onPartitionChange={() => {}}
                 />
                 <Odontogram
                   tLocationRaw={selectedImage.tLocationRaw}

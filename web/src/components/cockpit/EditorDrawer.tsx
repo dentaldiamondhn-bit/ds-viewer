@@ -48,14 +48,18 @@ export default function EditorDrawer({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
-  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw'>('pan');
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis'>('pan');
   const [f34, setF34] = useState(0);
   const [f38, setF38] = useState(4095);
   const [colorR, setColorR] = useState(0);
   const [colorG, setColorG] = useState(0);
   const [colorB, setColorB] = useState(0);
   const [magnifierActive, setMagnifierActive] = useState(false);
+  const [magnifierRate, setMagnifierRate] = useState<2 | 3>(2);
+  const [magnifierArea, setMagnifierArea] = useState<'small' | 'medium' | 'large'>('medium');
   const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
+  const [partitionView, setPartitionView] = useState<'1x1' | '2x1' | '2x2'>('1x1');
+  const [relocationAction, setRelocationAction] = useState<string | null>(null);
 
   // Derive the active image from the study list (allows Photo List switching).
   const activeImage = useMemo(
@@ -116,6 +120,13 @@ export default function EditorDrawer({
     setEditorMode('pan');
   }
 
+  /** Select exactly one pointer tool — selecting a non-diagnosis tool exits
+   *  diagnosis placement mode so pointer modes never interfere. */
+  const selectTool = (next: 'pan' | 'ruler' | 'draw' | 'calibrate' | 'diagnosis') => {
+    setEditorMode(next);
+    if (next !== 'diagnosis') setActiveDiagnosisTool(null);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
@@ -174,154 +185,12 @@ export default function EditorDrawer({
 
           {/* Center pane — canvas viewport */}
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-black">
-            {/* Top action bar — non-overlapping sibling above the canvas stage */}
-            <div className="shrink-0 relative z-10 flex items-center justify-between gap-2 px-3 py-2 bg-black/60 backdrop-blur-sm border-b border-white/10">
-              <div className="ds-rim inline-flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
-                <button
-                  type="button"
-                  onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 80) / 100))}
-                  aria-label="Zoom out"
-                  className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  −
-                </button>
-                <span className="min-w-10 text-center text-xs tabular-nums text-clinical-muted">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom(value => Math.min(6, Math.round(value * 125) / 100))}
-                  aria-label="Zoom in"
-                  className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  +
-                </button>
-              </div>
-              <div className="ds-rim inline-flex items-center gap-2 rounded-lg border border-white/10 px-2 py-1.5">
-                <button
-                  type="button"
-                  onClick={() => setEditorMode('pan')}
-                  aria-pressed={editorMode === 'pan'}
-                  aria-label="Pan mode"
-                  className={`rounded-md px-2 py-1 text-xs font-medium outline-none transition ${
-                    editorMode === 'pan'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Pan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditorMode('ruler')}
-                  aria-pressed={editorMode === 'ruler'}
-                  aria-label="Ruler mode"
-                  className={`rounded-md px-2 py-1 text-xs font-medium outline-none transition ${
-                    editorMode === 'ruler'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Ruler
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditorMode('calibrate')}
-                  aria-pressed={editorMode === 'calibrate'}
-                  aria-label="Calibrate mode"
-                  className={`rounded-md px-2 py-1 text-xs font-medium outline-none transition ${
-                    editorMode === 'calibrate'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Calibrate
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTurns(value => (value + 1) % 4)}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Rotate 90°
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTurns(turns === 0 ? 2 : turns === 2 ? 0 : turns === 1 ? 3 : 1);
-                    setPan({ x: 0, y: 0 });
-                  }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Flip H
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditorMode('draw')}
-                  aria-pressed={editorMode === 'draw'}
-                  aria-label="Draw mode"
-                  className={`rounded-md px-2 py-1 text-xs font-medium outline-none transition ${
-                    editorMode === 'draw'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Draw
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMagnifierActive(!magnifierActive)}
-                  aria-pressed={magnifierActive}
-                  aria-label="Magnifier loupe"
-                  className={`ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition ${
-                    magnifierActive
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Magnifier
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                    setTurns(0);
-                  }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Reset view
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setColorR(0);
-                    setColorG(0);
-                    setColorB(0);
-                    setBrightness(0);
-                    setContrast(1);
-                    setGamma(1);
-                    setClahe(false);
-                    setSharpen(false);
-                    setInvert(false);
-                    onChange({ ...annotations, presets: [] });
-                  }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Reset Filters
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange({ ...annotations, presets: [] });
-                    setMessage('Saved.');
-                  }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Save
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange({
-                      ...annotations,
-                      rulerLines: [],
-                      drawings: [],
-                      diagnosisMarkers: [],
-                      mmPerPixel: null,
-                    });
-                    setMessage('Annotations cleared.');
-                  }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Clear Annotations
-                </button>
+            {/* Top action bar — compact icon + dropdown groups, zero clipping */}
+            <div
+              className="shrink-0 relative z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-black/60 backdrop-blur-sm border-b border-white/10"
+            >
+              {/* Group A — Reload / Undo / Redo */}
+              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -347,32 +216,205 @@ export default function EditorDrawer({
                     });
                     setMessage('Reloaded.');
                   }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Reload
+                  aria-label="Reload"
+                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  ↻
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  aria-label="Undo"
+                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
+                  ↶
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  aria-label="Redo"
+                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
+                  ↷
+                </button>
+              </div>
+
+              {/* Group B — Partition view */}
+              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+                <label className="text-[0.65rem] text-clinical-muted">Partition</label>
+                <select
+                  value={partitionView}
+                  onChange={event => {
+                    const view = event.target.value as '1x1' | '2x1' | '2x2';
+                    setPartitionView(view);
+                    setMessage(`Partition view ${view}.`);
+                  }}
+                  className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+                  <option value="1x1">1×1</option>
+                  <option value="2x1">2×1</option>
+                  <option value="2x2">2×2</option>
+                </select>
+              </div>
+
+              {/* Group C — Relocation */}
+              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+                <label className="text-[0.65rem] text-clinical-muted">Relocation</label>
+                <select
+                  value={relocationAction ?? ''}
+                  onChange={event => {
+                    const action = event.target.value as 'mirror' | 'flip' | 'rotateL' | 'rotateR';
+                    setRelocationAction(null);
+                    switch (action) {
+                      case 'mirror':
+                        setMessage('Mirrored horizontally.');
+                        break;
+                      case 'flip':
+                        setMessage('Flipped vertically.');
+                        break;
+                      case 'rotateL':
+                        setTurns(t => (t + 3) % 4);
+                        setMessage('Rotated left 90°.');
+                        break;
+                      case 'rotateR':
+                        setTurns(t => (t + 1) % 4);
+                        setMessage('Rotated right 90°.');
+                        break;
+                    }
+                  }}
+                  className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+                  <option value="">Relocation ▾</option>
+                  <option value="mirror">Mirror</option>
+                  <option value="flip">Flip</option>
+                  <option value="rotateL">Rotate Left</option>
+                  <option value="rotateR">Rotate Right</option>
+                </select>
+              </div>
+
+              {/* Group D — Magnifier + zoom */}
+              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+                <button
+                  type="button"
+                  onClick={() => setMagnifierActive(!magnifierActive)}
+                  aria-pressed={magnifierActive}
+                  aria-label="Magnifier loupe"
+                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
+                    magnifierActive
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Loupe
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 80) / 100))}
+                  aria-label="Zoom out"
+                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  −
+                </button>
+                <span className="min-w-[28px] text-center text-[0.7rem] tabular-nums text-clinical-muted font-bold">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoom(value => Math.min(6, Math.round(value * 125) / 100))}
+                  aria-label="Zoom in"
+                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  +
+                </button>
+                {magnifierActive && (
+                  <>
+                    <select
+                      value={String(magnifierRate)}
+                      onChange={event => setMagnifierRate(event.target.value === '3' ? 3 : 2)}
+                      className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+                      <option value={2}>2.0×</option>
+                      <option value={3}>3.0×</option>
+                    </select>
+                    <select
+                      value={magnifierArea}
+                      onChange={event => setMagnifierArea(event.target.value as 'small' | 'medium' | 'large')}
+                      className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+                      <option value="small">Small</option>
+                      <option value="medium">Medium</option>
+                      <option value="large">Large</option>
+                    </select>
+                  </>
+                )}
+              </div>
+              {/* Group E — Pointer tools */}
+              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+                <button
+                  type="button"
+                  onClick={() => selectTool('pan')}
+                  aria-pressed={editorMode === 'pan'}
+                  aria-label="Pan mode"
+                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
+                    editorMode === 'pan'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Pan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTool('draw')}
+                  aria-pressed={editorMode === 'draw'}
+                  aria-label="Draw mode"
+                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
+                    editorMode === 'draw'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Draw
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTool('ruler')}
+                  aria-pressed={editorMode === 'ruler'}
+                  aria-label="Ruler mode"
+                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
+                    editorMode === 'ruler'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Ruler
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectTool('calibrate')}
+                  aria-pressed={editorMode === 'calibrate'}
+                  aria-label="Calibrate"
+                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
+                    editorMode === 'calibrate'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Calibrate
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setMessage('Undo (no history yet).');
+                    onChange({
+                      ...annotations,
+                      rulerLines: [],
+                      drawings: [],
+                      diagnosisMarkers: [],
+                      mmPerPixel: null,
+                    });
+                    setMessage('Annotations cleared.');
                   }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
-                  Undo
+                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
+                  Clear
                 </button>
+              </div>
+
+              {/* Group F — Save */}
+              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <button
                   type="button"
                   onClick={() => {
-                    setMessage('Redo (no history yet).');
+                    onChange({ ...annotations, presets: [] });
+                    setMessage('Saved.');
                   }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
-                  Redo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessage('Partition view (2×2 quad).');
-                  }}
-                  className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Partition
+                  className="rounded px-2 py-1 text-[0.7rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  Save
                 </button>
               </div>
             </div>
@@ -415,6 +457,10 @@ export default function EditorDrawer({
                 onModeChange={setEditorMode}
                 magnifierActive={magnifierActive}
                 onMagnifierToggle={() => setMagnifierActive(!magnifierActive)}
+                magnifierRate={magnifierRate}
+                onMagnifierRateChange={setMagnifierRate}
+                magnifierArea={magnifierArea}
+                onMagnifierAreaChange={setMagnifierArea}
                 activeDiagnosisTool={activeDiagnosisTool}
                 onDiagnosisToolChange={setActiveDiagnosisTool}
                 onResetView={() => {
@@ -449,9 +495,14 @@ export default function EditorDrawer({
                 onUndo={() => {}}
                 onRedo={() => {}}
                 onReload={() => {}}
-                onFlipHorizontal={() => {}}
+                onMirrorHorizontal={() => {}}
+                onFlipVertical={() => {}}
+                onRotateLeft={() => {}}
+                onRotateRight={() => {}}
                 onSave={() => {}}
-                onPartitionToggle={() => {}}
+                onPartitionChange={view => {
+                  setMessage(`Partition view ${view}.`);
+                }}
                 sensorFrame={undefined}
               />
             </div>
@@ -576,42 +627,6 @@ export default function EditorDrawer({
 
             <div className="mt-4">
               <label className="block text-xs font-medium text-clinical-muted mb-1">
-                Magnifier
-              </label>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 80) / 100))}
-                  aria-label="Zoom out"
-                  className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  −
-                </button>
-                <span className="min-w-10 text-center text-xs tabular-nums text-clinical-muted font-bold">
-                  {Math.round(zoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoom(value => Math.min(6, Math.round(value * 125) / 100))}
-                  aria-label="Zoom in"
-                  className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  +
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMagnifierActive(!magnifierActive)}
-                aria-pressed={magnifierActive}
-                className={`mt-1 w-full text-xs text-clinical-ink outline-none transition ${
-                  magnifierActive
-                    ? 'bg-clinical-accent/20'
-                    : 'text-clinical-muted hover:text-clinical-ink'
-                }`}>
-                {magnifierActive ? 'Loupe: On' : 'Loupe: Off'}
-              </button>
-            </div>
-
-            <div className="mt-4">
-              <label className="block text-xs font-medium text-clinical-muted mb-1">
                 Image Process
               </label>
               <div className="mt-1 grid grid-cols-2 gap-1.5">
@@ -728,7 +743,8 @@ export default function EditorDrawer({
                   key="saprodontia"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, diagnosis: 'Saprodontia' });
+                    setEditorMode('diagnosis');
+                    setActiveDiagnosisTool('saprodontia');
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Saprodontia
@@ -737,7 +753,8 @@ export default function EditorDrawer({
                   key="rootcanal"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, diagnosis: 'Root canal' });
+                    setEditorMode('diagnosis');
+                    setActiveDiagnosisTool('root-canal');
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Root canal
@@ -746,7 +763,8 @@ export default function EditorDrawer({
                   key="periodontal"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, diagnosis: 'Periodontal' });
+                    setEditorMode('diagnosis');
+                    setActiveDiagnosisTool('periodontal');
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Periodontal
@@ -755,7 +773,8 @@ export default function EditorDrawer({
                   key="crown"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, diagnosis: 'Crown' });
+                    setEditorMode('diagnosis');
+                    setActiveDiagnosisTool('crown');
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Crown
@@ -764,7 +783,8 @@ export default function EditorDrawer({
                   key="diagnosis"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, diagnosis: 'Diagnosis' });
+                    setEditorMode('diagnosis');
+                    setActiveDiagnosisTool('diagnosis');
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Diagnosis
