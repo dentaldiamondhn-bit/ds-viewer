@@ -118,19 +118,6 @@ Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all 
 | 8.8 | Remove bottom footer strip under X-ray editor preview so Photo List / canvas / Function Area extend to bottom | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts no footer `<p>` below 3-column grid | [x] |
 | 8.9 | `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass; `0` `SUPABASE_SERVICE_ROLE_KEY` refs; `0` `.from('patients')` writes | `web/` all files | — | all three commands exit 0; grep audits return zero | [x] |
 | 8.10 | Update all progress bars & matrices in this doc to `[██████████] 100%` | `docs/UI_AND_MENU_PHASE_PLAN.md` | — | doc reflects 100% for all phases | [x] |
-| 9.1 | Remove internal header/footer from XrayCanvas — renders pure canvas + overlay only | `web/src/components/editor/XrayCanvas.tsx` | `0` writes to Supabase | source asserts no internal header/footer in XrayCanvas | [x] |
-| 9.2 | Center canvas fills full height: `w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden` | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts center canvas fills center pane with no bottom gap | [x] |
-| 8.x | Remove bottom footer strip under X-ray editor preview | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts no footer `<p>` below 3-column grid | [x] |
-| 9.x | Photo List sidebar: actual radiograph image thumbnails (not UUID text) with slot badges | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts `` elements with `aspect-square w-full rounded-lg bg-black object-contain` and slot badges in left pane | [x] |
-| 9.x | Function Area right pane: filter sliders (Brightness/Contrast/Gamma/F34/F38), CLAHE/Sharpen/Invert toggles, clinical presets, enhancement presets | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all filter controls present in right pane | [x] |
-| 9.x | Top action bar above center canvas: Zoom out/in, Pan/Ruler/Calibrate modes, Rotate 90°, Reset view, Clear rulers | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts Pan/Ruler/Calibrate buttons present in top toolbar | [x] |
-| 9.x | Color Adjust: RGB sliders (-100 to +100, default 0) with color dot badges + numeric readouts | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts Red/Green/Blue color dot badges + numeric readouts | [x] |
-| 9.x | Bright/Contrast: Contrast (-100 to +100 or 0.20–2.50), Brightness (-100 to +100), Gamma (0.10–3.00 step 0.05) | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts Contrast/Gamma sliders present | [x] |
-| 9.x | F34/F38 Sensor Window with Reset Auto Window | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts F34/F38 sliders + Reset Auto Window button | [x] |
-| 9.x | Image Process: 8 filters (Smart contrast, Smart Sharpen, Negative, Colorize, Embossment, Normalize, Denoise, Soft) | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all 8 filter labels present | [x] |
-| 9.x | Simulation Diagnosis stamps: Saprodontia, Root canal, Periodontal, Crown, Diagnosis | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all 5 diagnosis stamp labels present | [x] |
-| 9.x | `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass; `0` `SUPABASE_SERVICE_ROLE_KEY` refs; `0` `.from('patients')` writes | `web/` all files | — | all three commands exit 0; grep audits return zero | [x] |
-| 9.x | Update all progress bars & matrices in this doc to `[██████████] 100%` | `docs/UI_AND_MENU_PHASE_PLAN.md` | — | doc reflects 100% for all phases | [x] |
 
 ### Phase 9 — New Patient / Study Creation Pipeline Fix
 
@@ -142,25 +129,18 @@ Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all 
 | 9.4 | `NewPatientStudyModal.createStudy()` passes `firstName`/`lastName` to `createLocalStudy()`; surfaces Supabase error message visibly instead of false success toast; auto-selects new study after creation | `web/src/components/cockpit/NewPatientStudyModal.tsx` | `db.patients` (local Dexie), `db.studies` (local Dexie), `dental_studies` (Supabase upsert); `0` writes to `patients` table | test asserts error surfaces on Supabase rejection; test asserts new patient/study appears in Recent History | [x] |
 | 9.5 | Glassmorphism retained across New/Edit Patient/Study modals | `NewPatientStudyModal.tsx`, `EditPatientStudyModal.tsx` | — | layout/visual inspection via source test | [x] |
 
-### Phase 9 — Legacy `DSViewerImage` Editor Parity & Full Function Area
+### Phase 10 — Legacy `DSViewerImage` Editor Parity & Full Function Area
 
 | # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
 |---|---|---|---|---|---|
-| 9.1 | Remove internal header/footer from XrayCanvas — renders pure canvas + overlay only | `web/src/components/editor/XrayCanvas.tsx` | `0` writes to Supabase | source asserts no internal header/footer in XrayCanvas | [x] |
-| 9.2 | Center canvas fills full height: `w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden` | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts center canvas fills center pane with no bottom gap | [x] |
-| 8.x | Remove bottom footer strip under X-ray editor preview | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts no footer `<p>` below 3-column grid | [x] |
-| 8.x | Photo List sidebar: actual radiograph image thumbnails with slot badges | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts `` elements with `aspect-square w-full rounded-lg bg-black object-contain` | [x] |
-| 9.x | Right pane Function Area: Color Adjust RGB sliders, Bright/Contrast/Gamma sliders | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts `Red`/`Green`/`Blue` sliders and `Brightness`/`Contrast`/`Gamma` sliders | [x] |
-| 9.x | Image Process: 8 legacy filter buttons (Smart contrast, Smart Sharpen, Negative, Colorize, Embossment, Normalize, Denoise, Soft) | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all 8 filter labels present | [x] |
-| 9.x | Simulation Diagnosis: 5 stamp buttons (Saprodontia, Root canal, Periodontal, Crown, Diagnosis) | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all 5 diagnosis stamp labels present | [x] |
-| 9.x | Top action bar: Pan/Ruler/Calibrate modes, Rotate 90°, Reset view, Clear rulers | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all toolbar buttons present | [x] |
-| 9.x | Save button persists annotations to Dexie + outbox | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts `Save` button calls persist → outbox | [x] |
-| 9.x | `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass; `0` `SUPABASE_SERVICE_ROLE_KEY` refs; `0` `.from('patients')` writes | `web/` all files | — | all three commands exit 0; grep audits return zero | [x] |
-| 9.x | Update all progress bars & matrices in this doc to `[██████████] 100%` | `docs/UI_AND_MENU_PHASE_PLAN.md` | — | doc reflects 100% for all phases | [x] |
-
-### Phase 9 — New Patient / Study Creation Pipeline Fix
-
-1. **Zero writes to Supabase `patients` table.** New study/patient creation, editing, soft-delete write only to local Dexie + Supabase `dental_studies`, `dental_images`, and Storage bucket `diamond_xrays` via denormalized columns (`legacy_patient_id`, `patient_no`, `patient_name`, `patient_first_name`, `patient_last_name`) on `dental_studies`. Never insert/update/delete `patients`.
-2. **Zero `SUPABASE_SERVICE_ROLE_KEY` in `web/`.** All browser writes through `createDentalClient()` + Clerk auth (anon key).
-3. **TDD & clean build.** Add/update `node:test` coverage for every new action; `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass.
-4. **Glassmorphism retained.** Every new/changed panel keeps `ds-glass`, `ds-rim`, `backdrop-blur`, `ring-white`, clinical color tokens.
+| 10.1 | Remove internal header/footer from XrayCanvas — renders pure canvas + overlay only | `web/src/components/editor/XrayCanvas.tsx` | `0` writes to Supabase | source asserts no internal header/footer in XrayCanvas | [x] |
+| 10.2 | Center canvas fills full height: `w-full h-full flex-1 min-h-0 flex items-center justify-center bg-black rounded-xl overflow-hidden` | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts center canvas fills center pane with no bottom gap | [x] |
+| 10.3 | Remove bottom footer strip under X-ray editor preview | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts no footer `<p>` below 3-column grid | [x] |
+| 10.4 | Photo List sidebar: actual radiograph image thumbnails with slot badges | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts `` elements with `aspect-square w-full rounded-lg bg-black object-contain` | [x] |
+| 10.5 | Right pane Function Area: Color Adjust RGB sliders, Bright/Contrast/Gamma sliders | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts `Red`/`Green`/`Blue` sliders and `Brightness`/`Contrast`/`Gamma` sliders | [x] |
+| 10.6 | Image Process: 8 legacy filter buttons (Smart contrast, Smart Sharpen, Negative, Colorize, Embossment, Normalize, Denoise, Soft) | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all 8 filter labels present | [x] |
+| 10.7 | Simulation Diagnosis: 5 stamp buttons (Saprodontia, Root canal, Periodontal, Crown, Diagnosis) | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all 5 diagnosis stamp labels present | [x] |
+| 10.8 | Top action bar: Pan/Ruler/Calibrate modes, Rotate 90°, Reset view, Clear rulers | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts all toolbar buttons present | [x] |
+| 10.9 | Save button persists annotations to Dexie + outbox | `web/src/components/cockpit/EditorDrawer.tsx` | `0` writes to Supabase | source asserts `Save` button calls persist → outbox | [x] |
+| 10.10 | `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass; `0` `SUPABASE_SERVICE_ROLE_KEY` refs; `0` `.from('patients')` writes | `web/` all files | — | all three commands exit 0; grep audits return zero | [x] |
+| 10.11 | Update all progress bars & matrices in this doc to `[██████████] 100%` | `docs/UI_AND_MENU_PHASE_PLAN.md` | — | doc reflects 100% for all phases | [x] |

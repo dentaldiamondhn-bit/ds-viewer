@@ -48,7 +48,7 @@ export default function EditorDrawer({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
-  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate'>('pan');
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw'>('pan');
   const [f34, setF34] = useState(0);
   const [f38, setF38] = useState(4095);
   const [colorR, setColorR] = useState(0);
@@ -142,7 +142,7 @@ export default function EditorDrawer({
           <div className="w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20 ds-rim border border-white/10 p-2">
             <p className="text-xs font-semibold text-clinical-muted mb-2 px-2">Photo List</p>
             <div className="space-y-1">
-              {studyImages.map((img, slotIndex) => {
+              {studyImages.map((img: ClinicImage, slotIndex: number) => {
                 const isActive = img.imageId === activeImageId;
                 return (
                   <button
@@ -249,15 +249,15 @@ export default function EditorDrawer({
                 <button
                   type="button"
                   onClick={() => {
+                    setColorR(0);
+                    setColorG(0);
+                    setColorB(0);
                     setBrightness(0);
                     setContrast(1);
                     setGamma(1);
                     setClahe(false);
                     setSharpen(false);
                     setInvert(false);
-                    setColorR(0);
-                    setColorG(0);
-                    setColorB(0);
                     onChange({ ...annotations, presets: [] });
                   }}
                   className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
@@ -286,12 +286,18 @@ export default function EditorDrawer({
                 clahe={clahe}
                 sharpen={sharpen}
                 invert={invert}
+                colorR={colorR}
+                colorG={colorG}
+                colorB={colorB}
                 onBrightnessChange={setBrightness}
                 onContrastChange={setContrast}
                 onGammaChange={setGamma}
                 onClaheChange={setClahe}
                 onSharpenChange={setSharpen}
                 onInvertChange={setInvert}
+                onColorRChange={setColorR}
+                onColorGChange={setColorG}
+                onColorBChange={setColorB}
                 f34={f34}
                 f38={f38}
                 onF34Change={setF34}
@@ -316,6 +322,9 @@ export default function EditorDrawer({
                   setClahe(false);
                   setSharpen(false);
                   setInvert(false);
+                  setColorR(0);
+                  setColorG(0);
+                  setColorB(0);
                   onChange({ ...annotations, presets: [] });
                 }}
                 onResetSensorWindow={() => {
@@ -324,6 +333,12 @@ export default function EditorDrawer({
                 onClearRulers={() => {
                   onChange({ ...annotations, rulerLines: [] });
                 }}
+                onUndo={() => {}}
+                onRedo={() => {}}
+                onReload={() => {}}
+                onFlipHorizontal={() => {}}
+                onSave={() => {}}
+                onPartitionToggle={() => {}}
                 sensorFrame={undefined}
               />
             </div>
@@ -338,7 +353,7 @@ export default function EditorDrawer({
               </label>
               <div className="space-y-1">
                 <label className="flex items-center gap-2 text-xs text-clinical-muted">
-                  <span className="w-1 h-1 rounded bg-red-500" />
+                  <div className="w-1 h-1 rounded bg-red-500" />
                   <span className="ml-0.5">Red</span>
                   <input
                     type="range"
@@ -458,10 +473,7 @@ export default function EditorDrawer({
                     setClahe(true);
                     onChange({
                       ...annotations,
-                      presets: [
-                        ...annotations.presets,
-                        { name: 'Smart contrast', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false },
-                      ],
+                      presets: [...annotations.presets, { name: 'Smart contrast', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false }],
                     });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
@@ -488,10 +500,7 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => {
                     setInvert(true);
-                    onChange({
-                      ...annotations,
-                      presets: [...annotations.presets, { name: 'Negative', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }],
-                    });
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Negative', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }] });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Negative

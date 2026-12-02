@@ -31,10 +31,13 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [clahe, setClahe] = useState(false);
   const [sharpen, setSharpen] = useState(false);
   const [invert, setInvert] = useState(false);
+  const [colorR, setColorR] = useState(0);
+  const [colorG, setColorG] = useState(0);
+  const [colorB, setColorB] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
-  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate'>('pan');
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw'>('pan');
   const flushInFlight = useRef(false);
   const selectedImage = images.find(image => image.imageId === selectedImageId) ?? null;
 
@@ -209,12 +212,18 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   clahe={clahe}
                   sharpen={sharpen}
                   invert={invert}
+                  colorR={colorR}
+                  colorG={colorG}
+                  colorB={colorB}
                   onBrightnessChange={setBrightness}
                   onContrastChange={setContrast}
                   onGammaChange={setGamma}
                   onClaheChange={setClahe}
                   onSharpenChange={setSharpen}
                   onInvertChange={setInvert}
+                  onColorRChange={setColorR}
+                  onColorGChange={setColorG}
+                  onColorBChange={setColorB}
                   f34={0}
                   f38={4095}
                   onF34Change={() => {}}
@@ -247,6 +256,12 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                       rulerLines: [],
                     });
                   }}
+                  onUndo={() => {}}
+                  onRedo={() => {}}
+                  onReload={() => {}}
+                  onFlipHorizontal={() => {}}
+                  onSave={() => {}}
+                  onPartitionToggle={() => {}}
                 />
                 <Odontogram
                   tLocationRaw={selectedImage.tLocationRaw}

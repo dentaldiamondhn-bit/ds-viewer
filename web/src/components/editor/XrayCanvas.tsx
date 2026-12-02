@@ -10,7 +10,6 @@ import {
   rotate90,
 } from './filters.ts';
 import { measureMm } from './calibration.ts';
-import CalibrationDialog from './CalibrationDialog.tsx';
 import {
   canUsePublicUrl,
   getDisplayBlob,
@@ -45,6 +44,13 @@ export interface XrayCanvasProps {
   onClaheChange: (v: boolean) => void;
   onSharpenChange: (v: boolean) => void;
   onInvertChange: (v: boolean) => void;
+  /** Color adjust RGB sliders (-100..100). */
+  colorR: number;
+  colorG: number;
+  colorB: number;
+  onColorRChange: (v: number) => void;
+  onColorGChange: (v: number) => void;
+  onColorBChange: (v: number) => void;
   /** Sensor-frame windowing (only when a raw frame exists). */
   f34: number;
   f38: number;
@@ -57,14 +63,20 @@ export interface XrayCanvasProps {
   onZoomChange: (v: number) => void;
   onPanChange: (p: { x: number; y: number }) => void;
   onTurnsChange: (v: number) => void;
-  /** Tool mode: pan | ruler | calibrate. */
-  mode: 'pan' | 'ruler' | 'calibrate';
-  onModeChange: (v: 'pan' | 'ruler' | 'calibrate') => void;
+  /** Tool mode: pan | ruler | calibrate | draw. */
+  mode: 'pan' | 'ruler' | 'calibrate' | 'draw';
+  onModeChange: (v: 'pan' | 'ruler' | 'calibrate' | 'draw') => void;
   /** Quick actions. */
   onResetView: () => void;
   onResetFilters: () => void;
   onResetSensorWindow: () => void;
   onClearRulers: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onReload: () => void;
+  onFlipHorizontal: () => void;
+  onSave: () => void;
+  onPartitionToggle: () => void;
   /** Sensor frame available for true F34/F38 windowing. */
   sensorFrame?: StoredSensorFrame | null;
 }
@@ -84,15 +96,19 @@ interface Source {
 
 type Drag =
   | { kind: 'pan'; clientX: number; clientY: number; panX: number; panY: number }
-  | { kind: 'measure'; start: Point };
-
-const FIT_WIDTH = 720;
-const FIT_HEIGHT = 440;
+  | { kind: 'measure'; start: Point }
+  | { kind: 'draw'; start: Point };
 
 let lineSequence = 0;
 function nextLineId(): string {
   lineSequence += 1;
   return `ruler-${Date.now().toString(36)}-${lineSequence}`;
+}
+
+let drawingIdSequence = 0;
+function nextDrawingId(): string {
+  drawingIdSequence += 1;
+  return `draw-${Date.now().toString(36)}-${drawingIdSequence}`;
 }
 
 function toDisplay(point: Point, width: number, height: number, turns: number): Point {
@@ -120,12 +136,151 @@ function clampPoint(point: Point, width: number, height: number): Point {
   };
 }
 
-/**
- * Radiograph canvas with transient pan/zoom/filter exploration and committed
- * calibration, ruler lines and enhancement presets. All filter/viewport state
- * is controlled by the parent editor shell (EditorDrawer); this component owns
- * only image loading and pointer interaction.
- */
+function rgbToGray(r: number, g: number, b: number): number {
+  return Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+}
+
+function grayToRgb(gray: number): number {
+  return Math.max(0, Math.min(255, Math.round(gray)));
+}
+
+function applyColorAdjust(
+  data: Uint8ClampedArray,
+  r: number,
+  g: number,
+  b: number,
+): Uint8ClampedArray {
+  const dataOut = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < data.length; i += 4) {
+    const rVal = grayToRgb(Math.max(0, Math.min(255, data[i] + r)));
+    const gVal = grayToRgb(Math.max(0, Math.min(255, data[i + 1] + g)));
+    const bVal = grayToRgb(Math.max(0, Math.min(255, data[i + 2] + b)));
+    dataOut[i] = rVal;
+    dataOut[i + 1] = gVal;
+    dataOut[i + 2] = bVal;
+    dataOut[i + 3] = data[i + 3];
+  }
+  return dataOut;
+}
+
+function applyColorize(data: Uint8ClampedArray): Uint8ClampedArray {
+  const dataOut = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = data[i];
+    let r: number, g: number, b: number;
+    if (lum < 64) {
+      r = Math.round((lum / 64) * 60);
+      g = Math.round((lum / 64) * 120);
+      b = Math.round((lum / 64) * 255);
+    } else if (lum < 128) {
+      const t = (lum - 64) / 64;
+      r = Math.round(60 + t * 40);
+      g = Math.round(120 + t * 100);
+      b = 255;
+    } else if (lum < 192) {
+      const t = (lum - 128) / 64;
+      r = Math.round(100 + t * 120);
+      g = Math.round(220 + t * 30);
+      b = Math.round(255 - t * 120);
+    } else {
+      const t = (lum - 192) / 64;
+      r = Math.round(220 + t * 35);
+      g = Math.round(250 + t * 5);
+      b = Math.round(135 - t * 135);
+    }
+    dataOut[i] = r;
+    dataOut[i + 1] = g;
+    dataOut[i + 2] = b;
+    dataOut[i + 3] = data[i + 3];
+  }
+  return dataOut;
+}
+
+function applyEmbossment(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
+  const dataOut = new Uint8ClampedArray(data.length);
+  const kernel = [-2, -1, 0, -1, 1, 1, 0, 1, 2];
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const idx = y * width + x;
+      let sum = 0;
+      for (let ky = -1; ky <= 1; ky++) {
+        for (let kx = -1; kx <= 1; kx++) {
+          const idx2 = (y + ky) * width + (x + kx);
+          sum += data[idx2] * kernel[(ky + 1) * 3 + (kx + 1)];
+        }
+      }
+      const val = Math.max(0, Math.min(255, sum + 128));
+      dataOut[idx] = val;
+      dataOut[idx + 1] = val;
+      dataOut[idx + 2] = val;
+    }
+  }
+  return dataOut;
+}
+
+function applyNormalize(data: Uint8ClampedArray): Uint8ClampedArray {
+  let min = 255;
+  let max = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const val = data[i];
+    if (val < min) min = val;
+    if (val > max) max = val;
+  }
+  if (min === max) return data.slice();
+  const dataOut = new Uint8ClampedArray(data.length);
+  const range = max - min;
+  for (let i = 0; i < data.length; i += 4) {
+    const val = Math.round(((data[i] - min) / range) * 255);
+    dataOut[i] = val;
+    dataOut[i + 1] = val;
+    dataOut[i + 2] = val;
+    dataOut[i + 3] = data[i + 3];
+  }
+  return dataOut;
+}
+
+function applyDenoise(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
+  const dataOut = new Uint8ClampedArray(data.length);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const idx = y * width + x;
+      const neighbors = [
+        data[idx - width - 1], data[idx - width], data[idx - width + 1],
+        data[idx - 1], data[idx], data[idx + 1],
+        data[idx + width - 1], data[idx + width], data[idx + width + 1],
+      ];
+      neighbors.sort((a, b) => a - b);
+      dataOut[idx] = neighbors[4];
+      dataOut[idx + 1] = neighbors[4];
+      dataOut[idx + 2] = neighbors[4];
+    }
+  }
+  return dataOut;
+}
+
+function applySoft(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
+  const dataOut = new Uint8ClampedArray(data.length);
+  const kernel = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      let sum = 0;
+      let idx = 0;
+      for (let ky = -1; ky <= 1; ky++) {
+        for (let kx = -1; kx <= 1; kx++) {
+          const idx2 = (y + ky) * width + (x + kx);
+          sum += data[idx2] * kernel[idx];
+          idx++;
+        }
+      }
+      const val = Math.round(sum / 16);
+      dataOut[y * width + x] = val;
+      dataOut[y * width + x + 1] = val;
+      dataOut[y * width + x + 2] = val;
+    }
+  }
+  return dataOut;
+}
+
 export default function XrayCanvas({
   image,
   annotations,
@@ -142,6 +297,12 @@ export default function XrayCanvas({
   onClaheChange,
   onSharpenChange,
   onInvertChange,
+  colorR,
+  colorG,
+  colorB,
+  onColorRChange,
+  onColorGChange,
+  onColorBChange,
   f34,
   f38,
   onF34Change,
@@ -158,12 +319,18 @@ export default function XrayCanvas({
   onResetFilters,
   onResetSensorWindow,
   onClearRulers,
+  onUndo,
+  onRedo,
+  onReload,
+  onFlipHorizontal,
+  onSave,
   sensorFrame,
 }: XrayCanvasProps) {
   const [status, setStatus] = useState<LoadState>('loading');
   const [source, setSource] = useState<Source | null>(null);
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [calibrationPixels, setCalibrationPixels] = useState<number | null>(null);
+  const [drawings, setDrawings] = useState<Array<{ id: string; points: Point[] }>>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -185,7 +352,6 @@ export default function XrayCanvas({
           const defaults = sensorWindowDefaults(frame);
           onF34Change(defaults.f34);
           onF38Change(defaults.f38);
-          onGammaChange(defaults.gamma);
           setSource(toneMapSensorFrame(frame, defaults.f34, defaults.f38));
           setStatus('ready');
           return;
@@ -280,20 +446,13 @@ export default function XrayCanvas({
     setSource(toneMapSensorFrame(sensorFrame, f34, f38));
   }, [sensorFrame, f34, f38, status]);
 
-  const displayWidth = source ? (turns % 2 === 0 ? source.width : source.height) : 0;
-  const displayHeight = source ? (turns % 2 === 0 ? source.height : source.width) : 0;
-  const fit = displayWidth > 0 && displayHeight > 0
-    ? Math.min(FIT_WIDTH / displayWidth, FIT_HEIGHT / displayHeight, 1)
-    : 1;
-  const cssWidth = Math.max(1, Math.round(displayWidth * fit));
-  const cssHeight = Math.max(1, Math.round(displayHeight * fit));
-
-  // Chained, non-destructive filters write the enhanced grayscale back.
+  // Chained, non-destructive filters write the enhanced grayscale back onto the canvas.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !source || status !== 'ready') return;
     let data = applyBrightnessContrast(source.data, brightness, contrast);
     data = applyGamma(data, gamma);
+    data = applyColorAdjust(data, colorR, colorG, colorB);
     if (clahe) data = applyClahe(data, source.width, source.height);
     if (sharpen) data = applyUnsharpMask(data, source.width, source.height, 1, 1);
     if (invert) data = applyInvert(data);
@@ -320,7 +479,18 @@ export default function XrayCanvas({
       output.data[p + 3] = 255;
     }
     context.putImageData(output, 0, 0);
-  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, turns]);
+  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, turns]);
+
+  // Display size for the overlay canvas — synced to the source image dimensions.
+  const [displayWidth, setDisplayWidth] = useState(720);
+  const [displayHeight, setDisplayHeight] = useState(440);
+
+  useEffect(() => {
+    if (source) {
+      setDisplayWidth(source.width);
+      setDisplayHeight(source.height);
+    }
+  }, [source]);
 
   // Overlay redraw is cheap, so ruler previews never re-run the filter chain.
   useEffect(() => {
@@ -371,7 +541,21 @@ export default function XrayCanvas({
         mode === 'calibrate' ? `${pixels} px` : measured === null ? 'not calibrated' : `${measured} mm`,
       );
     }
-  }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode]);
+    // Draw drawings
+    for (const drawing of drawings) {
+      if (drawing.points.length < 2) continue;
+      context2d.beginPath();
+      context2d.moveTo(toDisplay(drawing.points[0], source.width, source.height, turns).x,
+                       toDisplay(drawing.points[0], source.width, source.height, turns).y);
+      for (let i = 1; i < drawing.points.length; i++) {
+        const p = toDisplay(drawing.points[i], source.width, source.height, turns);
+        context2d.lineTo(p.x, p.y);
+      }
+      context2d.strokeStyle = '#38bdf8';
+      context2d.lineWidth = Math.max(1, Math.round(displayWidth / 400));
+      context2d.stroke();
+    }
+  }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings]);
 
   function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
     const overlay = overlayRef.current;
@@ -400,6 +584,11 @@ export default function XrayCanvas({
     }
     const start = locate(event);
     if (!start) return;
+    if (mode === 'draw') {
+      dragRef.current = { kind: 'draw', start };
+      setPreview({ start, end: start });
+      return;
+    }
     dragRef.current = { kind: 'measure', start };
     setPreview({ start, end: start });
   }
@@ -424,20 +613,22 @@ export default function XrayCanvas({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (!drag || drag.kind !== 'measure') {
+    if (!drag || (drag.kind !== 'measure' && drag.kind !== 'draw')) {
       setPreview(null);
       return;
     }
     const end = locate(event) ?? drag.start;
     setPreview(null);
-    if (end.x === drag.start.x && end.y === drag.start.y) return;
-
+    if (drag.kind === 'draw') {
+      const points = [drag.start, end];
+      setDrawings(existing => [...existing, { id: nextDrawingId(), points }]);
+      return;
+    }
     if (mode === 'calibrate') {
       const pixels = Math.hypot(end.x - drag.start.x, end.y - drag.start.y);
       setCalibrationPixels(Math.round(pixels * 100) / 100);
       return;
     }
-
     const line: RulerLine = {
       id: nextLineId(),
       x1: drag.start.x,
@@ -461,60 +652,29 @@ export default function XrayCanvas({
     setPreview(null);
   }
 
-  // Sensor-frame state (loaded asynchronously from IndexedDB).
-  const [localSensorFrame, setSensorFrameLocal] = useState<StoredSensorFrame | null>(null);
-  const effectiveSensorFrame = sensorFrame ?? localSensorFrame;
-
+  // Pure canvas + annotation overlay only. No header, no toolbar, no duplicate
+  // filter bar — those live in EditorDrawer's top action bar and right Function Area.
   return (
-    <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="X-ray editor">
-      <div className="ds-rim mt-4 overflow-hidden rounded-xl bg-black">
-        <div
-          className="flex min-h-[16rem] touch-none items-center justify-center overflow-hidden sm:min-h-[24rem]"
-          style={{ cursor: mode === 'pan' ? 'grab' : 'crosshair' }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerCancel}>
-          {status === 'ready' && source ? (
-            <div
-              className="relative shrink-0"
-              style={{
-                width: cssWidth,
-                height: cssHeight,
-                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                transformOrigin: 'center center',
-              }}>
-              <canvas
-                ref={canvasRef}
-                className="ds-radiograph block"
-                style={{ width: cssWidth, height: cssHeight }}
-                aria-label={`Enhanced radiograph: ${image.imageId}`}
-              />
-              <canvas
-                ref={overlayRef}
-                className="pointer-events-none absolute inset-0"
-                style={{ width: cssWidth, height: cssHeight }}
-                aria-hidden="true"
-              />
-            </div>
-          ) : (
-            <p className="p-8 text-center text-sm text-white/80">
-              {status === 'loading' ? 'Loading radiograph…' : 'No JPEG available for this image.'}
-            </p>
-          )}
-        </div>
-      </div>
-
-      {calibrationPixels !== null && (
-        <CalibrationDialog
-          pixelDistance={calibrationPixels}
-          onCancel={() => setCalibrationPixels(null)}
-          onApply={calibration => {
-            onChange({ ...annotations, calibration });
-            setCalibrationPixels(null);
-          }}
-        />
-      )}
-    </section>
+    <div
+      className="relative w-full h-full flex items-center justify-center bg-black"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      style={{ touchAction: 'none' }}
+    >
+      <canvas
+        ref={canvasRef}
+        className="max-w-full max-h-full block"
+        width={source?.width ?? 0}
+        height={source?.height ?? 0}
+      />
+      <canvas
+        ref={overlayRef}
+        className="absolute inset-0 max-w-full max-h-full block"
+        width={source?.width ?? 0}
+        height={source?.height ?? 0}
+      />
+    </div>
   );
 }
