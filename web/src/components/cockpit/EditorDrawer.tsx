@@ -134,7 +134,7 @@ export default function EditorDrawer({
           </button>
         </div>
 
-        <div className="flex-1 min-w-0 overflow-hidden">
+        <div className="flex flex-1 min-w-0 overflow-hidden">
           {/* Left pane — Photo List */}
           <div className="w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20 ds-rim border border-white/10 p-2">
             <p className="text-xs font-semibold text-clinical-muted mb-2 px-2">Photo List</p>
@@ -256,7 +256,7 @@ export default function EditorDrawer({
               </div>
             </div>
 
-            <div className="flex-1 min-w-0 overflow-hidden">
+            <div className="flex flex-1 min-w-0 overflow-hidden">
               <XrayCanvas
                 image={activeImage}
                 annotations={annotations}
