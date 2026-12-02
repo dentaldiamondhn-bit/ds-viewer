@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolveLayout } from '../../lib/ds-viewer/layouts.ts';
 import type { ClinicImage } from '../../lib/ds-viewer/types.ts';
 import { getSlotImages, mergeTemplateSlots, templateSlots } from './StudyGrid.slots.ts';
@@ -32,6 +33,29 @@ function image(overrides: ImageOverrides = {}): ClinicImage {
     ...rest,
   };
 }
+
+function source(relativeUrl: string): string {
+  return readFileSync(new URL(relativeUrl, import.meta.url), 'utf8');
+}
+
+test('radiograph images are centered in tiles with dark mount background', () => {
+  const text = source('../../components/fmx/StudyGrid.tsx');
+  assert.ok(text.includes('flex items-center justify-center w-full h-full outline-none'), 'tile button centers image');
+  assert.ok(text.includes('max-h-full max-w-full w-auto h-auto object-contain'), 'image is centered in tile');
+  assert.ok(text.includes('bg-neutral-950/90'), 'tile has dark background');
+});
+
+test('X-ray editor modal is wide three-pane workstation with no footer strip', () => {
+  const text = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh]'), 'modal is wide and full height');
+  assert.ok(text.includes('w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20'), 'left pane is photo list');
+  assert.ok(text.includes('flex-1 min-w-0 overflow-hidden relative bg-black'), 'center pane fills center');
+  assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is function area');
+  assert.ok(text.includes('Pan'), 'pan mode button present');
+  assert.ok(text.includes('Ruler'), 'ruler mode button present');
+  assert.ok(text.includes('Calibrate'), 'calibrate mode button present');
+  assert.ok(!text.includes('Preview only — not saved'), 'no footer strip');
+});
 
 test('a DB row whose JPEG is missing still gets a placeholder slot', () => {
   const rows = [image({ ImageID: 27, iArrayPos: 1, publicUrl: null })];
