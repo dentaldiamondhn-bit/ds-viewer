@@ -278,6 +278,9 @@ export async function drainCaptureOutbox(
         imageId: job.imageId,
         attempts,
         error: errorMessage(cause),
+        pgCode: (cause as { code?: string }).code,
+        pgDetails: (cause as { details?: string }).details,
+        pgHint: (cause as { hint?: string }).hint,
         errorDetail: cause,
       });
     }
