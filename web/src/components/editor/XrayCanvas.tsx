@@ -120,6 +120,12 @@ function clampPoint(point: Point, width: number, height: number): Point {
   };
 }
 
+/**
+ * Radiograph canvas with transient pan/zoom/filter exploration and committed
+ * calibration, ruler lines and enhancement presets. All filter/viewport state
+ * is controlled by the parent editor shell (EditorDrawer); this component owns
+ * only image loading and pointer interaction.
+ */
 export default function XrayCanvas({
   image,
   annotations,
@@ -282,7 +288,7 @@ export default function XrayCanvas({
   const cssWidth = Math.max(1, Math.round(displayWidth * fit));
   const cssHeight = Math.max(1, Math.round(displayHeight * fit));
 
-  // Chained, non-destructive Task 10 filters write the enhanced grayscale back.
+  // Chained, non-destructive filters write the enhanced grayscale back.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !source || status !== 'ready') return;
@@ -454,6 +460,10 @@ export default function XrayCanvas({
     }
     setPreview(null);
   }
+
+  // Sensor-frame state (loaded asynchronously from IndexedDB).
+  const [localSensorFrame, setSensorFrameLocal] = useState<StoredSensorFrame | null>(null);
+  const effectiveSensorFrame = sensorFrame ?? localSensorFrame;
 
   return (
     <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="X-ray editor">
