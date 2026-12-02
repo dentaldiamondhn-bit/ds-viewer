@@ -472,14 +472,15 @@ export default function Cockpit({
       {editorOpen && editorImage && (
         <EditorDrawer
           image={editorImage}
+          studyImages={studyImages}
           mode={mode}
           readOnly={previewUrl !== null}
           onClose={() => {
             setEditorOpen(false);
             setPreviewUrl(null);
           }}
-          onSaved={(annotations) => {
-            setAnnotationOverrides(current => ({ ...current, [editorImage.imageId]: annotations }));
+          onSaved={(annotations, imageId) => {
+            setAnnotationOverrides(current => ({ ...current, [imageId]: annotations }));
           }}
         />
       )}

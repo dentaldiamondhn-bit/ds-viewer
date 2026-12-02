@@ -33,6 +33,41 @@ export interface XrayCanvasProps {
   image: ClinicImage;
   annotations: ImageAnnotations;
   onChange: (annotations: ImageAnnotations) => void;
+  /** Controlled filter state — owned by the editor shell (EditorDrawer). */
+  brightness: number;
+  contrast: number;
+  gamma: number;
+  clahe: boolean;
+  sharpen: boolean;
+  invert: boolean;
+  onBrightnessChange: (v: number) => void;
+  onContrastChange: (v: number) => void;
+  onGammaChange: (v: number) => void;
+  onClaheChange: (v: boolean) => void;
+  onSharpenChange: (v: boolean) => void;
+  onInvertChange: (v: boolean) => void;
+  /** Sensor-frame windowing (only when a raw frame exists). */
+  f34: number;
+  f38: number;
+  onF34Change: (v: number) => void;
+  onF38Change: (v: number) => void;
+  /** Viewport state. */
+  zoom: number;
+  pan: { x: number; y: number };
+  turns: number;
+  onZoomChange: (v: number) => void;
+  onPanChange: (p: { x: number; y: number }) => void;
+  onTurnsChange: (v: number) => void;
+  /** Tool mode: pan | ruler | calibrate. */
+  mode: 'pan' | 'ruler' | 'calibrate';
+  onModeChange: (v: 'pan' | 'ruler' | 'calibrate') => void;
+  /** Quick actions. */
+  onResetView: () => void;
+  onResetFilters: () => void;
+  onResetSensorWindow: () => void;
+  onClearRulers: () => void;
+  /** Sensor frame available for true F34/F38 windowing. */
+  sensorFrame?: StoredSensorFrame | null;
 }
 
 interface Point {
@@ -40,7 +75,6 @@ interface Point {
   y: number;
 }
 
-type Mode = 'pan' | 'ruler' | 'calibrate';
 type LoadState = 'loading' | 'ready' | 'unavailable';
 
 interface Source {
@@ -62,11 +96,6 @@ function nextLineId(): string {
   return `ruler-${Date.now().toString(36)}-${lineSequence}`;
 }
 
-/**
- * Ruler coordinates are stored in source pixels; rotate them for display only.
- * `rotate90` turns clockwise, so one turn maps (x, y) -> (height-1-y, x) in a
- * (height x width) destination. Cases 1 and 3 must stay in that order.
- */
 function toDisplay(point: Point, width: number, height: number, turns: number): Point {
   switch (turns % 4) {
     case 1: return { x: height - 1 - point.y, y: point.x };
@@ -93,29 +122,49 @@ function clampPoint(point: Point, width: number, height: number): Point {
 }
 
 /**
- * Enhanced radiograph with transient pan/zoom/filter exploration and committed
- * calibration, ruler lines and enhancement presets. Every commit goes through
- * `onChange`; the caller owns persistence via `queueAnnotationSave`.
+ * Radiograph canvas with transient pan/zoom/filter exploration and committed
+ * calibration, ruler lines and enhancement presets. All filter/viewport state
+ * is controlled by the parent editor shell; this component owns only image
+ * loading and pointer interaction.
  */
-export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasProps) {
+export default function XrayCanvas({
+  image,
+  annotations,
+  onChange,
+  brightness,
+  contrast,
+  gamma,
+  clahe,
+  sharpen,
+  invert,
+  onBrightnessChange,
+  onContrastChange,
+  onGammaChange,
+  onClaheChange,
+  onSharpenChange,
+  onInvertChange,
+  f34,
+  f38,
+  onF34Change,
+  onF38Change,
+  zoom,
+  pan,
+  turns,
+  onZoomChange,
+  onPanChange,
+  onTurnsChange,
+  mode,
+  onModeChange,
+  onResetView,
+  onResetFilters,
+  onResetSensorWindow,
+  onClearRulers,
+  sensorFrame,
+}: XrayCanvasProps) {
   const [status, setStatus] = useState<LoadState>('loading');
   const [source, setSource] = useState<Source | null>(null);
-  const [brightness, setBrightness] = useState(0);
-  const [contrast, setContrast] = useState(1);
-  const [gamma, setGamma] = useState(1);
-  const [clahe, setClahe] = useState(false);
-  const [sharpen, setSharpen] = useState(false);
-  const [invert, setInvert] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
-  const [turns, setTurns] = useState(0);
-  const [mode, setMode] = useState<Mode>('pan');
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [calibrationPixels, setCalibrationPixels] = useState<number | null>(null);
-  const [presetName, setPresetName] = useState('');
-  const [sensorFrame, setSensorFrame] = useState<StoredSensorFrame | null>(null);
-  const [f34, setF34] = useState(0);
-  const [f38, setF38] = useState(4095);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -127,21 +176,18 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     let objectUrl: string | null = null;
     setStatus('loading');
     setSource(null);
-    setSensorFrame(null);
 
     async function load() {
       const db = openViewerDb();
 
-      // Local captures keep their calibrated words, so the editor can offer
-      // true F34/F38 windowing instead of only filtering a baked JPEG.
       try {
         const frame = await getSensorFrame(db, image.imageId);
         if (frame && !cancelled) {
           const defaults = sensorWindowDefaults(frame);
-          setSensorFrame(frame);
-          setF34(defaults.f34);
-          setF38(defaults.f38);
-          setGamma(defaults.gamma);
+          setSensorFrameLocal(frame);
+          onF34Change(defaults.f34);
+          onF38Change(defaults.f38);
+          onGammaChange(defaults.gamma);
           setSource(toneMapSensorFrame(frame, defaults.f34, defaults.f38));
           setStatus('ready');
           return;
@@ -194,13 +240,10 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
           setSource({ data: gray, width: offscreen.width, height: offscreen.height });
           setStatus('ready');
         } catch {
-          // Tainted or undecodable JPEG: never show a half-drawn radiograph.
           setStatus('unavailable');
           return;
         }
 
-        // Warm the offline LRU with the bytes we just displayed. Fetch/cache
-        // failures (CORS, offline, quota, IndexedDB) must never break display.
         const publicUrl = canUsePublicUrl(image) ? image.publicUrl : null;
         if (shouldCacheLoadedImage({
           fromCache,
@@ -234,7 +277,6 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
   }, [image.imageId, image.publicUrl]);
 
   // Re-window the retained raw frame without touching its calibrated words.
-  // Display gamma remains in the shared filter chain below.
   useEffect(() => {
     if (!sensorFrame || status !== 'ready') return;
     setSource(toneMapSensorFrame(sensorFrame, f34, f38));
@@ -312,8 +354,6 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     };
 
     for (const line of annotations.rulerLines) {
-      // Recalibration changes the ratio, so measure live; the stored value is
-      // only a fallback for annotations with no calibration available.
       const mm = measureMm(line, annotations.calibration) ?? line.mm;
       draw(
         { x: line.x1, y: line.y1 },
@@ -370,7 +410,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     const drag = dragRef.current;
     if (!drag) return;
     if (drag.kind === 'pan') {
-      setPan({
+      onPanChange({
         x: drag.panX + event.clientX - drag.clientX,
         y: drag.panY + event.clientY - drag.clientY,
       });
@@ -423,56 +463,8 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
     setPreview(null);
   }
 
-  function resetView() {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-    setTurns(0);
-  }
-
-  function resetSensorWindow() {
-    if (!sensorFrame) return;
-    const defaults = sensorWindowDefaults(sensorFrame);
-    setF34(defaults.f34);
-    setF38(defaults.f38);
-    setGamma(defaults.gamma);
-  }
-
-  function resetFilters() {
-    setBrightness(0);
-    setContrast(1);
-    if (sensorFrame) resetSensorWindow();
-    else setGamma(1);
-    setClahe(false);
-    setSharpen(false);
-    setInvert(false);
-  }
-
-  function savePreset() {
-    const name = presetName.trim();
-    if (!name) return;
-    const preset: EnhancementPreset = { name, brightness, contrast, gamma, clahe, sharpen, invert };
-    onChange({ ...annotations, presets: [...annotations.presets, preset] });
-    setPresetName('');
-  }
-
-  function applyPreset(preset: EnhancementPreset) {
-    setBrightness(preset.brightness);
-    setContrast(preset.contrast);
-    setGamma(preset.gamma);
-    setClahe(preset.clahe);
-    setSharpen(preset.sharpen);
-    setInvert(preset.invert);
-  }
-
-  function applyClinicalPresetToCanvas(preset: (typeof CLINICAL_PRESETS)[number]) {
-    setBrightness(preset.brightness);
-    setContrast(preset.contrast);
-    setGamma(preset.gamma);
-    setClahe(preset.clahe);
-    setSharpen(preset.sharpen);
-    setInvert(preset.invert);
-    onChange(applyClinicalPreset(annotations, preset));
-  }
+  // Sensor-frame state (loaded asynchronously from IndexedDB).
+  const [localSensorFrame, setSensorFrameLocal] = useState<StoredSensorFrame | null>(null);
 
   return (
     <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="X-ray editor">
@@ -484,7 +476,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
               ? `Calibrated: ${annotations.calibration.ratio.toFixed(4)} mm/px`
               : 'Draw a calibration span before measuring in mm'}
           </p>
-          {sensorFrame && (
+          {localSensorFrame && (
             <p className="ds-floating-label mt-0.5">Local sensor frame · true F34/F38 windowing</p>
           )}
         </div>
@@ -497,14 +489,13 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
             <button
               key={value}
               type="button"
-              onClick={() => setMode(value)}
+              onClick={() => onModeChange(value)}
               aria-pressed={mode === value}
               className={`rounded-md px-2.5 py-1 text-xs font-medium outline-none transition focus-visible:ring-2 focus-visible:ring-clinical-accent ${
                 mode === value
                   ? 'bg-clinical-accent/20 text-clinical-ink'
                   : 'text-clinical-muted hover:text-clinical-ink'
-              }`}
-            >
+              }`}>
               {label}
             </button>
           ))}
@@ -518,8 +509,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerCancel}
-        >
+          onPointerCancel={handlePointerCancel}>
           {status === 'ready' && source ? (
             <div
               className="relative shrink-0"
@@ -528,8 +518,7 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
                 height: cssHeight,
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                 transformOrigin: 'center center',
-              }}
-            >
+              }}>
               <canvas
                 ref={canvasRef}
                 className="ds-radiograph block"
@@ -555,10 +544,9 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
         <div className="ds-rim inline-flex items-center gap-2 rounded-lg px-2 py-1.5">
           <button
             type="button"
-            onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 80) / 100))}
+            onClick={() => onZoomChange(Math.max(0.5, Math.round(zoom * 80) / 100))}
             aria-label="Zoom out"
-            className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent"
-          >
+            className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
             −
           </button>
           <span className="min-w-12 text-center text-xs tabular-nums text-clinical-muted">
@@ -566,187 +554,34 @@ export default function XrayCanvas({ image, annotations, onChange }: XrayCanvasP
           </span>
           <button
             type="button"
-            onClick={() => setZoom(value => Math.min(6, Math.round(value * 125) / 100))}
+            onClick={() => onZoomChange(Math.min(6, Math.round(zoom * 125) / 100))}
             aria-label="Zoom in"
-            className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent"
-          >
+            className="rounded px-2 text-sm text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
             +
           </button>
         </div>
         <button
           type="button"
-          onClick={() => setTurns(value => (value + 1) % 4)}
-          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
-        >
+          onClick={() => onTurnsChange((turns + 1) % 4)}
+          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
           Rotate 90°
         </button>
         <button
           type="button"
-          onClick={resetView}
-          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent"
-        >
+          onClick={onResetView}
+          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent">
           Reset view
         </button>
         <button
           type="button"
           onClick={() => {
             if (annotations.rulerLines.length === 0) return;
-            onChange({ ...annotations, rulerLines: [] });
+            onClearRulers();
           }}
           disabled={annotations.rulerLines.length === 0}
-          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50"
-        >
+          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
           Clear rulers ({annotations.rulerLines.length})
         </button>
-      </div>
-
-      <div className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-3">
-        <label className="block text-xs font-medium text-clinical-muted">
-          Brightness: {brightness}
-          <input
-            type="range"
-            min={-100}
-            max={100}
-            value={brightness}
-            onChange={event => setBrightness(Number(event.target.value))}
-            className="mt-1 w-full accent-clinical-accent"
-          />
-        </label>
-        <label className="block text-xs font-medium text-clinical-muted">
-          Contrast: {contrast.toFixed(2)}
-          <input
-            type="range"
-            min={0.2}
-            max={2}
-            step={0.05}
-            value={contrast}
-            onChange={event => setContrast(Number(event.target.value))}
-            className="mt-1 w-full accent-clinical-accent"
-          />
-        </label>
-        <label className="block text-xs font-medium text-clinical-muted">
-          Gamma: {gamma.toFixed(2)}
-          <input
-            type="range"
-            min={0.2}
-            max={3}
-            step={0.05}
-            value={gamma}
-            onChange={event => setGamma(Number(event.target.value))}
-            className="mt-1 w-full accent-clinical-accent"
-          />
-        </label>
-        {sensorFrame && (
-          <>
-            <label className="block text-xs font-medium text-clinical-muted">
-              F34 (low window): {f34}
-              <input
-                type="range"
-                min={0}
-                max={4095}
-                value={f34}
-                onChange={event => setF34(Number(event.target.value))}
-                className="mt-1 w-full accent-clinical-accent"
-              />
-            </label>
-            <label className="block text-xs font-medium text-clinical-muted">
-              F38 (high window): {f38}
-              <input
-                type="range"
-                min={0}
-                max={4095}
-                value={f38}
-                onChange={event => setF38(Number(event.target.value))}
-                className="mt-1 w-full accent-clinical-accent"
-              />
-            </label>
-          </>
-        )}
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-4">
-        {([
-          ['CLAHE', clahe, setClahe],
-          ['Sharpen', sharpen, setSharpen],
-          ['Invert', invert, setInvert],
-        ] as const).map(([label, checked, setChecked]) => (
-          <label key={label} className="flex items-center gap-1.5 text-xs text-clinical-muted">
-            <input
-              type="checkbox"
-              checked={checked}
-              onChange={event => setChecked(event.target.checked)}
-              className="accent-clinical-accent"
-            />
-            {label}
-          </label>
-        ))}
-        <button
-          type="button"
-          onClick={resetFilters}
-          className="text-xs text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent"
-        >
-          Reset filters
-        </button>
-        {sensorFrame && (
-          <button
-            type="button"
-            onClick={resetSensorWindow}
-            className="text-xs text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent"
-          >
-            Reset Auto Window
-          </button>
-        )}
-      </div>
-
-      <div className="ds-rim mt-4 rounded-xl bg-clinical-surface/50 p-3">
-        <p className="ds-floating-label">Clinical presets</p>
-        <p className="ds-floating-label text-[0.6rem] text-clinical-muted mb-2">
-          Non-destructive: applied to the viewport only; persisted in this image's annotations.
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {CLINICAL_PRESETS.map(preset => (
-            <button
-              key={preset.name}
-              type="button"
-              onClick={() => void applyClinicalPresetToCanvas(preset)}
-              className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent"
-            >
-              {preset.name}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="ds-rim mt-4 rounded-xl bg-clinical-surface/50 p-3">
-        <p className="ds-floating-label">Enhancement presets</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={presetName}
-            onChange={event => setPresetName(event.target.value)}
-            placeholder="Preset name"
-            aria-label="Preset name"
-            className="ds-rim w-40 rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
-          />
-          <button
-            type="button"
-            onClick={savePreset}
-            disabled={presetName.trim() === ''}
-            className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50"
-          >
-            Save preset
-          </button>
-          {annotations.presets.map(preset => (
-            <button
-              key={preset.id ?? preset.name}
-              type="button"
-              onClick={() => applyPreset(preset)}
-              className="rounded-lg bg-clinical-accent/10 px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent"
-            >
-              Apply {preset.name}
-            </button>
-          ))}
-        </div>
       </div>
 
       {calibrationPixels !== null && (

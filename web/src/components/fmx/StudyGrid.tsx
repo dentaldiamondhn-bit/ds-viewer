@@ -60,7 +60,7 @@ export default function StudyGrid({
                 key={slot.slot}
                 className={layout.kind === 'split' && index === 0 ? 'col-span-full sm:col-span-4' : ''}
               >
-                <div className="ds-rim relative overflow-hidden rounded-xl bg-clinical-surface/50 focus-within:ring-2 focus-within:ring-clinical-accent h-full min-h-0">
+                <div className="ds-rim relative overflow-hidden rounded-xl bg-neutral-950/90 focus-within:ring-2 focus-within:ring-clinical-accent h-full min-h-0 border border-white/10">
                   {!active ? (
                     <div
                       role="img"

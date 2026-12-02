@@ -25,6 +25,16 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [state, setState] = useState<LoadState>('loading');
   const [commentDraft, setCommentDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [brightness, setBrightness] = useState(0);
+  const [contrast, setContrast] = useState(1);
+  const [gamma, setGamma] = useState(1);
+  const [clahe, setClahe] = useState(false);
+  const [sharpen, setSharpen] = useState(false);
+  const [invert, setInvert] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [turns, setTurns] = useState(0);
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate'>('pan');
   const flushInFlight = useRef(false);
   const selectedImage = images.find(image => image.imageId === selectedImageId) ?? null;
 
@@ -193,6 +203,50 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   image={selectedImage}
                   annotations={selectedImage.annotations}
                   onChange={annotations => void commitAnnotations(selectedImage.imageId, annotations)}
+                  brightness={brightness}
+                  contrast={contrast}
+                  gamma={gamma}
+                  clahe={clahe}
+                  sharpen={sharpen}
+                  invert={invert}
+                  onBrightnessChange={setBrightness}
+                  onContrastChange={setContrast}
+                  onGammaChange={setGamma}
+                  onClaheChange={setClahe}
+                  onSharpenChange={setSharpen}
+                  onInvertChange={setInvert}
+                  f34={0}
+                  f38={4095}
+                  onF34Change={() => {}}
+                  onF38Change={() => {}}
+                  zoom={zoom}
+                  pan={pan}
+                  turns={turns}
+                  onZoomChange={setZoom}
+                  onPanChange={setPan}
+                  onTurnsChange={setTurns}
+                  mode={editorMode}
+                  onModeChange={setEditorMode}
+                  onResetView={() => {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                    setTurns(0);
+                  }}
+                  onResetFilters={() => {
+                    setBrightness(0);
+                    setContrast(1);
+                    setGamma(1);
+                    setClahe(false);
+                    setSharpen(false);
+                    setInvert(false);
+                  }}
+                  onResetSensorWindow={() => {}}
+                  onClearRulers={() => {
+                    commitAnnotations(selectedImage.imageId, {
+                      ...selectedImage.annotations,
+                      rulerLines: [],
+                    });
+                  }}
                 />
                 <Odontogram
                   tLocationRaw={selectedImage.tLocationRaw}
