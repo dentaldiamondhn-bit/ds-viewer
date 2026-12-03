@@ -207,3 +207,26 @@ test('X-ray editor pointer positions map 1:1 to the radiograph canvas', () => {
   assert.ok(canvas.includes('canvas.height'), 'image pixel coordinate uses canvas bitmap height');
   assert.ok(canvas.includes('Math.max(0, Math.min(1,') , 'pointer is normalized to [0, 1] over the bitmap');
 });
+
+test('Draw settings pill is a compact vertical palette in the left margin', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  // Vertical card anchored in the black left margin: stacks below the Loupe
+  // pill when it is showing, never overlapping the radiograph.
+  assert.ok(
+    drawer.includes('flex flex-col gap-2 w-32 p-2.5'),
+    'draw settings render as a compact vertical card',
+  );
+  assert.ok(drawer.includes('left-3 z-[60]'), 'palette anchors to the black left margin');
+  assert.ok(
+    drawer.includes("magnifierActive ? 'top-14' : 'top-3'"),
+    'palette sits at top-3, or top-14 beneath the Loupe pill',
+  );
+  assert.ok(drawer.includes('grid grid-cols-2 gap-1'), 'shape picker uses a 2-column grid');
+  assert.ok(drawer.includes('grid grid-cols-4 gap-1'), 'width selector uses a 4-button row');
+  assert.ok(drawer.includes('w-full rounded border'), 'highlighter toggle spans the card width');
+  // The old wide horizontal strip across the top of the radiograph is gone.
+  assert.ok(
+    !drawer.includes('flex flex-wrap items-center gap-x-2'),
+    'no horizontal settings bar remains',
+  );
+});

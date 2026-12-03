@@ -516,92 +516,90 @@ export default function EditorDrawer({
                 sensorFrame={undefined}
               />
 
-              {/* Floating Draw settings — glassmorphic pill matching the
-                  Loupe pill; only while the Draw tool is active, stacked
-                  beneath the Loupe pill (top-14) when it is showing. */}
+              {/* Floating Draw settings — compact vertical palette in the
+                  black left margin; only while the Draw tool is active,
+                  stacked beneath the Loupe pill (top-14) when it is showing. */}
               {editorMode === 'draw' && (
                 <div
-                  className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm p-1.5 shadow-2xl`}
+                  className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl`}
                   aria-label="Draw tool settings"
                 >
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                    {/* Shape picker */}
-                    <div className="flex items-center gap-1">
-                      <span className="text-[0.6rem] font-medium text-clinical-muted">Shape</span>
-                      <div className="ds-rim inline-flex items-center rounded-md border border-white/10 px-0.5 py-0.5">
-                        {DRAW_SHAPES.map(shape => (
-                          <button
-                            key={shape.value}
-                            type="button"
-                            onClick={() => setDrawShape(shape.value)}
-                            aria-pressed={drawShape === shape.value}
-                            aria-label={`${shape.label} shape`}
-                            className={`rounded px-1.5 py-0.5 text-[0.6rem] font-medium outline-none transition ${
-                              drawShape === shape.value
-                                ? 'bg-clinical-accent/20 text-clinical-ink'
-                                : 'text-clinical-muted hover:text-clinical-ink'
-                            }`}>
-                            {shape.label}
-                          </button>
-                        ))}
-                      </div>
+                  {/* Shape — compact 2-column grid */}
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Shape</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      {DRAW_SHAPES.map(shape => (
+                        <button
+                          key={shape.value}
+                          type="button"
+                          onClick={() => setDrawShape(shape.value)}
+                          aria-pressed={drawShape === shape.value}
+                          aria-label={`${shape.label} shape`}
+                          className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
+                            drawShape === shape.value
+                              ? 'bg-clinical-accent/20 text-clinical-ink'
+                              : 'text-clinical-muted hover:text-clinical-ink'
+                          }`}>
+                          {shape.label}
+                        </button>
+                      ))}
                     </div>
+                  </div>
 
-                    {/* Stroke width */}
-                    <div className="flex items-center gap-1">
-                      <span className="text-[0.6rem] font-medium text-clinical-muted">Width</span>
-                      <div className="ds-rim inline-flex items-center rounded-md border border-white/10 px-0.5 py-0.5">
-                        {DRAW_WIDTHS.map(width => (
-                          <button
-                            key={width}
-                            type="button"
-                            onClick={() => setDrawStrokeWidth(Number.parseInt(width, 10))}
-                            aria-pressed={drawStrokeWidth === Number.parseInt(width, 10)}
-                            aria-label={`Stroke width ${width}`}
-                            className={`rounded px-1.5 py-0.5 text-[0.6rem] font-medium outline-none transition ${
-                              drawStrokeWidth === Number.parseInt(width, 10)
-                                ? 'bg-clinical-accent/20 text-clinical-ink'
-                                : 'text-clinical-muted hover:text-clinical-ink'
-                            }`}>
-                            {width}
-                          </button>
-                        ))}
-                      </div>
+                  {/* Width — compact 4-button row */}
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Width</span>
+                    <div className="grid grid-cols-4 gap-1">
+                      {DRAW_WIDTHS.map(width => (
+                        <button
+                          key={width}
+                          type="button"
+                          onClick={() => setDrawStrokeWidth(Number.parseInt(width, 10))}
+                          aria-pressed={drawStrokeWidth === Number.parseInt(width, 10)}
+                          aria-label={`Stroke width ${width}`}
+                          className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
+                            drawStrokeWidth === Number.parseInt(width, 10)
+                              ? 'bg-clinical-accent/20 text-clinical-ink'
+                              : 'text-clinical-muted hover:text-clinical-ink'
+                          }`}>
+                          {width}
+                        </button>
+                      ))}
                     </div>
+                  </div>
 
-                    {/* Highlighter toggle */}
-                    <button
-                      type="button"
-                      onClick={() => setDrawHighlighter(on => !on)}
-                      aria-pressed={drawHighlighter}
-                      className={`rounded border px-2 py-1 text-[0.6rem] font-medium outline-none transition ${
-                        drawHighlighter
-                          ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
-                          : 'border-white/20 text-clinical-muted hover:text-clinical-ink'
-                      }`}>
-                      Highlighter: {drawHighlighter ? 'On' : 'Off'}
-                    </button>
+                  {/* Highlighter — full-width toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setDrawHighlighter(on => !on)}
+                    aria-pressed={drawHighlighter}
+                    className={`w-full rounded border px-2 py-1 text-[0.6rem] font-medium outline-none transition ${
+                      drawHighlighter
+                        ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
+                        : 'border-white/20 text-clinical-muted hover:text-clinical-ink'
+                    }`}>
+                    Highlighter: {drawHighlighter ? 'On' : 'Off'}
+                  </button>
 
-                    {/* Clinical colour swatches */}
+                  {/* Colour — compact horizontal swatch row */}
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Color</span>
                     <div className="flex items-center gap-1">
-                      <span className="text-[0.6rem] font-medium text-clinical-muted">Color</span>
-                      <div className="flex items-center gap-1">
-                        {DRAW_COLORS.map(swatch => (
-                          <button
-                            key={swatch.value}
-                            type="button"
-                            onClick={() => setDrawColor(swatch.value)}
-                            aria-pressed={drawColor === swatch.value}
-                            aria-label={`Stroke color ${swatch.label}`}
-                            title={swatch.label}
-                            className={`h-3.5 w-3.5 rounded-full border transition ${
-                              drawColor === swatch.value
-                                ? 'border-white ring-2 ring-clinical-accent'
-                                : 'border-white/40 hover:border-white/80'
-                            }`}
-                            style={{ backgroundColor: swatch.value }} />
-                        ))}
-                      </div>
+                      {DRAW_COLORS.map(swatch => (
+                        <button
+                          key={swatch.value}
+                          type="button"
+                          onClick={() => setDrawColor(swatch.value)}
+                          aria-pressed={drawColor === swatch.value}
+                          aria-label={`Stroke color ${swatch.label}`}
+                          title={swatch.label}
+                          className={`h-3.5 w-3.5 rounded-full border transition ${
+                            drawColor === swatch.value
+                              ? 'border-white ring-2 ring-clinical-accent'
+                              : 'border-white/40 hover:border-white/80'
+                          }`}
+                          style={{ backgroundColor: swatch.value }} />
+                      ))}
                     </div>
                   </div>
                 </div>
