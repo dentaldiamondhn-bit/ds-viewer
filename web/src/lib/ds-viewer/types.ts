@@ -42,12 +42,28 @@ export interface RulerLine {
   mm: number | null;
 }
 
+/** Freehand pencil stroke, or a drag-defined shape annotation. */
+export type DrawingShape =
+  | 'freehand'
+  | 'circle'
+  | 'square'
+  | 'squircle'
+  | 'triangle'
+  | 'arrow';
+
 export interface DrawingStroke {
   id: string;
   points: { x: number; y: number }[];
   /** Stroke colour (CSS). Optional so strokes persisted before colours were
    *  recorded still validate; readers fall back to the default cyan. */
   color?: string;
+  /** Geometry kind — absent on legacy strokes; readers default to 'freehand'. */
+  shape?: DrawingShape;
+  /** Line width in CSS pixels — absent on legacy strokes; readers default to 2. */
+  strokeWidth?: number;
+  /** Translucent highlighter ink (alpha 0.35, 3× width) — absent on legacy
+   *  strokes; readers default to false. */
+  highlighter?: boolean;
 }
 
 export interface DiagnosisMarker {

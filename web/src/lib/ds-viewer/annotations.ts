@@ -1,6 +1,7 @@
 import type {
   Calibration,
   DiagnosisMarker,
+  DrawingShape,
   DrawingStroke,
   EnhancementPreset,
   ImageAnnotations,
@@ -40,6 +41,15 @@ function isEnhancementPreset(value: unknown): value is EnhancementPreset {
   );
 }
 
+const DRAWING_SHAPES: readonly DrawingShape[] = [
+  'freehand',
+  'circle',
+  'square',
+  'squircle',
+  'triangle',
+  'arrow',
+];
+
 function isDrawingStroke(value: unknown): value is DrawingStroke {
   return (
     isRecord(value) &&
@@ -50,7 +60,14 @@ function isDrawingStroke(value: unknown): value is DrawingStroke {
         isRecord(p) &&
         isFiniteNumber(p.x) &&
         isFiniteNumber(p.y)
-    )
+    ) &&
+    // Newer optional fields: absent on legacy strokes (fully compatible),
+    // but present values must be well-formed or the stroke is rejected.
+    (value.shape === undefined ||
+      (typeof value.shape === 'string' &&
+        DRAWING_SHAPES.includes(value.shape as DrawingShape))) &&
+    (value.strokeWidth === undefined || isFiniteNumber(value.strokeWidth)) &&
+    (value.highlighter === undefined || typeof value.highlighter === 'boolean')
   );
 }
 

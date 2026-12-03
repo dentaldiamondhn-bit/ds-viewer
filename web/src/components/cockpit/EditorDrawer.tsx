@@ -6,8 +6,26 @@ import { openViewerDb } from '../../lib/ds-viewer/db.ts';
 import { saveImageAnnotations } from '../../lib/ds-viewer/localFixtures.ts';
 import { queueAnnotationSave } from '../../lib/ds-viewer/syncAnnotations.ts';
 import { applyClinicalPreset, CLINICAL_PRESETS } from '../../lib/ds-viewer/clinicalPresets.ts';
-import type { ClinicImage, EnhancementPreset, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
+import type { ClinicImage, DrawingShape, EnhancementPreset, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
 import type { CockpitMode } from './Toolbar.actions.ts';
+
+/** Compact option tables for the floating Draw settings pill. */
+const DRAW_SHAPES: { value: DrawingShape; label: string }[] = [
+  { value: 'freehand', label: 'Freehand' },
+  { value: 'circle', label: 'Circle' },
+  { value: 'square', label: 'Square' },
+  { value: 'squircle', label: 'Squircle' },
+  { value: 'triangle', label: 'Triangle' },
+  { value: 'arrow', label: 'Arrow' },
+];
+const DRAW_WIDTHS = ['1px', '2px', '4px', '6px'] as const;
+const DRAW_COLORS: { value: string; label: string }[] = [
+  { value: '#38bdf8', label: 'Sky Blue' },
+  { value: '#fbbf24', label: 'Amber' },
+  { value: '#f87171', label: 'Red' },
+  { value: '#34d399', label: 'Emerald' },
+  { value: '#ffffff', label: 'White' },
+];
 
 export interface EditorDrawerProps {
   image: ClinicImage;
@@ -57,6 +75,13 @@ export default function EditorDrawer({
   const [magnifierActive, setMagnifierActive] = useState(false);
   const [magnifierRate, setMagnifierRate] = useState<2 | 3>(2);
   const [magnifierArea, setMagnifierArea] = useState<'small' | 'medium' | 'large'>('medium');
+  // Draw tool settings — drive the floating Draw pill, flow down to XrayCanvas
+  // and are stored per stroke in annotations.drawings on commit (new strokes
+  // only; committed annotations are never edited in place).
+  const [drawShape, setDrawShape] = useState<DrawingShape>('freehand');
+  const [drawStrokeWidth, setDrawStrokeWidth] = useState(2);
+  const [drawColor, setDrawColor] = useState('#38bdf8');
+  const [drawHighlighter, setDrawHighlighter] = useState(false);
   const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
   const [partitionView, setPartitionView] = useState<'1x1' | '2x1' | '2x2'>('1x1');
   const [relocationAction, setRelocationAction] = useState<string | null>(null);
@@ -399,8 +424,9 @@ export default function EditorDrawer({
               </div>
             </div>
 
-            {/* Canvas stage — sits strictly below the toolbar row */}
-            <div className="flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2">
+            {/* Canvas stage — sits strictly below the toolbar row. `relative`
+                anchors the floating Draw settings pill to this stage. */}
+            <div className="relative flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2">
               <XrayCanvas
                 image={activeImage}
                 annotations={annotations}
@@ -441,6 +467,10 @@ export default function EditorDrawer({
                 onMagnifierRateChange={setMagnifierRate}
                 magnifierArea={magnifierArea}
                 onMagnifierAreaChange={setMagnifierArea}
+                drawShape={drawShape}
+                drawStrokeWidth={drawStrokeWidth}
+                drawColor={drawColor}
+                drawHighlighter={drawHighlighter}
                 activeDiagnosisTool={activeDiagnosisTool}
                 onDiagnosisToolChange={setActiveDiagnosisTool}
                 onResetView={() => {
@@ -485,6 +515,97 @@ export default function EditorDrawer({
                 }}
                 sensorFrame={undefined}
               />
+
+              {/* Floating Draw settings — glassmorphic pill matching the
+                  Loupe pill; only while the Draw tool is active, stacked
+                  beneath the Loupe pill (top-14) when it is showing. */}
+              {editorMode === 'draw' && (
+                <div
+                  className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm p-1.5 shadow-2xl`}
+                  aria-label="Draw tool settings"
+                >
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    {/* Shape picker */}
+                    <div className="flex items-center gap-1">
+                      <span className="text-[0.6rem] font-medium text-clinical-muted">Shape</span>
+                      <div className="ds-rim inline-flex items-center rounded-md border border-white/10 px-0.5 py-0.5">
+                        {DRAW_SHAPES.map(shape => (
+                          <button
+                            key={shape.value}
+                            type="button"
+                            onClick={() => setDrawShape(shape.value)}
+                            aria-pressed={drawShape === shape.value}
+                            aria-label={`${shape.label} shape`}
+                            className={`rounded px-1.5 py-0.5 text-[0.6rem] font-medium outline-none transition ${
+                              drawShape === shape.value
+                                ? 'bg-clinical-accent/20 text-clinical-ink'
+                                : 'text-clinical-muted hover:text-clinical-ink'
+                            }`}>
+                            {shape.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Stroke width */}
+                    <div className="flex items-center gap-1">
+                      <span className="text-[0.6rem] font-medium text-clinical-muted">Width</span>
+                      <div className="ds-rim inline-flex items-center rounded-md border border-white/10 px-0.5 py-0.5">
+                        {DRAW_WIDTHS.map(width => (
+                          <button
+                            key={width}
+                            type="button"
+                            onClick={() => setDrawStrokeWidth(Number.parseInt(width, 10))}
+                            aria-pressed={drawStrokeWidth === Number.parseInt(width, 10)}
+                            aria-label={`Stroke width ${width}`}
+                            className={`rounded px-1.5 py-0.5 text-[0.6rem] font-medium outline-none transition ${
+                              drawStrokeWidth === Number.parseInt(width, 10)
+                                ? 'bg-clinical-accent/20 text-clinical-ink'
+                                : 'text-clinical-muted hover:text-clinical-ink'
+                            }`}>
+                            {width}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Highlighter toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setDrawHighlighter(on => !on)}
+                      aria-pressed={drawHighlighter}
+                      className={`rounded border px-2 py-1 text-[0.6rem] font-medium outline-none transition ${
+                        drawHighlighter
+                          ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
+                          : 'border-white/20 text-clinical-muted hover:text-clinical-ink'
+                      }`}>
+                      Highlighter: {drawHighlighter ? 'On' : 'Off'}
+                    </button>
+
+                    {/* Clinical colour swatches */}
+                    <div className="flex items-center gap-1">
+                      <span className="text-[0.6rem] font-medium text-clinical-muted">Color</span>
+                      <div className="flex items-center gap-1">
+                        {DRAW_COLORS.map(swatch => (
+                          <button
+                            key={swatch.value}
+                            type="button"
+                            onClick={() => setDrawColor(swatch.value)}
+                            aria-pressed={drawColor === swatch.value}
+                            aria-label={`Stroke color ${swatch.label}`}
+                            title={swatch.label}
+                            className={`h-3.5 w-3.5 rounded-full border transition ${
+                              drawColor === swatch.value
+                                ? 'border-white ring-2 ring-clinical-accent'
+                                : 'border-white/40 hover:border-white/80'
+                            }`}
+                            style={{ backgroundColor: swatch.value }} />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

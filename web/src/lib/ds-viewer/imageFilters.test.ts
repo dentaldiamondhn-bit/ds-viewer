@@ -343,18 +343,111 @@ test('freehand draw stroke accumulates pointer samples and persists in annotatio
   assert.deepEqual(cleared.drawings, [], 'Clear empties annotations.drawings');
 });
 
-test('XrayCanvas Draw tool wires the freehand stroke into annotations.drawings', () => {
+test('XrayCanvas Draw tool wires settings, shapes and the freehand stroke into annotations.drawings', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
     'utf8',
   );
   const has = (snippet: string) =>
     assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
-  has('activeStrokeRef.current = [start]'); // pointerdown seeds the stroke
+  has('activeStrokeRef.current = [start]'); // pointerdown seeds the freehand stroke
   has('appendStrokePoint(stroke, point)'); // pointermove accumulates samples
   has('stroke.length >= 2'); // pointerup commits only real strokes
   has('crypto.randomUUID()'); // committed stroke gets a unique id
-  has("color: '#38bdf8'"); // committed stroke colour
-  has("if (activeStroke) drawStroke(activeStroke, '#fbbf24')"); // live stroke renders
+  has('color: drawColor'); // committed stroke uses the selected colour
+  has('shape: drawShape'); // committed stroke records its shape
+  has('strokeWidth: drawStrokeWidth'); // committed stroke records its width
+  has('highlighter: drawHighlighter'); // committed stroke records highlighter mode
+  has("drawShape === 'freehand'"); // freehand vs shape drag branch
+  has('shapeDragRef.current = { start, current: start }'); // shape drag seeds
+  has('roundRect('); // squircle geometry
+  has('globalAlpha'); // highlighter translucency
+  has("'source-over'"); // highlighter composite mode
   has('annotations.drawings, strokeVersion'); // overlay re-renders on commit + live stroke
+});
+
+test('EditorDrawer renders the Draw settings pill only while editorMode is draw', () => {
+  const source = readFileSync(
+    new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(source.includes(snippet), `EditorDrawer.tsx should contain: ${snippet}`);
+  has("editorMode === 'draw' &&"); // pill renders only in draw mode
+  has("magnifierActive ? 'top-14' : 'top-3'"); // stacks beneath the Loupe pill
+  has('left-3 z-[60]'); // pinned top-left above the overlay
+  has('ds-glass ds-rim'); // matches the Loupe pill glass styling
+  has('backdrop-blur');
+  has('bg-black/60');
+  has('border-white/20');
+  has('setDrawShape'); // shape picker state
+  has('setDrawStrokeWidth'); // stroke width state
+  has('setDrawColor'); // colour swatch state
+  has('setDrawHighlighter'); // highlighter toggle state
+  has('Highlighter:'); // labelled toggle
+  has('Squircle'); // shape picker offers every shape
+  has('Triangle');
+  has('6px'); // width selector offers 1/2/4/6px
+});
+
+test('normaliseAnnotations rejects drawing strokes with invalid shape, strokeWidth or highlighter', () => {
+  const points = [{ x: 0, y: 0 }, { x: 4, y: 4 }];
+  const badShape = normaliseAnnotations({
+    ...emptyAnnotations(),
+    drawings: [{ id: 'd1', points, shape: 'blob' }],
+  });
+  assert.deepEqual(badShape.drawings, [], 'an unknown shape value is rejected');
+  const badWidth = normaliseAnnotations({
+    ...emptyAnnotations(),
+    drawings: [{ id: 'd2', points, strokeWidth: 'fat' }],
+  });
+  assert.deepEqual(badWidth.drawings, [], 'a non-numeric strokeWidth is rejected');
+  const badHighlighter = normaliseAnnotations({
+    ...emptyAnnotations(),
+    drawings: [{ id: 'd3', points, highlighter: 'yes' }],
+  });
+  assert.deepEqual(badHighlighter.drawings, [], 'a non-boolean highlighter is rejected');
+});
+
+test('drawing strokes round-trip every shape with strokeWidth, highlighter and colour', () => {
+  const shapes = ['freehand', 'circle', 'square', 'squircle', 'triangle', 'arrow'] as const;
+  const strokes = shapes.map((shape, index) => ({
+    id: `shape-${index}`,
+    points: [{ x: 10, y: 10 }, { x: 60, y: 40 }],
+    color: '#f87171',
+    shape,
+    strokeWidth: 6,
+    highlighter: true,
+  }));
+  const roundTripped = normaliseAnnotations({ ...emptyAnnotations(), drawings: strokes });
+  assert.strictEqual(
+    roundTripped.drawings.length,
+    shapes.length,
+    'every shape survives the annotations_json round-trip',
+  );
+  shapes.forEach((shape, index) => {
+    const stroke = roundTripped.drawings[index];
+    assert.strictEqual(stroke.shape, shape, `${shape} survives the round-trip`);
+    assert.strictEqual(stroke.strokeWidth, 6, `${shape} keeps its strokeWidth`);
+    assert.strictEqual(stroke.highlighter, true, `${shape} keeps highlighter mode`);
+    assert.strictEqual(stroke.color, '#f87171', `${shape} keeps its colour`);
+  });
+
+  // Backward compatibility: legacy strokes validate and are stored verbatim —
+  // readers apply the freehand / 2px / no-highlighter defaults.
+  const legacyColour = normaliseAnnotations({
+    ...emptyAnnotations(),
+    drawings: [{ id: 'legacy-1', points: [{ x: 0, y: 0 }, { x: 5, y: 5 }], color: '#38bdf8' }],
+  });
+  assert.strictEqual(legacyColour.drawings.length, 1, 'legacy colour-only strokes still validate');
+  assert.strictEqual(
+    legacyColour.drawings[0].shape,
+    undefined,
+    'legacy strokes carry no shape — readers default to freehand',
+  );
+  const bare = normaliseAnnotations({
+    ...emptyAnnotations(),
+    drawings: [{ id: 'legacy-2', points: [{ x: 0, y: 0 }] }],
+  });
+  assert.strictEqual(bare.drawings.length, 1, 'bare { id, points } strokes still validate');
 });
