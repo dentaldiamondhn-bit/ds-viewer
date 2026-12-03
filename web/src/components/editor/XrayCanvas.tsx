@@ -14,7 +14,7 @@ import {
 } from '../../lib/ds-viewer/db.ts';
 import { getSensorFrame } from '../../lib/ds-viewer/localCapture.ts';
 import { shouldCacheLoadedImage } from '../../lib/ds-viewer/imageCache.ts';
-import { applyImageFilters, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
+import { applyImageFilters, isPointerInsideRect, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
 import type {
   ClinicImage,
   EnhancementPreset,
@@ -615,11 +615,21 @@ export default function XrayCanvas({
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    // Magnifier loupe follows the pointer on hover — no click/drag required,
-    // and it works in every editor mode (Pan / Ruler / Draw / Calibrate).
+    // Magnifier loupe follows the pointer on hover — but ONLY while the cursor
+    // is physically over the rendered radiograph. cRect is the bitmap's exact
+    // on-screen rect (correct at any zoom / pan / rotation); in the black
+    // margin around it the lens disappears cleanly.
     if (magnifierActive) {
-      const end = locateStage(event);
-      setMagnifierPos(end ?? null);
+      const cRect = canvasRef.current?.getBoundingClientRect();
+      if (!cRect || !isPointerInsideRect(event.clientX, event.clientY, cRect)) {
+        setMagnifierPos(null);
+        // Nothing else to update unless a drag (pan / draw / measure) is
+        // tracking the cursor — an active gesture must keep following it.
+        if (!dragRef.current) return;
+      } else {
+        const end = locateStage(event);
+        setMagnifierPos(end ?? null);
+      }
     }
     const drag = dragRef.current;
     if (!drag) return;

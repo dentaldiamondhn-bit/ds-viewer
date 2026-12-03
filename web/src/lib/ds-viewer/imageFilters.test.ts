@@ -16,6 +16,7 @@ import {
   rotate90,
   displayToSource,
   sourceToDisplay,
+  isPointerInsideRect,
   type FilterState,
 } from './imageFilters.ts';
 
@@ -251,4 +252,20 @@ test('displayToSource / sourceToDisplay round-trip across rotations and flips', 
       }
     }
   }
+});
+
+test('isPointerInsideRect is true inside cRect and false outside it', () => {
+  // Fractional edges, as getBoundingClientRect() returns after zoom / pan.
+  const cRect = { left: 120.5, top: 80.25, right: 520.5, bottom: 480.25 };
+  // Inside — centre and all four edges (inclusive).
+  assert.strictEqual(isPointerInsideRect(320.5, 280.25, cRect), true, 'centre is inside');
+  assert.strictEqual(isPointerInsideRect(120.5, 80.25, cRect), true, 'top-left corner is inside');
+  assert.strictEqual(isPointerInsideRect(520.5, 480.25, cRect), true, 'bottom-right corner is inside');
+  assert.strictEqual(isPointerInsideRect(120.5, 280.25, cRect), true, 'left edge is inside');
+  assert.strictEqual(isPointerInsideRect(320.5, 480.25, cRect), true, 'bottom edge is inside');
+  // Outside — one pixel past each edge (the black margin around the image).
+  assert.strictEqual(isPointerInsideRect(120.4, 280.25, cRect), false, 'left of the image');
+  assert.strictEqual(isPointerInsideRect(520.6, 280.25, cRect), false, 'right of the image');
+  assert.strictEqual(isPointerInsideRect(320.5, 80.2, cRect), false, 'above the image');
+  assert.strictEqual(isPointerInsideRect(320.5, 480.3, cRect), false, 'below the image');
 });

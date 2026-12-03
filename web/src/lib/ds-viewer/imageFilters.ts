@@ -477,3 +477,32 @@ export function sourceToDisplay(
   if (flipV) sv = 1 - sv;
   return { u: su, v: sv };
 }
+
+/** Rect in client (viewport) coordinates — structurally compatible with the
+ *  DOMRect returned by `getBoundingClientRect()`. */
+export interface PointerRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * True when a pointer position lies inside the rendered radiograph rect
+ * (edges inclusive). The rect comes from `getBoundingClientRect()`, so it
+ * reflects the bitmap's exact on-screen position and size at any zoom, pan
+ * or rotation — used to show the magnifier loupe only while the cursor is
+ * physically over the image, never over the black margin around it.
+ */
+export function isPointerInsideRect(
+  clientX: number,
+  clientY: number,
+  rect: PointerRect,
+): boolean {
+  return (
+    clientX >= rect.left &&
+    clientX <= rect.right &&
+    clientY >= rect.top &&
+    clientY <= rect.bottom
+  );
+}
