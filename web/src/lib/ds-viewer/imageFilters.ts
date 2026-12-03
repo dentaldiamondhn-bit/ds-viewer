@@ -425,3 +425,55 @@ export function applyImageFilters(
   if (state.invert) out = applyInvert(out);
   return out;
 }
+
+/**
+ * Normalized coordinate mapping between the displayed (rotated/flipped)
+ * radiograph and the source image, both in [0, 1] x [0, 1]. Pure and
+ * deterministic — shared by XrayCanvas pointer hit-testing and annotation
+ * rendering so both use the exact same single source of truth.
+ *
+ * Rotation maps (90° clockwise per turn):
+ *   t=0: (u, v)            t=1: (v, 1-u)
+ *   t=2: (1-u, 1-v)        t=3: (1-v, u)
+ * Mirror/flip are applied after rotation:
+ *   flipH: u -> 1-u        flipV: v -> 1-v
+ *
+ * displayToSource undoes flips then rotation; sourceToDisplay rotates then
+ * applies flips. They are exact inverses:
+ *   sourceToDisplay(displayToSource(u, v, t, fh, fv), t, fh, fv) === (u, v)
+ */
+export function displayToSource(
+  u: number,
+  v: number,
+  turns: number,
+  flipH = false,
+  flipV = false,
+): { u: number; v: number } {
+  let su = flipH ? 1 - u : u;
+  let sv = flipV ? 1 - v : v;
+  switch (turns % 4) {
+    case 1: return { u: 1 - sv, v: su };
+    case 2: return { u: 1 - su, v: 1 - sv };
+    case 3: return { u: sv, v: 1 - su };
+    default: return { u: su, v: sv };
+  }
+}
+
+export function sourceToDisplay(
+  u: number,
+  v: number,
+  turns: number,
+  flipH = false,
+  flipV = false,
+): { u: number; v: number } {
+  let su = u;
+  let sv = v;
+  switch (turns % 4) {
+    case 1: su = v; sv = 1 - u; break;
+    case 2: su = 1 - u; sv = 1 - v; break;
+    case 3: su = 1 - v; sv = u; break;
+  }
+  if (flipH) su = 1 - su;
+  if (flipV) sv = 1 - sv;
+  return { u: su, v: sv };
+}

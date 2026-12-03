@@ -14,6 +14,8 @@ import {
   applyUnsharpMask,
   applyClahe,
   rotate90,
+  displayToSource,
+  sourceToDisplay,
   type FilterState,
 } from './imageFilters.ts';
 
@@ -216,4 +218,37 @@ test('imageFilters pipeline is deterministic', () => {
   const out1 = applyImageFilters(data, 4, 4, state);
   const out2 = applyImageFilters(data, 4, 4, state);
   assert.deepEqual(Array.from(out1), Array.from(out2));
+});
+
+test('displayToSource / sourceToDisplay round-trip across rotations and flips', () => {
+  const points = [
+    { u: 0.0, v: 0.0 },
+    { u: 0.5, v: 0.5 },
+    { u: 0.123, v: 0.877 },
+    { u: 1.0, v: 1.0 },
+    { u: 0.0, v: 1.0 },
+    { u: 1.0, v: 0.0 },
+  ];
+  const turns = [0, 1, 2, 3] as const;
+  const flips = [
+    { fh: false, fv: false },
+    { fh: true, fv: false },
+    { fh: false, fv: true },
+    { fh: true, fv: true },
+  ];
+  for (const p of points) {
+    for (const t of turns) {
+      for (const f of flips) {
+        const back = sourceToDisplay(
+          displayToSource(p.u, p.v, t, f.fh, f.fv).u,
+          displayToSource(p.u, p.v, t, f.fh, f.fv).v,
+          t,
+          f.fh,
+          f.fv,
+        );
+        assert(Math.abs(back.u - p.u) < 1e-6, `u round-trip t=${t} fh=${f.fh} fv=${f.fv}`);
+        assert(Math.abs(back.v - p.v) < 1e-6, `v round-trip t=${t} fh=${f.fh} fv=${f.fv}`);
+      }
+    }
+  }
 });

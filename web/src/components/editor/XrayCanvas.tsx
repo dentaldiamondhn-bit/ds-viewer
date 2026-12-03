@@ -147,6 +147,25 @@ function clampPoint(point: Point, width: number, height: number): Point {
   };
 }
 
+/** Map a source-image point to stage-screen coords for drawing on the
+ *  full-stage overlay, accounting for rotation + object-contain centering. */
+function sourceToStage(
+  sx: number,
+  sy: number,
+  sourceW: number,
+  sourceH: number,
+  turns: number,
+  stageW: number,
+  stageH: number,
+): Point {
+  const r = toDisplay({ x: sx, y: sy }, sourceW, sourceH, turns);
+  const rw = turns % 2 === 0 ? sourceW : sourceH;
+  const rh = turns % 2 === 0 ? sourceH : sourceW;
+  const u = Math.max(0, Math.min(1, r.x / rw));
+  const v = Math.max(0, Math.min(1, r.y / rh));
+  return { x: u * stageW, y: v * stageH };
+}
+
 export default function XrayCanvas({
   image,
   annotations,
@@ -214,6 +233,19 @@ export default function XrayCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
+
+  /** Pointer position in stage-screen coords (0 at stage top-left), used by
+   *  the magnifier loupe so it stays centered on the cursor as a full circle. */
+  function locateStage(event: ReactPointerEvent<HTMLDivElement>): Point | null {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+      y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+    };
+  }
 
   // Prefer the offline JPEG cache; fall back to the synced public URL.
   useEffect(() => {
@@ -365,28 +397,25 @@ export default function XrayCanvas({
     context.putImageData(output, 0, 0);
   }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, turns]);
 
-  // Display size for the overlay canvas — synced to the source image dimensions.
-  const [displayWidth, setDisplayWidth] = useState(720);
-  const [displayHeight, setDisplayHeight] = useState(440);
-
-  useEffect(() => {
-    if (source) {
-      setDisplayWidth(source.width);
-      setDisplayHeight(source.height);
-    }
-  }, [source]);
-
   // Overlay redraw is cheap, so ruler previews never re-run the filter chain.
+  // All drawing is in stage-screen coords so it lines up 1:1 with the
+  // radiograph canvas as rendered (object-contain, centered) at any zoom /
+  // rotation.
   useEffect(() => {
+    const canvas = canvasRef.current;
     const overlay = overlayRef.current;
-    if (!overlay || !source || status !== 'ready') return;
-    if (overlay.width !== displayWidth) overlay.width = displayWidth;
-    if (overlay.height !== displayHeight) overlay.height = displayHeight;
+    if (!canvas || !overlay || status !== 'ready') return;
+    if (!source) return;
+    const rect = canvas.getBoundingClientRect();
+    const stageW = Math.max(1, rect.width);
+    const stageH = Math.max(1, rect.height);
+    overlay.width = Math.max(1, Math.round(stageW));
+    overlay.height = Math.max(1, Math.round(stageH));
     const context = overlay.getContext('2d');
     if (!context) return;
-    context.clearRect(0, 0, displayWidth, displayHeight);
-    context.font = `600 ${Math.max(12, Math.round(displayWidth / 60))}px ui-sans-serif, system-ui, sans-serif`;
-    context.lineWidth = Math.max(1, Math.round(displayWidth / 400));
+    context.clearRect(0, 0, stageW, stageH);
+    context.font = `600 ${Math.max(12, Math.round(stageW / 60))}px ui-sans-serif, system-ui, sans-serif`;
+    context.lineWidth = Math.max(1, Math.round(stageW / 400));
     context.strokeStyle = '#38bdf8';
     context.fillStyle = '#e0f2fe';
     context.shadowColor = 'rgba(0, 0, 0, 0.9)';
@@ -395,9 +424,9 @@ export default function XrayCanvas({
 
     const activeSource = source;
     const context2d = context;
-    const draw = (start: Point, end: Point, label: string) => {
-      const a = toDisplay(start, activeSource.width, activeSource.height, turns);
-      const b = toDisplay(end, activeSource.width, activeSource.height, turns);
+    const drawStage = (p1: Point, p2: Point, label: string) => {
+      const a = sourceToStage(p1.x, p1.y, activeSource.width, activeSource.height, turns, stageW, stageH);
+      const b = sourceToStage(p2.x, p2.y, activeSource.width, activeSource.height, turns, stageW, stageH);
       context2d.beginPath();
       context2d.moveTo(a.x, a.y);
       context2d.lineTo(b.x, b.y);
@@ -411,39 +440,31 @@ export default function XrayCanvas({
       const dx = line.x2 - line.x1;
       const dy = line.y2 - line.y1;
       const mm = Math.round(Math.hypot(dx, dy) * mmPerPixel * 100) / 100;
-      draw(
-        { x: line.x1, y: line.y1 },
-        { x: line.x2, y: line.y2 },
-        `${mm} mm`,
-      );
+      drawStage({ x: line.x1, y: line.y1 }, { x: line.x2, y: line.y2 }, `${mm} mm`);
     }
     if (preview) {
       const pixels = Math.round(Math.hypot(preview.end.x - preview.start.x, preview.end.y - preview.start.y) * 100) / 100;
       const mm = Math.round(pixels * mmPerPixel * 100) / 100;
-      draw(
-        preview.start,
-        preview.end,
-        mode === 'calibrate' ? `${pixels} px` : `${mm} mm`,
-      );
+      drawStage(preview.start, preview.end, mode === 'calibrate' ? `${pixels} px` : `${mm} mm`);
     }
     // Draw drawings (freehand pencil strokes)
     for (const drawing of drawings) {
       if (drawing.points.length < 2) continue;
       context2d.beginPath();
-      context2d.moveTo(toDisplay(drawing.points[0], source.width, source.height, turns).x,
-                       toDisplay(drawing.points[0], source.width, source.height, turns).y);
+      const first = sourceToStage(drawing.points[0].x, drawing.points[0].y, source.width, source.height, turns, stageW, stageH);
+      context2d.moveTo(first.x, first.y);
       for (let i = 1; i < drawing.points.length; i++) {
-        const p = toDisplay(drawing.points[i], source.width, source.height, turns);
+        const p = sourceToStage(drawing.points[i].x, drawing.points[i].y, source.width, source.height, turns, stageW, stageH);
         context2d.lineTo(p.x, p.y);
       }
       context2d.strokeStyle = '#38bdf8';
-      context2d.lineWidth = Math.max(1, Math.round(displayWidth / 400));
+      context2d.lineWidth = Math.max(1, Math.round(stageW / 400));
       context2d.stroke();
     }
     // Draw diagnosis markers
     for (const marker of annotations.diagnosisMarkers ?? []) {
-      const c = toDisplay(marker.center, source.width, source.height, turns);
-      const radius = Math.max(1, Math.round(displayWidth / 40));
+      const c = sourceToStage(marker.center.x, marker.center.y, source.width, source.height, turns, stageW, stageH);
+      const radius = Math.max(1, Math.round(stageW / 40));
       context2d.beginPath();
       context2d.arc(c.x, c.y, radius, 0, Math.PI * 2);
       context2d.strokeStyle = marker.type === 'saprodontia' ? '#ef4444'
@@ -454,19 +475,28 @@ export default function XrayCanvas({
       context2d.lineWidth = 2;
       context2d.stroke();
       context2d.fillStyle = 'rgba(255, 255, 255, 0.9)';
-      context2d.font = `bold ${Math.max(10, Math.round(displayWidth / 50))}px ui-sans-serif, system-ui, sans-serif`;
+      context2d.font = `bold ${Math.max(10, Math.round(stageW / 50))}px ui-sans-serif, system-ui, sans-serif`;
       context2d.textBaseline = 'middle';
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-    // Magnifier loupe — independent overlay (pointer-events-none, never blocks tools)
+    // Magnifier loupe — independent overlay (pointer-events-none, never blocks tools).
+    // Centered on the cursor in stage-screen coords; samples the rotated
+    // radiograph bitmap so it renders as a complete, unclipped circle at any
+    // stage position, including edges/corners.
     if (magnifierActive && magnifierPos && canvasRef.current) {
       const areaPx = { small: 60, medium: 90, large: 130 }[magnifierArea];
-      const loupeRadius = Math.max(areaPx, Math.round(displayWidth / 5));
+      const loupeRadius = Math.max(areaPx, Math.round(stageW / 5));
       const zoom = magnifierRate;
       const cx = magnifierPos.x;
       const cy = magnifierPos.y;
       const sourceCanvas = canvasRef.current;
+      const rw = turns % 2 === 0 ? source.width : source.height;
+      const rh = turns % 2 === 0 ? source.height : source.width;
+      const u = Math.max(0, Math.min(1, cx / stageW));
+      const v = Math.max(0, Math.min(1, cy / stageH));
+      const rx = u * rw;
+      const ry = v * rh;
       // Draw a magnified circular region of the source canvas
       context2d.save();
       context2d.beginPath();
@@ -474,8 +504,8 @@ export default function XrayCanvas({
       context2d.clip();
       context2d.drawImage(
         sourceCanvas,
-        cx - loupeRadius / zoom,
-        cy - loupeRadius / zoom,
+        rx - loupeRadius / zoom,
+        ry - loupeRadius / zoom,
         (loupeRadius * 2) / zoom,
         (loupeRadius * 2) / zoom,
         cx - loupeRadius,
@@ -500,24 +530,24 @@ export default function XrayCanvas({
       context2d.lineWidth = 1;
       context2d.stroke();
     }
-  }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel, magnifierActive, magnifierPos, magnifierRate, magnifierArea]);
+  }, [source, status, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel, magnifierActive, magnifierPos, magnifierRate, magnifierArea]);
 
-  // Keep the annotation overlay exactly sized and positioned over the
-  // radiograph <canvas> so drawings, rulers, markers and the loupe align
-  // 1:1 with the image at every zoom level and rotation.
+  // Keep the annotation overlay's drawing buffer sized to the on-stage
+  // radiograph canvas so every annotation/loupe pixel aligns 1:1 with what
+  // the user sees at any zoom or rotation.
   useEffect(() => {
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
-    if (!canvas || !overlay || !source) return;
+    if (!canvas || !overlay) return;
     const rect = canvas.getBoundingClientRect();
     overlay.style.position = 'absolute';
-    overlay.style.left = `${rect.left}px`;
-    overlay.style.top = `${rect.top}px`;
+    overlay.style.left = '0';
+    overlay.style.top = '0';
     overlay.style.width = `${rect.width}px`;
     overlay.style.height = `${rect.height}px`;
-    overlay.width = canvas.width;
-    overlay.height = canvas.height;
-  }, [source, status, turns]);
+    overlay.width = Math.max(1, Math.round(rect.width));
+    overlay.height = Math.max(1, Math.round(rect.height));
+  }, [status, turns]);
 
   function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
     const canvas = canvasRef.current;
@@ -576,7 +606,7 @@ export default function XrayCanvas({
     // Magnifier loupe follows the pointer on hover — no click/drag required,
     // and it works in every editor mode (Pan / Ruler / Draw / Calibrate).
     if (magnifierActive) {
-      const end = locate(event);
+      const end = locateStage(event);
       setMagnifierPos(end ?? null);
     }
     const drag = dragRef.current;
@@ -676,9 +706,9 @@ export default function XrayCanvas({
       />
       <canvas
         ref={overlayRef}
-        className="absolute max-w-full max-h-full w-auto h-auto object-contain block pointer-events-none"
-        width={source?.width ?? 0}
-        height={source?.height ?? 0}
+        className="absolute inset-0 w-full h-full pointer-events-none z-30 block"
+        width={0}
+        height={0}
       />
       {magnifierActive && (
         <div
