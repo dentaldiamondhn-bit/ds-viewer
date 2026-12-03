@@ -97,6 +97,15 @@ interface Point {
   y: number;
 }
 
+/** Loupe lens position: stage-container coords (for positioning the DOM lens
+ *  div) plus raw client coords (for sampling the bitmap under the cursor). */
+interface MagnifierPos {
+  stageX: number;
+  stageY: number;
+  clientX: number;
+  clientY: number;
+}
+
 type LoadState = 'loading' | 'ready' | 'unavailable';
 
 interface Source {
@@ -228,22 +237,26 @@ export default function XrayCanvas({
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [calibrationPixels, setCalibrationPixels] = useState<number | null>(null);
   const [drawings, setDrawings] = useState<DrawingStroke[]>(annotations.drawings ?? []);
-  const [magnifierPos, setMagnifierPos] = useState<{ x: number; y: number } | null>(null);
+  const [magnifierPos, setMagnifierPos] = useState<MagnifierPos | null>(null);
+  /** Stage container size — drives the DOM loupe lens size (`lensPx`). */
+  const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
 
-  /** Pointer position in stage-screen coords (0 at stage top-left), used by
-   *  the magnifier loupe so it stays centered on the cursor as a full circle. */
-  function locateStage(event: ReactPointerEvent<HTMLDivElement>): Point | null {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
+  /** Pointer position in stage-container coords (0 at the stage top-left)
+   *  plus raw client coords — the single source of truth for the DOM loupe. */
+  function locateStage(event: ReactPointerEvent<HTMLDivElement>): MagnifierPos | null {
+    const stage = event.currentTarget.getBoundingClientRect();
+    if (stage.width <= 0 || stage.height <= 0) return null;
     return {
-      x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
-      y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+      stageX: Math.max(0, Math.min(stage.width, event.clientX - stage.left)),
+      stageY: Math.max(0, Math.min(stage.height, event.clientY - stage.top)),
+      clientX: event.clientX,
+      clientY: event.clientY,
     };
   }
 
@@ -397,6 +410,28 @@ export default function XrayCanvas({
     context.putImageData(output, 0, 0);
   }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, turns]);
 
+  // Observe the stage container so the DOM loupe lens (`lensPx`) stays correct
+  // through drawer resizes without measuring during render.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const observer = new ResizeObserver(() => {
+      const rect = stage.getBoundingClientRect();
+      setStageSize(prev =>
+        prev.w === rect.width && prev.h === rect.height ? prev : { w: rect.width, h: rect.height },
+      );
+    });
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
+
+  // Loupe lens diameter in stage CSS pixels (settings pill: Small/Medium/Large,
+  // but never smaller than a fifth of the stage so it stays readable).
+  const lensPx = Math.max(
+    { small: 60, medium: 90, large: 130 }[magnifierArea],
+    Math.round(stageSize.w / 5),
+  );
+
   // Overlay redraw is cheap, so ruler previews never re-run the filter chain.
   // All drawing is in stage-screen coords so it lines up 1:1 with the
   // radiograph canvas as rendered (object-contain, centered) at any zoom /
@@ -480,66 +515,10 @@ export default function XrayCanvas({
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-    // Magnifier loupe — independent overlay (pointer-events-none, never blocks tools).
-    // canvasRef.current already holds the rotated/flipped/filtered radiograph,
-    // so sample the exact pixels directly under the mouse pointer — zero offset.
-    if (magnifierActive && magnifierPos && canvasRef.current) {
-      const areaPx = { small: 60, medium: 90, large: 130 }[magnifierArea];
-      const lensPx = Math.max(areaPx, Math.round(stageW / 5));
-      const zoom = magnifierRate;
-      const cx = magnifierPos.x;
-      const cy = magnifierPos.y;
-      const sourceCanvas = canvasRef.current;
-      const cRect = sourceCanvas.getBoundingClientRect();
-      const scaleX = sourceCanvas.width / cRect.width;
-      const scaleY = sourceCanvas.height / cRect.height;
-      const srcCenterX = (cx - cRect.left) * scaleX;
-      const srcCenterY = (cy - cRect.top) * scaleY;
-      const srcW = (lensPx / zoom) * scaleX;
-      const srcH = (lensPx / zoom) * scaleY;
-      const sx = Math.max(0, Math.min(sourceCanvas.width - srcW, srcCenterX - srcW / 2));
-      const sy = Math.max(0, Math.min(sourceCanvas.height - srcH, srcCenterY - srcH / 2));
-      const lensLeft = cx - lensPx / 2;
-      const lensTop = cy - lensPx / 2;
-      // Fill lens background black first, then draw magnified source pixels.
-      context2d.save();
-      context2d.beginPath();
-      context2d.arc(cx, cy, lensPx / 2, 0, Math.PI * 2);
-      context2d.clip();
-      context2d.fillStyle = '#000000';
-      context2d.fillRect(lensLeft, lensTop, lensPx, lensPx);
-      context2d.drawImage(
-        sourceCanvas,
-        sx,
-        sy,
-        srcW,
-        srcH,
-        lensLeft,
-        lensTop,
-        lensPx,
-        lensPx,
-      );
-      context2d.restore();
-      // Loupe border
-      context2d.beginPath();
-      context2d.arc(cx, cy, lensPx / 2, 0, Math.PI * 2);
-      context2d.strokeStyle = '#38bdf8';
-      context2d.lineWidth = 2;
-      context2d.stroke();
-      // Crosshair at center
-      context2d.beginPath();
-      context2d.moveTo(cx - 8, cy);
-      context2d.lineTo(cx + 8, cy);
-      context2d.moveTo(cx, cy - 8);
-      context2d.lineTo(cx, cy + 8);
-      context2d.strokeStyle = '#38bdf8';
-      context2d.lineWidth = 1;
-      context2d.stroke();
-    }
-  }, [source, status, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel, magnifierActive, magnifierPos, magnifierRate, magnifierArea]);
+  }, [source, status, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel]);
 
   // Keep the annotation overlay's drawing buffer sized to the on-stage
-  // radiograph canvas so every annotation/loupe pixel aligns 1:1 with what
+  // radiograph canvas so every annotation pixel aligns 1:1 with what
   // the user sees at any zoom or rotation.
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -554,6 +533,33 @@ export default function XrayCanvas({
     overlay.width = Math.max(1, Math.round(rect.width));
     overlay.height = Math.max(1, Math.round(rect.height));
   }, [status, turns]);
+
+  // Dedicated DOM loupe: paint the exact bitmap pixels under the cursor into
+  // the lens canvas. canvasRef.current already holds the rotated/flipped/
+  // filtered radiograph, so this is a straight 1:1 crop — no re-mapping.
+  useEffect(() => {
+    const loupe = loupeCanvasRef.current;
+    const sourceCanvas = canvasRef.current;
+    if (!loupe || !sourceCanvas || !magnifierActive || !magnifierPos) return;
+    const context = loupe.getContext('2d');
+    if (!context) return;
+    context.fillStyle = '#000000';
+    context.fillRect(0, 0, lensPx, lensPx);
+    const cRect = sourceCanvas.getBoundingClientRect();
+    if (cRect.width <= 0 || cRect.height <= 0) return;
+    const scaleX = sourceCanvas.width / cRect.width;
+    const scaleY = sourceCanvas.height / cRect.height;
+    const srcCenterX = (magnifierPos.clientX - cRect.left) * scaleX;
+    const srcCenterY = (magnifierPos.clientY - cRect.top) * scaleY;
+    const srcW = (lensPx / magnifierRate) * scaleX;
+    const srcH = (lensPx / magnifierRate) * scaleY;
+    // Deliberately NOT clamped: past the radiograph edge the untouched black
+    // fill shows through while the visible pixels stay locked under the
+    // crosshair — 1:1 with the tooth structure beneath the cursor.
+    const sx = srcCenterX - srcW / 2;
+    const sy = srcCenterY - srcH / 2;
+    context.drawImage(sourceCanvas, sx, sy, srcW, srcH, 0, 0, lensPx, lensPx);
+  }, [magnifierActive, magnifierPos, magnifierRate, lensPx, status, source, turns, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB]);
 
   function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
     const canvas = canvasRef.current;
@@ -626,9 +632,9 @@ export default function XrayCanvas({
     }
     const end = locate(event);
     if (end) setPreview({ start: drag.start, end });
-    if (magnifierActive && end) {
-      setMagnifierPos(end);
-    }
+    // NOTE: magnifierPos is stage-space only (set above via locateStage) —
+    // never overwrite it with locate()'s image-space coords, or the DOM loupe
+    // jumps off the cursor.
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
@@ -696,6 +702,7 @@ export default function XrayCanvas({
   // filter bar — those live in EditorDrawer's top action bar and right Function Area.
   return (
     <div
+      ref={stageRef}
       className="relative w-full h-full flex items-center justify-center bg-black"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -716,6 +723,30 @@ export default function XrayCanvas({
         width={0}
         height={0}
       />
+      {/* Dedicated loupe lens — a DOM element positioned in stage CSS pixels
+          inside the full-size black stage, so the circle can never be sliced
+          by the radiograph bitmap's bounds (the old overlay-buffer clipping). */}
+      {magnifierActive && magnifierPos && (
+        <div
+          className="pointer-events-none absolute z-40 rounded-full overflow-hidden border-2 border-sky-400/90 bg-black shadow-2xl"
+          style={{
+            left: magnifierPos.stageX - lensPx / 2,
+            top: magnifierPos.stageY - lensPx / 2,
+            width: lensPx,
+            height: lensPx,
+          }}
+        >
+          <canvas
+            ref={loupeCanvasRef}
+            width={lensPx}
+            height={lensPx}
+            className="w-full h-full block"
+          />
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-bold text-sky-400">
+            +
+          </span>
+        </div>
+      )}
       {magnifierActive && (
         <div
           className="absolute top-3 left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/80 p-1"
