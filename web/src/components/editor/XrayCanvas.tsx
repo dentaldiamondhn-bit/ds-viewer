@@ -481,42 +481,48 @@ export default function XrayCanvas({
       context2d.fillText(marker.type, c.x, c.y);
     }
     // Magnifier loupe — independent overlay (pointer-events-none, never blocks tools).
-    // Centered on the cursor in stage-screen coords; samples the rotated
-    // radiograph bitmap so it renders as a complete, unclipped circle at any
-    // stage position, including edges/corners.
+    // canvasRef.current already holds the rotated/flipped/filtered radiograph,
+    // so sample the exact pixels directly under the mouse pointer — zero offset.
     if (magnifierActive && magnifierPos && canvasRef.current) {
       const areaPx = { small: 60, medium: 90, large: 130 }[magnifierArea];
-      const loupeRadius = Math.max(areaPx, Math.round(stageW / 5));
+      const lensPx = Math.max(areaPx, Math.round(stageW / 5));
       const zoom = magnifierRate;
       const cx = magnifierPos.x;
       const cy = magnifierPos.y;
       const sourceCanvas = canvasRef.current;
-      const rw = turns % 2 === 0 ? source.width : source.height;
-      const rh = turns % 2 === 0 ? source.height : source.width;
-      const u = Math.max(0, Math.min(1, cx / stageW));
-      const v = Math.max(0, Math.min(1, cy / stageH));
-      const rx = u * rw;
-      const ry = v * rh;
-      // Draw a magnified circular region of the source canvas
+      const cRect = sourceCanvas.getBoundingClientRect();
+      const scaleX = sourceCanvas.width / cRect.width;
+      const scaleY = sourceCanvas.height / cRect.height;
+      const srcCenterX = (cx - cRect.left) * scaleX;
+      const srcCenterY = (cy - cRect.top) * scaleY;
+      const srcW = (lensPx / zoom) * scaleX;
+      const srcH = (lensPx / zoom) * scaleY;
+      const sx = Math.max(0, Math.min(sourceCanvas.width - srcW, srcCenterX - srcW / 2));
+      const sy = Math.max(0, Math.min(sourceCanvas.height - srcH, srcCenterY - srcH / 2));
+      const lensLeft = cx - lensPx / 2;
+      const lensTop = cy - lensPx / 2;
+      // Fill lens background black first, then draw magnified source pixels.
       context2d.save();
       context2d.beginPath();
-      context2d.arc(cx, cy, loupeRadius, 0, Math.PI * 2);
+      context2d.arc(cx, cy, lensPx / 2, 0, Math.PI * 2);
       context2d.clip();
+      context2d.fillStyle = '#000000';
+      context2d.fillRect(lensLeft, lensTop, lensPx, lensPx);
       context2d.drawImage(
         sourceCanvas,
-        rx - loupeRadius / zoom,
-        ry - loupeRadius / zoom,
-        (loupeRadius * 2) / zoom,
-        (loupeRadius * 2) / zoom,
-        cx - loupeRadius,
-        cy - loupeRadius,
-        loupeRadius * 2,
-        loupeRadius * 2,
+        sx,
+        sy,
+        srcW,
+        srcH,
+        lensLeft,
+        lensTop,
+        lensPx,
+        lensPx,
       );
       context2d.restore();
       // Loupe border
       context2d.beginPath();
-      context2d.arc(cx, cy, loupeRadius, 0, Math.PI * 2);
+      context2d.arc(cx, cy, lensPx / 2, 0, Math.PI * 2);
       context2d.strokeStyle = '#38bdf8';
       context2d.lineWidth = 2;
       context2d.stroke();
