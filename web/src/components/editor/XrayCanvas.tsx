@@ -502,16 +502,36 @@ export default function XrayCanvas({
     }
   }, [source, status, displayWidth, displayHeight, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel, magnifierActive, magnifierPos, magnifierRate, magnifierArea]);
 
-  function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
+  // Keep the annotation overlay exactly sized and positioned over the
+  // radiograph <canvas> so drawings, rulers, markers and the loupe align
+  // 1:1 with the image at every zoom level and rotation.
+  useEffect(() => {
+    const canvas = canvasRef.current;
     const overlay = overlayRef.current;
-    if (!overlay || !source || displayWidth === 0 || displayHeight === 0) return null;
-    const rect = overlay.getBoundingClientRect();
+    if (!canvas || !overlay || !source) return;
+    const rect = canvas.getBoundingClientRect();
+    overlay.style.position = 'absolute';
+    overlay.style.left = `${rect.left}px`;
+    overlay.style.top = `${rect.top}px`;
+    overlay.style.width = `${rect.width}px`;
+    overlay.style.height = `${rect.height}px`;
+    overlay.width = canvas.width;
+    overlay.height = canvas.height;
+  }, [source, status, turns]);
+
+  function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
+    const canvas = canvasRef.current;
+    if (!canvas || !source) return null;
+    const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    const point = {
-      x: Math.round(((event.clientX - rect.left) / rect.width) * displayWidth),
-      y: Math.round(((event.clientY - rect.top) / rect.height) * displayHeight),
-    };
-    return clampPoint(fromDisplay(point, source.width, source.height, turns), source.width, source.height);
+    // Normalize to [0, 1] over the rendered radiograph bitmap, then map to
+    // image pixels — this stays aligned with the tooth at every zoom level
+    // and rotation, regardless of how the canvas is centered in the stage.
+    const u = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const v = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    const imgX = u * canvas.width;
+    const imgY = v * canvas.height;
+    return clampPoint(fromDisplay({ x: imgX, y: imgY }, source.width, source.height, turns), source.width, source.height);
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -553,6 +573,12 @@ export default function XrayCanvas({
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    // Magnifier loupe follows the pointer on hover — no click/drag required,
+    // and it works in every editor mode (Pan / Ruler / Draw / Calibrate).
+    if (magnifierActive) {
+      const end = locate(event);
+      setMagnifierPos(end ?? null);
+    }
     const drag = dragRef.current;
     if (!drag) return;
     if (drag.kind === 'pan') {
@@ -618,6 +644,18 @@ export default function XrayCanvas({
     setPreview(null);
   }
 
+  function handlePointerLeave() {
+    if (magnifierActive) setMagnifierPos(null);
+  }
+
+  // When the pointer tool changes, abort any in-progress drag/preview so
+  // Pan, Ruler, Draw, Calibrate and Diagnosis never carry half-drawn state
+  // into one another.
+  useEffect(() => {
+    dragRef.current = null;
+    setPreview(null);
+  }, [mode]);
+
   // Pure canvas + annotation overlay only. No header, no toolbar, no duplicate
   // filter bar — those live in EditorDrawer's top action bar and right Function Area.
   return (
@@ -627,6 +665,7 @@ export default function XrayCanvas({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onPointerLeave={handlePointerLeave}
       style={{ touchAction: 'none' }}
     >
       <canvas
@@ -637,10 +676,32 @@ export default function XrayCanvas({
       />
       <canvas
         ref={overlayRef}
-        className="absolute inset-0 max-w-full max-h-full w-auto h-auto object-contain block pointer-events-none"
+        className="absolute max-w-full max-h-full w-auto h-auto object-contain block pointer-events-none"
         width={source?.width ?? 0}
         height={source?.height ?? 0}
       />
+      {magnifierActive && (
+        <div
+          className="absolute top-3 left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/80 p-1"
+          aria-label="Magnifier settings"
+        >
+          <select
+            value={String(magnifierRate)}
+            onChange={event => onMagnifierRateChange(event.target.value === '3' ? 3 : 2)}
+            className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+            <option value={2}>2.0×</option>
+            <option value={3}>3.0×</option>
+          </select>
+          <select
+            value={magnifierArea}
+            onChange={event => onMagnifierAreaChange(event.target.value as 'small' | 'medium' | 'large')}
+            className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+            <option value="small">Small</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large</option>
+          </select>
+        </div>
+      )}
     </div>
   );
 }

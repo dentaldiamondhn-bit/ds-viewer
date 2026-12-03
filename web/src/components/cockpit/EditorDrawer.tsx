@@ -187,7 +187,7 @@ export default function EditorDrawer({
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-black">
             {/* Top action bar — compact icon + dropdown groups, zero clipping */}
             <div
-              className="shrink-0 relative z-10 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-black/60 backdrop-blur-sm border-b border-white/10"
+              className="shrink-0 relative z-10 flex flex-nowrap items-center justify-between gap-1 h-9 px-3 bg-black/60 backdrop-blur-sm border-b border-white/10"
             >
               {/* Group A — Reload / Undo / Redo */}
               <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
@@ -255,7 +255,6 @@ export default function EditorDrawer({
 
               {/* Group C — Relocation */}
               <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
-                <label className="text-[0.65rem] text-clinical-muted">Relocation</label>
                 <select
                   value={relocationAction ?? ''}
                   onChange={event => {
@@ -318,25 +317,6 @@ export default function EditorDrawer({
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   +
                 </button>
-                {magnifierActive && (
-                  <>
-                    <select
-                      value={String(magnifierRate)}
-                      onChange={event => setMagnifierRate(event.target.value === '3' ? 3 : 2)}
-                      className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-                      <option value={2}>2.0×</option>
-                      <option value={3}>3.0×</option>
-                    </select>
-                    <select
-                      value={magnifierArea}
-                      onChange={event => setMagnifierArea(event.target.value as 'small' | 'medium' | 'large')}
-                      className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-                      <option value="small">Small</option>
-                      <option value="medium">Medium</option>
-                      <option value="large">Large</option>
-                    </select>
-                  </>
-                )}
               </div>
               {/* Group E — Pointer tools */}
               <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">

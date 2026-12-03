@@ -171,15 +171,39 @@ test('X-ray editor compact toolbar groups fit without clipping', () => {
   assert.ok(text.includes('Save'), 'Save button present');
 });
 
-test('X-ray editor magnifier loupe never blocks pointer tools', () => {
+test('X-ray editor magnifier loupe hovers without click and never blocks tools', () => {
   const canvas = source('../../components/editor/XrayCanvas.tsx');
   const drawer = source('../../components/cockpit/EditorDrawer.tsx');
   assert.ok(canvas.includes('pointer-events-none'), 'loupe overlay has pointer-events-none');
   assert.ok(canvas.includes('magnifierRate'), 'magnifier rate state present');
   assert.ok(canvas.includes('magnifierArea'), 'magnifier area state present');
-  assert.ok(drawer.includes('2.0×'), 'magnifier 2.0× rate present');
-  assert.ok(drawer.includes('3.0×'), 'magnifier 3.0× rate present');
-  assert.ok(drawer.includes('Small'), 'magnifier Small area present');
-  assert.ok(drawer.includes('Medium'), 'magnifier Medium area present');
-  assert.ok(drawer.includes('Large'), 'magnifier Large area present');
+  // Loupe follows the pointer on hover (setMagnifierPos runs outside the drag guard).
+  assert.ok(canvas.includes('setMagnifierPos(end ?? null)'), 'loupe tracks the pointer on hover');
+  assert.ok(canvas.includes('onPointerLeave'), 'loupe hides when the pointer leaves the canvas');
+  assert.ok(canvas.includes('setMagnifierPos(null)'), 'loupe position cleared on pointer leave');
+  // Floating pill lives inside the black canvas stage, never in the toolbar row.
+  assert.ok(canvas.includes('top-3 left-3'), 'loupe settings pill floats at the canvas top-left');
+  assert.ok(canvas.includes('2.0×'), 'magnifier 2.0× rate present');
+  assert.ok(canvas.includes('3.0×'), 'magnifier 3.0× rate present');
+  assert.ok(canvas.includes('Small'), 'magnifier Small area present');
+  assert.ok(canvas.includes('Medium'), 'magnifier Medium area present');
+  assert.ok(canvas.includes('Large'), 'magnifier Large area present');
+  // The inline Rate/Area selects were removed from the top toolbar row.
+  assert.ok(!drawer.includes('<option value={2}>2.0×</option>'), 'toolbar row has no magnifier selects');
+});
+
+test('X-ray editor toolbar is a single fixed-height row that never wraps', () => {
+  const text = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(text.includes('flex-nowrap'), 'toolbar uses flex-nowrap (single row)');
+  assert.ok(text.includes('h-9'), 'toolbar has fixed height');
+  assert.ok(text.includes('shrink-0'), 'toolbar cannot shrink below its row height');
+  assert.ok(text.includes('gap-1'), 'toolbar groups keep compact gaps');
+});
+
+test('X-ray editor pointer positions map 1:1 to the radiograph canvas', () => {
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  assert.ok(canvas.includes('getBoundingClientRect()'), 'pointers measured against the radiograph canvas');
+  assert.ok(canvas.includes('canvas.width'), 'image pixel coordinate uses canvas bitmap width');
+  assert.ok(canvas.includes('canvas.height'), 'image pixel coordinate uses canvas bitmap height');
+  assert.ok(canvas.includes('Math.max(0, Math.min(1,') , 'pointer is normalized to [0, 1] over the bitmap');
 });
