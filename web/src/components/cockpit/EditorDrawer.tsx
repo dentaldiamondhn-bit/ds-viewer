@@ -82,6 +82,11 @@ export default function EditorDrawer({
   const [drawStrokeWidth, setDrawStrokeWidth] = useState(2);
   const [drawColor, setDrawColor] = useState('#38bdf8');
   const [drawHighlighter, setDrawHighlighter] = useState(false);
+  // Ruler line style for new measurements — drive the floating Length panel,
+  // flow down to XrayCanvas and are stored per ruler in
+  // annotations.rulerLines on commit (new measurements only).
+  const [rulerColor, setRulerColor] = useState('#38bdf8');
+  const [rulerStrokeWidth, setRulerStrokeWidth] = useState(2);
   const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
   const [partitionView, setPartitionView] = useState<'1x1' | '2x1' | '2x2'>('1x1');
   const [relocationAction, setRelocationAction] = useState<string | null>(null);
@@ -471,6 +476,8 @@ export default function EditorDrawer({
                 drawStrokeWidth={drawStrokeWidth}
                 drawColor={drawColor}
                 drawHighlighter={drawHighlighter}
+                rulerColor={rulerColor}
+                rulerStrokeWidth={rulerStrokeWidth}
                 activeDiagnosisTool={activeDiagnosisTool}
                 onDiagnosisToolChange={setActiveDiagnosisTool}
                 onResetView={() => {
@@ -602,6 +609,128 @@ export default function EditorDrawer({
                       ))}
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Floating Length (ruler measurements) — compact vertical card
+                  in the black left margin, same glass styling as the Draw
+                  palette; shown for both ruler and calibrate modes. */}
+              {(editorMode === 'ruler' || editorMode === 'calibrate') && (
+                <div
+                  className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] flex flex-col gap-2 w-44 p-2.5 ds-glass ds-rim backdrop-blur bg-black/60 border-white/20 rounded-xl shadow-2xl`}
+                  aria-label="Length ruler measurements"
+                >
+                  {/* Header — title + close returns to pan mode */}
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Length</h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditorMode('pan')}
+                      aria-label="Close Length panel"
+                      className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
+                      ×
+                    </button>
+                  </div>
+
+                  {/* Calibration readout + mode-aware tip */}
+                  <div className="space-y-0.5 text-[0.6rem] text-clinical-muted">
+                    <div className="ds-rim rounded border border-white/10 bg-black/40 px-1.5 py-1 font-mono text-clinical-ink">
+                      Rate: {(annotations.mmPerPixel ?? 0.020).toFixed(6)} mm/px
+                    </div>
+                    <p>
+                      {editorMode === 'calibrate'
+                        ? 'Drag known reference length'
+                        : 'Drag on radiograph to measure'}
+                    </p>
+                  </div>
+
+                  {/* Ruler line style — applies to NEW measurements only */}
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Width</span>
+                    <div className="grid grid-cols-4 gap-1">
+                      {DRAW_WIDTHS.map(width => (
+                        <button
+                          key={width}
+                          type="button"
+                          onClick={() => setRulerStrokeWidth(Number.parseInt(width, 10))}
+                          aria-pressed={rulerStrokeWidth === Number.parseInt(width, 10)}
+                          aria-label={`Ruler width ${width}`}
+                          className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
+                            rulerStrokeWidth === Number.parseInt(width, 10)
+                              ? 'bg-clinical-accent/20 text-clinical-ink'
+                              : 'text-clinical-muted hover:text-clinical-ink'
+                          }`}>
+                          {width}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Color</span>
+                    <div className="flex items-center gap-1">
+                      {DRAW_COLORS.map(swatch => (
+                        <button
+                          key={swatch.value}
+                          type="button"
+                          onClick={() => setRulerColor(swatch.value)}
+                          aria-pressed={rulerColor === swatch.value}
+                          aria-label={`Ruler color ${swatch.label}`}
+                          title={swatch.label}
+                          className={`h-3.5 w-3.5 rounded-full border transition ${
+                            rulerColor === swatch.value
+                              ? 'border-white ring-2 ring-clinical-accent'
+                              : 'border-white/40 hover:border-white/80'
+                          }`}
+                          style={{ backgroundColor: swatch.value }} />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Scrollable measurement log — endpoint index tags map each
+                      row to its exact line on the radiograph. */}
+                  {annotations.rulerLines.length === 0 ? (
+                    <p className="text-[0.6rem] italic text-clinical-muted">No measurements yet</p>
+                  ) : (
+                    <>
+                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                        {annotations.rulerLines.map((line, i) => (
+                          <div
+                            key={line.id}
+                            className="ds-rim rounded border border-white/10 bg-black/40 px-1.5 py-1">
+                            <div className="flex items-start justify-between gap-1">
+                              <div className="min-w-0 space-y-0.5 text-[0.6rem] text-clinical-ink">
+                                <div className="font-mono">
+                                  {`${2 * i}--${2 * i + 1}`}: {(line.mm ?? 0).toFixed(2)} mm
+                                </div>
+                                <div className="text-clinical-muted">
+                                  {`${2 * i}--${2 * i + 1}`} Total Length: {(line.mm ?? 0).toFixed(2)} mm
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChange({
+                                    ...annotations,
+                                    rulerLines: annotations.rulerLines.filter((_, index) => index !== i),
+                                  })
+                                }
+                                aria-label={`Delete measurement ${2 * i}--${2 * i + 1}`}
+                                className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400">
+                                ×
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onChange({ ...annotations, rulerLines: [] })}
+                        className="w-full rounded border border-white/20 px-2 py-1 text-[0.6rem] font-medium text-clinical-muted outline-none transition hover:text-clinical-ink">
+                        Clear Rulers
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>

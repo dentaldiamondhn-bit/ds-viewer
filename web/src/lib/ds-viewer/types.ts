@@ -40,6 +40,10 @@ export interface RulerLine {
   x2: number;
   y2: number;
   mm: number | null;
+  /** Stroke colour (CSS). Absent on legacy rulers; readers default to '#38bdf8'. */
+  color?: string;
+  /** Line width in CSS pixels. Absent on legacy rulers; readers default to 2. */
+  strokeWidth?: number;
 }
 
 /** Freehand pencil stroke, or a drag-defined shape annotation. */

@@ -77,6 +77,10 @@ export interface XrayCanvasProps {
   drawStrokeWidth?: number;
   drawColor?: string;
   drawHighlighter?: boolean;
+  /** Ruler line style for new measurements — driven by EditorDrawer's Length
+   *  panel. Optional so the read-only study page keeps the clinical defaults. */
+  rulerColor?: string;
+  rulerStrokeWidth?: number;
   /** Active simulation-diagnosis tool (only meaningful when mode === 'diagnosis'). */
   activeDiagnosisTool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null;
   onDiagnosisToolChange: (v: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null) => void;
@@ -183,6 +187,8 @@ export default function XrayCanvas({
   drawStrokeWidth = 2,
   drawColor = '#38bdf8',
   drawHighlighter = false,
+  rulerColor = '#38bdf8',
+  rulerStrokeWidth = 2,
   activeDiagnosisTool,
   onDiagnosisToolChange,
   onResetView,
@@ -442,25 +448,54 @@ export default function XrayCanvas({
     const context2d = context;
     const stageOf = (p: Point) =>
       sourceToStage(p.x, p.y, activeSource.width, activeSource.height, turns, cRect, stageRect);
-    const drawStage = (p1: Point, p2: Point, label: string) => {
+    const drawStage = (
+      p1: Point,
+      p2: Point,
+      label: string,
+      color: string,
+      strokeWidth: number,
+      startTag?: string,
+      endTag?: string,
+    ) => {
       const a = stageOf(p1);
       const b = stageOf(p2);
       context2d.beginPath();
       context2d.moveTo(a.x, a.y);
       context2d.lineTo(b.x, b.y);
+      context2d.strokeStyle = color;
+      context2d.lineWidth = strokeWidth;
       context2d.stroke();
+      // mm label on the line, then small crisp endpoint index tags so every
+      // Length-panel row maps visually to its exact line on the radiograph.
+      context2d.fillStyle = color;
       context2d.fillText(label, (a.x + b.x) / 2 + 6, (a.y + b.y) / 2 - 6);
+      if (startTag !== undefined || endTag !== undefined) {
+        const previousFont = context2d.font;
+        context2d.font = `700 ${Math.max(9, Math.round(stageW / 90))}px ui-sans-serif, system-ui, sans-serif`;
+        if (startTag !== undefined) context2d.fillText(startTag, a.x + 6, a.y - 6);
+        if (endTag !== undefined) context2d.fillText(endTag, b.x + 6, b.y - 6);
+        context2d.font = previousFont;
+      }
     };
 
     const mmPerPixel = annotations.mmPerPixel ?? 0.020;
 
     // Physical length comes straight from the unrotated source-pixel
     // distance — always a real mm value (no "not calibrated" fallback).
-    for (const line of annotations.rulerLines) {
+    for (let i = 0; i < annotations.rulerLines.length; i++) {
+      const line = annotations.rulerLines[i];
       const dx = line.x2 - line.x1;
       const dy = line.y2 - line.y1;
       const mm = Math.hypot(dx, dy) * mmPerPixel;
-      drawStage({ x: line.x1, y: line.y1 }, { x: line.x2, y: line.y2 }, `${mm.toFixed(1)} mm`);
+      drawStage(
+        { x: line.x1, y: line.y1 },
+        { x: line.x2, y: line.y2 },
+        `${mm.toFixed(1)} mm`,
+        line.color ?? '#38bdf8',
+        line.strokeWidth ?? 2,
+        `${2 * i}`,
+        `${2 * i + 1}`,
+      );
     }
     if (preview) {
       const pixels = Math.hypot(preview.end.x - preview.start.x, preview.end.y - preview.start.y);
@@ -470,6 +505,8 @@ export default function XrayCanvas({
         mode === 'calibrate'
           ? `${Math.round(pixels * 100) / 100} px`
           : `${(pixels * mmPerPixel).toFixed(1)} mm`,
+        rulerColor,
+        rulerStrokeWidth,
       );
     }
     // Drawings: committed annotations plus the live drag (freehand polyline
@@ -619,7 +656,7 @@ export default function XrayCanvas({
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, drawShape, drawColor, drawStrokeWidth, drawHighlighter, annotations.diagnosisMarkers, annotations.mmPerPixel]);
+  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.mmPerPixel]);
 
   // Keep the annotation overlay's drawing buffer matched to the full stage
   // container (the overlay is inset-0), so stage coords from sourceToStage
@@ -852,6 +889,8 @@ export default function XrayCanvas({
       x2: end.x,
       y2: end.y,
       mm: null,
+      color: rulerColor,
+      strokeWidth: rulerStrokeWidth,
     };
     const measured = measureMm(line, annotations.calibration);
     onChange({

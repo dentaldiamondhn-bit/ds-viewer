@@ -230,3 +230,52 @@ test('Draw settings pill is a compact vertical palette in the left margin', () =
     'no horizontal settings bar remains',
   );
 });
+
+test('Length ruler panel floats in the left margin during ruler and calibrate modes', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  // Compact vertical card in the black left margin, styled like the Draw
+  // palette, shown for both ruler and calibrate modes.
+  assert.ok(
+    drawer.includes("editorMode === 'ruler' || editorMode === 'calibrate'"),
+    'panel renders in ruler and calibrate modes',
+  );
+  assert.ok(
+    drawer.includes('flex flex-col gap-2 w-44 p-2.5'),
+    'length panel is a compact vertical card',
+  );
+  assert.ok(drawer.includes('ds-glass ds-rim'), 'panel uses the glass styling');
+  assert.ok(drawer.includes('backdrop-blur'), 'panel blurs the backdrop');
+  assert.ok(drawer.includes('bg-black/60'), 'panel background is translucent black');
+  assert.ok(drawer.includes('border-white/20'), 'panel rim matches the Loupe pill');
+  assert.ok(drawer.includes('rounded-xl'), 'panel uses rounded-xl corners');
+  assert.ok(drawer.includes('left-3 z-[60]'), 'panel anchors to the black left margin');
+  assert.ok(
+    drawer.includes("magnifierActive ? 'top-14' : 'top-3'"),
+    'panel sits at top-3, or top-14 beneath the Loupe pill',
+  );
+  // Header, calibration readout and mode-aware hint.
+  assert.ok(drawer.includes('>Length<'), 'Length title present');
+  assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'close button returns to pan mode');
+  assert.ok(drawer.includes('Rate:'), 'live calibration readout present');
+  assert.ok(drawer.includes('mm/px'), 'rate unit present');
+  assert.ok(drawer.includes('Drag on radiograph to measure'), 'ruler tip present');
+  assert.ok(drawer.includes('Drag known reference length'), 'calibrate tip present');
+  // Ruler line style controls for new measurements.
+  assert.ok(drawer.includes('setRulerStrokeWidth'), 'ruler width control state');
+  assert.ok(drawer.includes('setRulerColor'), 'ruler colour control state');
+  assert.ok(drawer.includes('grid grid-cols-4 gap-1'), 'width selector uses a 4-button row');
+  assert.ok(drawer.includes('#34d399'), 'clinical colour swatches present');
+  // Scrollable measurement log with endpoint index tags and totals.
+  assert.ok(
+    drawer.includes('max-h-48 overflow-y-auto space-y-1.5'),
+    'measurement log scrolls within the card',
+  );
+  assert.ok(
+    drawer.includes('`${2 * i}--${2 * i + 1}`'),
+    'each row is labelled with its endpoint index pair',
+  );
+  assert.ok(drawer.includes('Total Length'), 'each row shows its total length');
+  assert.ok(drawer.includes('No measurements yet'), 'empty state present');
+  assert.ok(drawer.includes('Clear Rulers'), 'Clear Rulers button present');
+  assert.ok(drawer.includes('rulerLines.filter'), 'single measurements can be deleted');
+});

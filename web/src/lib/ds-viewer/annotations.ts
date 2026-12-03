@@ -24,7 +24,11 @@ function isRulerLine(value: unknown): value is RulerLine {
     isFiniteNumber(value.y1) &&
     isFiniteNumber(value.x2) &&
     isFiniteNumber(value.y2) &&
-    (value.mm === null || isFiniteNumber(value.mm))
+    (value.mm === null || isFiniteNumber(value.mm)) &&
+    // Newer optional style fields: absent on legacy rulers (fully
+    // compatible), but present values must be well-formed.
+    (value.color === undefined || typeof value.color === 'string') &&
+    (value.strokeWidth === undefined || isFiniteNumber(value.strokeWidth))
   );
 }
 

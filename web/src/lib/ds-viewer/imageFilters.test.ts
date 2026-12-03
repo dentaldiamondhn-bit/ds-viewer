@@ -451,3 +451,61 @@ test('drawing strokes round-trip every shape with strokeWidth, highlighter and c
   });
   assert.strictEqual(bare.drawings.length, 1, 'bare { id, points } strokes still validate');
 });
+
+test('ruler lines round-trip colour and strokeWidth and support single-entry deletion', () => {
+  const rulers = [
+    { id: 'r1', x1: 0, y1: 0, x2: 30, y2: 40, mm: 2.5, color: '#fbbf24', strokeWidth: 4 },
+    { id: 'r2', x1: 10, y1: 10, x2: 60, y2: 10, mm: 1.0 },
+  ];
+  const roundTripped = normaliseAnnotations({ ...emptyAnnotations(), rulerLines: rulers });
+  assert.strictEqual(roundTripped.rulerLines.length, 2, 'both rulers survive the round-trip');
+  assert.strictEqual(roundTripped.rulerLines[0].color, '#fbbf24', 'ruler colour survives');
+  assert.strictEqual(roundTripped.rulerLines[0].strokeWidth, 4, 'ruler strokeWidth survives');
+  assert.strictEqual(
+    roundTripped.rulerLines[1].color,
+    undefined,
+    'legacy rulers carry no colour — readers default to sky blue',
+  );
+  assert.strictEqual(
+    roundTripped.rulerLines[1].strokeWidth,
+    undefined,
+    'legacy rulers carry no width — readers default to 2',
+  );
+
+  // Deleting a single measurement (the panel's per-row ×) keeps the rest.
+  const afterDelete = normaliseAnnotations({
+    ...emptyAnnotations(),
+    rulerLines: roundTripped.rulerLines.filter((_, index) => index !== 0),
+  });
+  assert.strictEqual(afterDelete.rulerLines.length, 1, 'only the deleted ruler is removed');
+  assert.strictEqual(afterDelete.rulerLines[0].id, 'r2', 'the remaining ruler keeps its identity');
+
+  // Malformed style values are rejected, like malformed drawings.
+  const badWidth = normaliseAnnotations({
+    ...emptyAnnotations(),
+    rulerLines: [{ id: 'r3', x1: 0, y1: 0, x2: 1, y2: 1, mm: null, strokeWidth: 'fat' }],
+  });
+  assert.deepEqual(badWidth.rulerLines, [], 'a non-numeric strokeWidth is rejected');
+  const badColor = normaliseAnnotations({
+    ...emptyAnnotations(),
+    rulerLines: [{ id: 'r4', x1: 0, y1: 0, x2: 1, y2: 1, mm: null, color: 42 }],
+  });
+  assert.deepEqual(badColor.rulerLines, [], 'a non-string colour is rejected');
+});
+
+test('XrayCanvas keeps on-canvas mm labels and endpoint index tags on rulers', () => {
+  const source = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
+  has('toFixed(1)} mm'); // mm label rendered on every ruler line
+  has('color: rulerColor'); // commit stores the selected colour
+  has('strokeWidth: rulerStrokeWidth'); // commit stores the selected width
+  has("line.color ?? '#38bdf8'"); // reader default for legacy rulers
+  has('line.strokeWidth ?? 2'); // reader default width for legacy rulers
+  has('${2 * i}'); // start endpoint index tag
+  has('${2 * i + 1}'); // end endpoint index tag
+  has('rulerColor, rulerStrokeWidth'); // live preview uses the selected style
+});
