@@ -14,7 +14,7 @@ import {
 } from '../../lib/ds-viewer/db.ts';
 import { getSensorFrame } from '../../lib/ds-viewer/localCapture.ts';
 import { shouldCacheLoadedImage } from '../../lib/ds-viewer/imageCache.ts';
-import { applyImageFilters, isPointerInsideRect, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
+import { applyImageFilters, displayToSource, isPointerInsideRect, sourceToStage, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
 import type {
   ClinicImage,
   EnhancementPreset,
@@ -131,48 +131,11 @@ function nextDrawingId(): string {
   return `draw-${Date.now().toString(36)}-${drawingIdSequence}`;
 }
 
-function toDisplay(point: Point, width: number, height: number, turns: number): Point {
-  switch (turns % 4) {
-    case 1: return { x: height - 1 - point.y, y: point.x };
-    case 2: return { x: width - 1 - point.x, y: height - 1 - point.y };
-    case 3: return { x: point.y, y: width - 1 - point.x };
-    default: return { x: point.x, y: point.y };
-  }
-}
-
-function fromDisplay(point: Point, width: number, height: number, turns: number): Point {
-  switch (turns % 4) {
-    case 1: return { x: point.y, y: height - 1 - point.x };
-    case 2: return { x: width - 1 - point.x, y: height - 1 - point.y };
-    case 3: return { x: width - 1 - point.y, y: point.x };
-    default: return { x: point.x, y: point.y };
-  }
-}
-
 function clampPoint(point: Point, width: number, height: number): Point {
   return {
     x: Math.max(0, Math.min(width - 1, Math.round(point.x))),
     y: Math.max(0, Math.min(height - 1, Math.round(point.y))),
   };
-}
-
-/** Map a source-image point to stage-screen coords for drawing on the
- *  full-stage overlay, accounting for rotation + object-contain centering. */
-function sourceToStage(
-  sx: number,
-  sy: number,
-  sourceW: number,
-  sourceH: number,
-  turns: number,
-  stageW: number,
-  stageH: number,
-): Point {
-  const r = toDisplay({ x: sx, y: sy }, sourceW, sourceH, turns);
-  const rw = turns % 2 === 0 ? sourceW : sourceH;
-  const rh = turns % 2 === 0 ? sourceH : sourceW;
-  const u = Math.max(0, Math.min(1, r.x / rw));
-  const v = Math.max(0, Math.min(1, r.y / rh));
-  return { x: u * stageW, y: v * stageH };
 }
 
 export default function XrayCanvas({
@@ -433,17 +396,20 @@ export default function XrayCanvas({
   );
 
   // Overlay redraw is cheap, so ruler previews never re-run the filter chain.
-  // All drawing is in stage-screen coords so it lines up 1:1 with the
-  // radiograph canvas as rendered (object-contain, centered) at any zoom /
-  // rotation.
+  // The overlay covers the full stage; the radiograph (cRect) is centered
+  // inside it, so every annotation is mapped through sourceToStage's
+  // (cRect − stageRect) offset and lands 1:1 on the rendered bitmap at any
+  // zoom / pan / rotation.
   useEffect(() => {
     const canvas = canvasRef.current;
+    const stage = stageRef.current;
     const overlay = overlayRef.current;
-    if (!canvas || !overlay || status !== 'ready') return;
+    if (!canvas || !stage || !overlay || status !== 'ready') return;
     if (!source) return;
-    const rect = canvas.getBoundingClientRect();
-    const stageW = Math.max(1, rect.width);
-    const stageH = Math.max(1, rect.height);
+    const cRect = canvas.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    const stageW = Math.max(1, stageRect.width);
+    const stageH = Math.max(1, stageRect.height);
     overlay.width = Math.max(1, Math.round(stageW));
     overlay.height = Math.max(1, Math.round(stageH));
     const context = overlay.getContext('2d');
@@ -459,9 +425,11 @@ export default function XrayCanvas({
 
     const activeSource = source;
     const context2d = context;
+    const stageOf = (p: Point) =>
+      sourceToStage(p.x, p.y, activeSource.width, activeSource.height, turns, cRect, stageRect);
     const drawStage = (p1: Point, p2: Point, label: string) => {
-      const a = sourceToStage(p1.x, p1.y, activeSource.width, activeSource.height, turns, stageW, stageH);
-      const b = sourceToStage(p2.x, p2.y, activeSource.width, activeSource.height, turns, stageW, stageH);
+      const a = stageOf(p1);
+      const b = stageOf(p2);
       context2d.beginPath();
       context2d.moveTo(a.x, a.y);
       context2d.lineTo(b.x, b.y);
@@ -471,25 +439,32 @@ export default function XrayCanvas({
 
     const mmPerPixel = annotations.mmPerPixel ?? 0.020;
 
+    // Physical length comes straight from the unrotated source-pixel
+    // distance — always a real mm value (no "not calibrated" fallback).
     for (const line of annotations.rulerLines) {
       const dx = line.x2 - line.x1;
       const dy = line.y2 - line.y1;
-      const mm = Math.round(Math.hypot(dx, dy) * mmPerPixel * 100) / 100;
-      drawStage({ x: line.x1, y: line.y1 }, { x: line.x2, y: line.y2 }, `${mm} mm`);
+      const mm = Math.hypot(dx, dy) * mmPerPixel;
+      drawStage({ x: line.x1, y: line.y1 }, { x: line.x2, y: line.y2 }, `${mm.toFixed(1)} mm`);
     }
     if (preview) {
-      const pixels = Math.round(Math.hypot(preview.end.x - preview.start.x, preview.end.y - preview.start.y) * 100) / 100;
-      const mm = Math.round(pixels * mmPerPixel * 100) / 100;
-      drawStage(preview.start, preview.end, mode === 'calibrate' ? `${pixels} px` : `${mm} mm`);
+      const pixels = Math.hypot(preview.end.x - preview.start.x, preview.end.y - preview.start.y);
+      drawStage(
+        preview.start,
+        preview.end,
+        mode === 'calibrate'
+          ? `${Math.round(pixels * 100) / 100} px`
+          : `${(pixels * mmPerPixel).toFixed(1)} mm`,
+      );
     }
     // Draw drawings (freehand pencil strokes)
     for (const drawing of drawings) {
       if (drawing.points.length < 2) continue;
       context2d.beginPath();
-      const first = sourceToStage(drawing.points[0].x, drawing.points[0].y, source.width, source.height, turns, stageW, stageH);
+      const first = stageOf(drawing.points[0]);
       context2d.moveTo(first.x, first.y);
       for (let i = 1; i < drawing.points.length; i++) {
-        const p = sourceToStage(drawing.points[i].x, drawing.points[i].y, source.width, source.height, turns, stageW, stageH);
+        const p = stageOf(drawing.points[i]);
         context2d.lineTo(p.x, p.y);
       }
       context2d.strokeStyle = '#38bdf8';
@@ -498,7 +473,7 @@ export default function XrayCanvas({
     }
     // Draw diagnosis markers
     for (const marker of annotations.diagnosisMarkers ?? []) {
-      const c = sourceToStage(marker.center.x, marker.center.y, source.width, source.height, turns, stageW, stageH);
+      const c = stageOf(marker.center);
       const radius = Math.max(1, Math.round(stageW / 40));
       context2d.beginPath();
       context2d.arc(c.x, c.y, radius, 0, Math.PI * 2);
@@ -515,24 +490,27 @@ export default function XrayCanvas({
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-  }, [source, status, turns, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel]);
+  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel]);
 
-  // Keep the annotation overlay's drawing buffer sized to the on-stage
-  // radiograph canvas so every annotation pixel aligns 1:1 with what
-  // the user sees at any zoom or rotation.
+  // Keep the annotation overlay's drawing buffer matched to the full stage
+  // container (the overlay is inset-0), so stage coords from sourceToStage
+  // map 1:1 onto the centered radiograph. Only resize when the size actually
+  // changed — assigning canvas.width clears the bitmap.
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const stage = stageRef.current;
     const overlay = overlayRef.current;
-    if (!canvas || !overlay) return;
-    const rect = canvas.getBoundingClientRect();
+    if (!stage || !overlay) return;
+    const rect = stage.getBoundingClientRect();
+    const width = Math.max(1, Math.round(rect.width));
+    const height = Math.max(1, Math.round(rect.height));
     overlay.style.position = 'absolute';
     overlay.style.left = '0';
     overlay.style.top = '0';
-    overlay.style.width = `${rect.width}px`;
-    overlay.style.height = `${rect.height}px`;
-    overlay.width = Math.max(1, Math.round(rect.width));
-    overlay.height = Math.max(1, Math.round(rect.height));
-  }, [status, turns]);
+    overlay.style.width = `${width}px`;
+    overlay.style.height = `${height}px`;
+    if (overlay.width !== width) overlay.width = width;
+    if (overlay.height !== height) overlay.height = height;
+  }, [status, turns, stageSize]);
 
   // Dedicated DOM loupe: paint the exact bitmap pixels under the cursor into
   // the lens canvas. canvasRef.current already holds the rotated/flipped/
@@ -566,14 +544,15 @@ export default function XrayCanvas({
     if (!canvas || !source) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    // Normalize to [0, 1] over the rendered radiograph bitmap, then map to
-    // image pixels — this stays aligned with the tooth at every zoom level
-    // and rotation, regardless of how the canvas is centered in the stage.
+    // Clamp to the rendered bitmap rect first (u, v ∈ [0, 1]) — during a drag
+    // the cursor may sit in the black margin, and ruler endpoints must stay
+    // strictly within the radiograph edges. Then un-rotate into source
+    // pixels: the exact inverse of sourceToStage, so ruler endpoints track
+    // the cursor tip 1:1 at any zoom / pan / rotation.
     const u = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     const v = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    const imgX = u * canvas.width;
-    const imgY = v * canvas.height;
-    return clampPoint(fromDisplay({ x: imgX, y: imgY }, source.width, source.height, turns), source.width, source.height);
+    const { u: sx, v: sy } = displayToSource(u, v, turns);
+    return clampPoint({ x: sx * canvas.width, y: sy * canvas.height }, canvas.width, canvas.height);
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -588,6 +567,12 @@ export default function XrayCanvas({
         panY: pan.y,
       };
       return;
+    }
+    // A ruler starts only on the radiograph itself — a click in the black
+    // margin around the centered bitmap is ignored.
+    if (mode === 'ruler') {
+      const cRect = canvasRef.current?.getBoundingClientRect();
+      if (!cRect || !isPointerInsideRect(event.clientX, event.clientY, cRect)) return;
     }
     const start = locate(event);
     if (!start) return;

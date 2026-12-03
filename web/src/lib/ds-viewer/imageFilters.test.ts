@@ -17,6 +17,7 @@ import {
   displayToSource,
   sourceToDisplay,
   isPointerInsideRect,
+  sourceToStage,
   type FilterState,
 } from './imageFilters.ts';
 
@@ -268,4 +269,35 @@ test('isPointerInsideRect is true inside cRect and false outside it', () => {
   assert.strictEqual(isPointerInsideRect(520.6, 280.25, cRect), false, 'right of the image');
   assert.strictEqual(isPointerInsideRect(320.5, 80.2, cRect), false, 'above the image');
   assert.strictEqual(isPointerInsideRect(320.5, 480.3, cRect), false, 'below the image');
+});
+
+test('sourceToStage maps the radiograph corners onto cRect inside the stage', () => {
+  const sourceW = 1400;
+  const sourceH = 1000;
+  // (u=0, v=0) ⇔ source (0, 0) and (u=1, v=1) ⇔ source (sourceW, sourceH)
+  // at turns=0 — verified across centered, full-bleed and zoomed/offset
+  // stage rects (fractional edges, as getBoundingClientRect() returns).
+  const rects = [
+    // Centered radiograph with black margins on every side.
+    { c: { left: 120, top: 60, right: 720, bottom: 460 }, s: { left: 0, top: 0, right: 840, bottom: 520 } },
+    // Radiograph fills the stage exactly (no margins).
+    { c: { left: 0, top: 0, right: 840, bottom: 520 }, s: { left: 0, top: 0, right: 840, bottom: 520 } },
+    // Zoomed/panned: fractional cRect offset inside an offset stage.
+    { c: { left: 40.5, top: 12.25, right: 640.5, bottom: 412.25 }, s: { left: 10, top: 4, right: 700, bottom: 500 } },
+  ];
+  for (const { c, s } of rects) {
+    const origin = sourceToStage(0, 0, sourceW, sourceH, 0, c, s);
+    assert(Math.abs(origin.x - (c.left - s.left)) < 1e-6, `u=0 x maps to cRect.left - stageRect.left (${c.left - s.left})`);
+    assert(Math.abs(origin.y - (c.top - s.top)) < 1e-6, `v=0 y maps to cRect.top - stageRect.top (${c.top - s.top})`);
+    const far = sourceToStage(sourceW, sourceH, sourceW, sourceH, 0, c, s);
+    assert(Math.abs(far.x - (c.right - s.left)) < 1e-6, `u=1 x maps to cRect.right - stageRect.left (${c.right - s.left})`);
+    assert(Math.abs(far.y - (c.bottom - s.top)) < 1e-6, `v=1 y maps to cRect.bottom - stageRect.top (${c.bottom - s.top})`);
+  }
+  // Rotation keeps the mapping exact: at turns=1 the source origin (0, 0)
+  // lands on the display's bottom-left corner of cRect.
+  const c = rects[0].c;
+  const s = rects[0].s;
+  const rotated = sourceToStage(0, 0, sourceW, sourceH, 1, c, s);
+  assert(Math.abs(rotated.x - (c.left - s.left)) < 1e-6, 'turns=1 origin x stays at cRect.left');
+  assert(Math.abs(rotated.y - (c.bottom - s.top)) < 1e-6, 'turns=1 origin y maps to cRect.bottom');
 });

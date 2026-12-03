@@ -506,3 +506,34 @@ export function isPointerInsideRect(
     clientY <= rect.bottom
   );
 }
+
+/**
+ * Map a source-image point to stage-screen coordinates for drawing on the
+ * full-stage overlay: source px → normalized source → display (rotation) →
+ * offset/scaled by the radiograph's rendered rect (cRect) relative to the
+ * stage container (stageRect).
+ *
+ * This is the exact inverse of the pointer mapping (clamp client coords to
+ * cRect → displayToSource → source px), so ruler endpoints track the cursor
+ * tip pixel-for-pixel at any zoom, pan or rotation — including the black
+ * margins where the centered radiograph does not fill the stage. Flips are
+ * accepted for parity with sourceToDisplay and default to off (the editor
+ * currently has no flip state).
+ */
+export function sourceToStage(
+  x: number,
+  y: number,
+  sourceW: number,
+  sourceH: number,
+  turns: number,
+  cRect: PointerRect,
+  stageRect: PointerRect,
+  flipH = false,
+  flipV = false,
+): { x: number; y: number } {
+  const { u, v } = sourceToDisplay(x / sourceW, y / sourceH, turns, flipH, flipV);
+  return {
+    x: (cRect.left - stageRect.left) + u * (cRect.right - cRect.left),
+    y: (cRect.top - stageRect.top) + v * (cRect.bottom - cRect.top),
+  };
+}
