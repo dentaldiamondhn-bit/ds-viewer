@@ -45,6 +45,9 @@ export interface RulerLine {
 export interface DrawingStroke {
   id: string;
   points: { x: number; y: number }[];
+  /** Stroke colour (CSS). Optional so strokes persisted before colours were
+   *  recorded still validate; readers fall back to the default cyan. */
+  color?: string;
 }
 
 export interface DiagnosisMarker {

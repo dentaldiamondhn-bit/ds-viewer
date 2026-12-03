@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
 import {
   applyBrightnessContrast,
   applyColorAdjust,
@@ -14,12 +15,14 @@ import {
   applyUnsharpMask,
   applyClahe,
   rotate90,
+  appendStrokePoint,
   displayToSource,
   sourceToDisplay,
   isPointerInsideRect,
   sourceToStage,
   type FilterState,
 } from './imageFilters.ts';
+import { emptyAnnotations, normaliseAnnotations } from './annotations.ts';
 
 function grayImage(value: number, width = 4, height = 4): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -300,4 +303,58 @@ test('sourceToStage maps the radiograph corners onto cRect inside the stage', ()
   const rotated = sourceToStage(0, 0, sourceW, sourceH, 1, c, s);
   assert(Math.abs(rotated.x - (c.left - s.left)) < 1e-6, 'turns=1 origin x stays at cRect.left');
   assert(Math.abs(rotated.y - (c.bottom - s.top)) < 1e-6, 'turns=1 origin y maps to cRect.bottom');
+});
+
+test('freehand draw stroke accumulates pointer samples and persists in annotations.drawings', () => {
+  // Accumulation: pointerdown seeds one sample; pointermove appends each new
+  // sample while duplicate events (cursor resting on a pixel) return the
+  // SAME array so no overlay redraw fires.
+  let stroke = [{ x: 100, y: 120 }];
+  const samples = [
+    { x: 104, y: 121 },
+    { x: 104, y: 121 }, // duplicate — skipped
+    { x: 109, y: 126 },
+    { x: 109, y: 126 }, // duplicate — skipped
+    { x: 115, y: 133 },
+  ];
+  for (const sample of samples) stroke = appendStrokePoint(stroke, sample);
+  assert.strictEqual(stroke.length, 4, 'duplicate pointer samples are not appended');
+  assert.deepEqual(
+    stroke[stroke.length - 1],
+    { x: 115, y: 133 },
+    'the latest sample becomes the stroke tip',
+  );
+  assert.strictEqual(
+    appendStrokePoint(stroke, stroke[stroke.length - 1]),
+    stroke,
+    'a duplicate returns the identical array so callers can skip the redraw',
+  );
+
+  // Persistence: the pointerup commit shape (id + points + colour) survives
+  // annotation normalisation — the storage round-trip — intact.
+  const committed = { id: 'draw-test-1', points: stroke, color: '#38bdf8' };
+  const persisted = normaliseAnnotations({ ...emptyAnnotations(), drawings: [committed] });
+  assert.strictEqual(persisted.drawings.length, 1, 'the committed stroke lands in annotations.drawings');
+  assert.deepEqual(persisted.drawings[0].points, stroke, 'every accumulated sample survives the round-trip');
+  assert.strictEqual(persisted.drawings[0].color, '#38bdf8', 'the stroke colour survives the round-trip');
+
+  // Clear: the editor's Clear action wipes drawings back to an empty list.
+  const cleared = normaliseAnnotations({ ...persisted, drawings: [] });
+  assert.deepEqual(cleared.drawings, [], 'Clear empties annotations.drawings');
+});
+
+test('XrayCanvas Draw tool wires the freehand stroke into annotations.drawings', () => {
+  const source = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
+  has('activeStrokeRef.current = [start]'); // pointerdown seeds the stroke
+  has('appendStrokePoint(stroke, point)'); // pointermove accumulates samples
+  has('stroke.length >= 2'); // pointerup commits only real strokes
+  has('crypto.randomUUID()'); // committed stroke gets a unique id
+  has("color: '#38bdf8'"); // committed stroke colour
+  has("if (activeStroke) drawStroke(activeStroke, '#fbbf24')"); // live stroke renders
+  has('annotations.drawings, strokeVersion'); // overlay re-renders on commit + live stroke
 });

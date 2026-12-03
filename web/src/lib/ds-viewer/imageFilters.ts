@@ -537,3 +537,21 @@ export function sourceToStage(
     y: (cRect.top - stageRect.top) + v * (cRect.bottom - cRect.top),
   };
 }
+
+/**
+ * Append one freehand-draw sample to the in-progress stroke.
+ *
+ * Pointer events can repeat the same pixel while the cursor rests; those
+ * duplicates would add zero-length segments to the polyline, so they return
+ * the array unchanged — the SAME reference, which callers use to skip an
+ * overlay redraw. Used by the editor's Draw tool to accumulate a continuous
+ * stroke from pointerdown through pointerup.
+ */
+export function appendStrokePoint(
+  points: { x: number; y: number }[],
+  next: { x: number; y: number },
+): { x: number; y: number }[] {
+  const last = points[points.length - 1];
+  if (last && last.x === next.x && last.y === next.y) return points;
+  return [...points, next];
+}

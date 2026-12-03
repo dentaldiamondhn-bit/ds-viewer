@@ -14,13 +14,12 @@ import {
 } from '../../lib/ds-viewer/db.ts';
 import { getSensorFrame } from '../../lib/ds-viewer/localCapture.ts';
 import { shouldCacheLoadedImage } from '../../lib/ds-viewer/imageCache.ts';
-import { applyImageFilters, displayToSource, isPointerInsideRect, sourceToStage, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
+import { applyImageFilters, appendStrokePoint, displayToSource, isPointerInsideRect, sourceToStage, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
 import type {
   ClinicImage,
   EnhancementPreset,
   ImageAnnotations,
   RulerLine,
-  DrawingStroke,
 } from '../../lib/ds-viewer/types.ts';
 import { sensorWindowDefaults, toneMapSensorFrame } from './sensorWindow.ts';
 
@@ -117,18 +116,12 @@ interface Source {
 type Drag =
   | { kind: 'pan'; clientX: number; clientY: number; panX: number; panY: number }
   | { kind: 'measure'; start: Point }
-  | { kind: 'draw'; start: Point };
+  | { kind: 'draw' };
 
 let lineSequence = 0;
 function nextLineId(): string {
   lineSequence += 1;
   return `ruler-${Date.now().toString(36)}-${lineSequence}`;
-}
-
-let drawingIdSequence = 0;
-function nextDrawingId(): string {
-  drawingIdSequence += 1;
-  return `draw-${Date.now().toString(36)}-${drawingIdSequence}`;
 }
 
 function clampPoint(point: Point, width: number, height: number): Point {
@@ -199,8 +192,14 @@ export default function XrayCanvas({
   const [source, setSource] = useState<Source | null>(null);
   const [preview, setPreview] = useState<{ start: Point; end: Point } | null>(null);
   const [calibrationPixels, setCalibrationPixels] = useState<number | null>(null);
-  const [drawings, setDrawings] = useState<DrawingStroke[]>(annotations.drawings ?? []);
   const [magnifierPos, setMagnifierPos] = useState<MagnifierPos | null>(null);
+  /** In-progress freehand stroke (Draw tool): source-pixel samples seeded at
+   *  pointerdown and appended on pointermove until pointerup commits them
+   *  into annotations.drawings. A ref — not state — so pointermove can append
+   *  at event rate; `strokeVersion` nudges the overlay effect to re-render
+   *  the live polyline. */
+  const activeStrokeRef = useRef<Point[] | null>(null);
+  const [strokeVersion, setStrokeVersion] = useState(0);
   /** Stage container size — drives the DOM loupe lens size (`lensPx`). */
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
@@ -457,20 +456,33 @@ export default function XrayCanvas({
           : `${(pixels * mmPerPixel).toFixed(1)} mm`,
       );
     }
-    // Draw drawings (freehand pencil strokes)
-    for (const drawing of drawings) {
-      if (drawing.points.length < 2) continue;
+    // Freehand draw strokes: the committed annotations plus the in-progress
+    // one. Each stroke is a single continuous polyline with round caps/joins
+    // so segments never show seams — and deliberately WITHOUT an mm label:
+    // a drawing is a mark, not a measurement.
+    const drawStroke = (points: readonly Point[], color: string) => {
+      if (points.length < 2) return;
       context2d.beginPath();
-      const first = stageOf(drawing.points[0]);
+      const first = stageOf(points[0]);
       context2d.moveTo(first.x, first.y);
-      for (let i = 1; i < drawing.points.length; i++) {
-        const p = stageOf(drawing.points[i]);
+      for (let i = 1; i < points.length; i++) {
+        const p = stageOf(points[i]);
         context2d.lineTo(p.x, p.y);
       }
-      context2d.strokeStyle = '#38bdf8';
-      context2d.lineWidth = Math.max(1, Math.round(stageW / 400));
+      context2d.strokeStyle = color;
+      context2d.lineWidth = 2;
+      context2d.lineCap = 'round';
+      context2d.lineJoin = 'round';
       context2d.stroke();
+    };
+    for (const drawing of annotations.drawings ?? []) {
+      drawStroke(drawing.points, drawing.color ?? '#38bdf8');
     }
+    const activeStroke = activeStrokeRef.current;
+    if (activeStroke) drawStroke(activeStroke, '#fbbf24');
+    // Restore canvas defaults so the diagnosis-marker pass below is unaffected.
+    context2d.lineCap = 'butt';
+    context2d.lineJoin = 'miter';
     // Draw diagnosis markers
     for (const marker of annotations.diagnosisMarkers ?? []) {
       const c = stageOf(marker.center);
@@ -490,7 +502,7 @@ export default function XrayCanvas({
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, drawings, annotations.diagnosisMarkers, annotations.mmPerPixel]);
+  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, annotations.diagnosisMarkers, annotations.mmPerPixel]);
 
   // Keep the annotation overlay's drawing buffer matched to the full stage
   // container (the overlay is inset-0), so stage coords from sourceToStage
@@ -568,17 +580,18 @@ export default function XrayCanvas({
       };
       return;
     }
-    // A ruler starts only on the radiograph itself — a click in the black
-    // margin around the centered bitmap is ignored.
-    if (mode === 'ruler') {
+    // A ruler stroke or freehand draw starts only on the radiograph itself —
+    // a click in the black margin around the centered bitmap is ignored.
+    if (mode === 'ruler' || mode === 'draw') {
       const cRect = canvasRef.current?.getBoundingClientRect();
       if (!cRect || !isPointerInsideRect(event.clientX, event.clientY, cRect)) return;
     }
     const start = locate(event);
     if (!start) return;
     if (mode === 'draw') {
-      dragRef.current = { kind: 'draw', start };
-      setPreview({ start, end: start });
+      dragRef.current = { kind: 'draw' };
+      activeStrokeRef.current = [start];
+      setStrokeVersion((v) => v + 1);
       return;
     }
     if (mode === 'diagnosis') {
@@ -625,6 +638,23 @@ export default function XrayCanvas({
       });
       return;
     }
+    if (drag.kind === 'draw') {
+      // Freehand accumulation: every event adds its clamped source-pixel
+      // sample (locate() keeps the stroke inside the bitmap edges even when
+      // the cursor wanders into the black margin). Identical repeats are
+      // skipped by appendStrokePoint, which returns the SAME array so no
+      // overlay redraw fires for a cursor resting in place.
+      const stroke = activeStrokeRef.current;
+      const point = locate(event);
+      if (stroke && point) {
+        const next = appendStrokePoint(stroke, point);
+        if (next !== stroke) {
+          activeStrokeRef.current = next;
+          setStrokeVersion((v) => v + 1);
+        }
+      }
+      return;
+    }
     const end = locate(event);
     if (end) setPreview({ start: drag.start, end });
     // NOTE: magnifierPos is stage-space only (set above via locateStage) —
@@ -638,21 +668,28 @@ export default function XrayCanvas({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    if (!drag || (drag.kind !== 'measure' && drag.kind !== 'draw')) {
+    if (drag?.kind === 'draw') {
+      const stroke = activeStrokeRef.current;
+      activeStrokeRef.current = null;
+      setStrokeVersion((v) => v + 1);
+      // Two samples minimum — a bare click is not a stroke.
+      if (stroke && stroke.length >= 2) {
+        onChange({
+          ...annotations,
+          drawings: [
+            ...(annotations.drawings ?? []),
+            { id: crypto.randomUUID(), points: stroke, color: '#38bdf8' },
+          ],
+        });
+      }
+      return;
+    }
+    if (!drag || drag.kind !== 'measure') {
       setPreview(null);
       return;
     }
     const end = locate(event) ?? drag.start;
     setPreview(null);
-    if (drag.kind === 'draw') {
-      const points = [drag.start, end];
-      setDrawings(existing => [...existing, { id: nextDrawingId(), points }]);
-      onChange({
-        ...annotations,
-        drawings: [...annotations.drawings, { id: nextDrawingId(), points }],
-      });
-      return;
-    }
     if (mode === 'calibrate') {
       const pixels = Math.hypot(end.x - drag.start.x, end.y - drag.start.y);
       setCalibrationPixels(Math.round(pixels * 100) / 100);
@@ -675,6 +712,10 @@ export default function XrayCanvas({
 
   function handlePointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
     dragRef.current = null;
+    if (activeStrokeRef.current) {
+      activeStrokeRef.current = null;
+      setStrokeVersion((v) => v + 1);
+    }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -691,6 +732,10 @@ export default function XrayCanvas({
   useEffect(() => {
     dragRef.current = null;
     setPreview(null);
+    if (activeStrokeRef.current) {
+      activeStrokeRef.current = null;
+      setStrokeVersion((v) => v + 1);
+    }
   }, [mode]);
 
   // Pure canvas + annotation overlay only. No header, no toolbar, no duplicate
