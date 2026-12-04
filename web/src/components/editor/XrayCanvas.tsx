@@ -90,6 +90,10 @@ export interface XrayCanvasProps {
    *  labels. Optional so the read-only study page keeps the defaults. */
   textFontSize?: number;
   textColor?: string;
+  /** One-shot "Add Text" request from EditorDrawer's Text card: commit the
+   *  typed label at the radiograph center (0.5, 0.5) — the drawer can't know
+   *  the decoded bitmap size. The nonce makes each request commit once. */
+  centerTextRequest?: { text: string; color: string; fontSize: number; nonce: string } | null;
   /** Active simulation-diagnosis tool (only meaningful when mode === 'diagnosis'). */
   activeDiagnosisTool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null;
   onDiagnosisToolChange: (v: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null) => void;
@@ -202,6 +206,7 @@ export default function XrayCanvas({
   rulerStrokeWidth = 2,
   textFontSize = 16,
   textColor = '#38bdf8',
+  centerTextRequest = null,
   activeDiagnosisTool,
   onDiagnosisToolChange,
   onResetView,
@@ -245,6 +250,9 @@ export default function XrayCanvas({
     stageY: number;
     value: string;
   } | null>(null);
+  /** Last center-placement request nonce committed — guards against double
+   *  commits when status/source flip after the request arrives. */
+  const lastCenterTextNonceRef = useRef<string | null>(null);
   /** Stage container size — drives the DOM loupe lens size (`lensPx`). */
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
@@ -376,6 +384,30 @@ export default function XrayCanvas({
     if (!sensorFrame || status !== 'ready') return;
     setSource(toneMapSensorFrame(sensorFrame, f34, f38));
   }, [sensorFrame, f34, f38, status]);
+
+  // One-shot center-placement from EditorDrawer's Text card: commit the typed
+  // label at the source center (0.5, 0.5) once the bitmap is decoded — one
+  // commit per nonce, through the normal onChange → undo-history path.
+  useEffect(() => {
+    if (!centerTextRequest) return;
+    if (lastCenterTextNonceRef.current === centerTextRequest.nonce) return;
+    if (status !== 'ready' || !source) return;
+    lastCenterTextNonceRef.current = centerTextRequest.nonce;
+    onChange({
+      ...annotations,
+      texts: [
+        ...(annotations.texts ?? []),
+        {
+          id: crypto.randomUUID(),
+          x: Math.round(source.width / 2),
+          y: Math.round(source.height / 2),
+          text: centerTextRequest.text,
+          color: centerTextRequest.color,
+          fontSize: centerTextRequest.fontSize,
+        },
+      ],
+    });
+  }, [centerTextRequest, status, source]);
 
   // Chained, non-destructive filters write the enhanced grayscale back onto the canvas.
   useEffect(() => {
@@ -814,9 +846,9 @@ export default function XrayCanvas({
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (status !== 'ready' || !source) return;
-    // While a text draft input is open, pointerdown does nothing — the input
-    // blurs (focus shift) and commits, or Esc cancels it, first.
-    if (textDraft) return;
+    // While a text draft input is open, other tools wait for it to commit or
+    // cancel first; Text-mode clicks fall through to commit-and-respawn below.
+    if (textDraft && mode !== 'text') return;
     event.currentTarget.setPointerCapture(event.pointerId);
     // Guard: while the loupe is up the pointer only pans — never draws,
     // measures or places diagnosis markers underneath the magnifier lens.
@@ -850,8 +882,10 @@ export default function XrayCanvas({
     const start = locate(event);
     if (!start) return;
     if (mode === 'text') {
-      // Anchor the inline input at the click point: source px for the stored
-      // label, stage coords for the transient input's position.
+      // Commit-and-respawn: a click while a draft is open stores the previous
+      // label first, so EVERY click inside the radiograph spawns a fresh input
+      // at that spot (batched — setTextDraft(null) then the new draft wins).
+      if (textDraft) commitTextDraft();
       const stageAt = locateStage(event);
       setTextDraft({
         x: start.x,
@@ -1095,13 +1129,17 @@ export default function XrayCanvas({
             }
           }}
           onBlur={commitTextDraft}
+          onPointerDown={(ev) => ev.stopPropagation()}
           placeholder="Type a label"
           aria-label="Text label"
           autoFocus
           className="absolute z-[65] w-44 rounded border border-sky-400/70 bg-black/85 px-1.5 py-1 shadow-2xl text-clinical-ink outline-none focus:ring-2 focus:ring-clinical-accent"
           style={{
-            left: textDraft.stageX,
-            top: textDraft.stageY,
+            // Clamp inside the stage so edge clicks keep the input visible;
+            // the anchor still covers the click point either way, so the
+            // blur/commit path stays predictable.
+            left: Math.max(0, Math.min(textDraft.stageX, stageSize.w - 176)),
+            top: Math.max(0, Math.min(textDraft.stageY, stageSize.h - 30)),
             fontSize: textFontSize,
             color: textColor,
           }}

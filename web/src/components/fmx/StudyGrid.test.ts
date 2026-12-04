@@ -579,3 +579,96 @@ test('Partition and Relocation are icon dropdowns wired to flips through XrayCan
   assert.ok(canvas.includes('strokeVersion, flipH, flipV'), 'overlay re-maps on flips');
   assert.ok(canvas.includes('mode, zoom, flipH, flipV]'), 'loupe re-samples on flips');
 });
+
+test('Text card drops a centered label on Add Text / Enter', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  // Direct input path inside the floating Text card.
+  assert.ok(drawer.includes('placeholder="Type label..."'), 'compact input in the Text card');
+  assert.ok(drawer.includes('onClick={addCenteredText}'), 'Add Text button wired to one helper');
+  assert.ok(drawer.includes('Add Text'), 'Add Text button label');
+  assert.ok(drawer.includes("key === 'Enter'"), 'Enter in the input adds the label too');
+  assert.ok(drawer.includes('setCenterTextRequest('), 'requests a centered commit');
+  assert.ok(drawer.includes('centerTextRequest={centerTextRequest}'), 'request flows into XrayCanvas');
+  // XrayCanvas alone knows the decoded bitmap size, so it commits at the
+  // source center (0.5, 0.5) exactly once per request nonce.
+  assert.ok(canvas.includes('centerTextRequest'), 'XrayCanvas accepts the pending request');
+  assert.ok(canvas.includes('lastCenterTextNonceRef'), 'each request commits exactly once');
+  assert.ok(canvas.includes('Math.round(source.width / 2)'), 'x = source center');
+  assert.ok(canvas.includes('Math.round(source.height / 2)'), 'y = source center');
+});
+
+test('canvas click-to-place survives edge clicks and never fights the input', () => {
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  // An open draft no longer swallows the click that should place the NEXT
+  // label: text-mode clicks commit the previous draft and respawn instead.
+  assert.ok(
+    canvas.includes("if (textDraft && mode !== 'text') return;"),
+    'only non-text tools wait for an open draft',
+  );
+  assert.ok(canvas.includes('if (textDraft) commitTextDraft();'), 'a new click commits the open draft first');
+  // Clicks inside the input never reach the stage pointer handlers (no blur,
+  // no re-trigger), and the input clamps inside the stage so it stays visible
+  // near the right/bottom edges while still covering the click point.
+  assert.ok(
+    canvas.includes('onPointerDown={(ev) => ev.stopPropagation()}'),
+    'input pointerdown never reaches the canvas',
+  );
+  assert.ok(canvas.includes('stageSize.w - 176'), 'input clamped inside the stage width');
+  assert.ok(canvas.includes('stageSize.h - 30'), 'input clamped inside the stage height');
+});
+
+test('Partition splits the stage into real panes with drag-and-drop from the Photo List', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  // Pane slots (null = empty drop zone) + which pane owns the active image.
+  assert.ok(
+    drawer.includes('useState<(string | null)[]>([image.imageId])'),
+    'pane slots start as the single 1x1 view',
+  );
+  assert.ok(drawer.includes('const [activePaneIndex, setActivePaneIndex]'), 'active pane state');
+  assert.ok(drawer.includes("'grid-cols-1'"), '1x1 single-cell grid');
+  assert.ok(drawer.includes("'grid-cols-2 grid-rows-1'"), '2x1 two-column grid');
+  assert.ok(drawer.includes("'grid-cols-2 grid-rows-2'"), '2x2 four-pane grid');
+  assert.ok(drawer.includes('gap-1.5 h-full w-full'), 'pane grid fills the stage');
+  assert.ok(drawer.includes('ring-2 ring-sky-400'), 'active pane ring highlight');
+  assert.ok(drawer.includes('setPartitionSlots('), 'slots update on choose / drop');
+  assert.ok(drawer.includes('setActivePaneIndex(paneIndex)'), 'clicking a pane promotes it');
+  // Photo List thumbnails are drag sources carrying the imageId.
+  assert.ok(drawer.includes('draggable'), 'thumbnails are draggable');
+  assert.ok(drawer.includes("setData('text/plain', img.imageId)"), 'drag carries the imageId');
+  // Every pane is a drop target; drops land in that slot and activate it.
+  assert.ok(
+    drawer.includes('onDragOver={event => event.preventDefault()}'),
+    'panes accept drops',
+  );
+  assert.ok(drawer.includes("getData('text/plain')"), 'drop reads the imageId');
+  // Photo List clicks load into the currently active pane.
+  assert.ok(
+    /function switchImage[\s\S]{0,240}?setPartitionSlots\(/.test(drawer),
+    'switchImage loads the radiograph into the active pane',
+  );
+  // Inactive panes are static previews; only the active pane runs XrayCanvas.
+  assert.ok(drawer.includes('h-full w-full object-contain'), 'inactive panes render their radiograph');
+  assert.ok(drawer.includes('Drop radiograph'), 'empty slots are black drop zones');
+});
+
+test('Partition and Relocation menus close on outside pointerdown and Escape', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(drawer.includes('ref={partitionDropdownRef}'), 'ref attached to the partition group');
+  assert.ok(drawer.includes('ref={relocationDropdownRef}'), 'ref attached to the relocation group');
+  assert.ok(drawer.includes('partitionDropdownRef'), 'partition container ref declared');
+  assert.ok(drawer.includes('relocationDropdownRef'), 'relocation container ref declared');
+  assert.ok(
+    drawer.includes('if (!partitionOpen && !relocationOpen) return;'),
+    'listener only while a menu is open',
+  );
+  assert.ok(
+    drawer.includes("document.addEventListener('pointerdown'"),
+    'document pointerdown listener bound',
+  );
+  assert.ok(
+    drawer.includes("document.removeEventListener('pointerdown'"),
+    'listener cleaned up on close',
+  );
+  assert.ok(drawer.includes("event.key === 'Escape'"), 'Escape closes the menus');
+});

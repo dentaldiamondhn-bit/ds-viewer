@@ -612,7 +612,7 @@ test('XrayCanvas Text tool commits labels into annotations.texts', () => {
   const has = (snippet: string) =>
     assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
   has("mode === 'text'"); // pointerdown branch for label placement
-  has('if (textDraft) return;'); // an open draft swallows further pointerdowns
+  has("if (textDraft && mode !== 'text') return;"); // only non-text tools wait for the draft
   has('setTextDraft('); // draft state
   has('aria-label="Text label"'); // inline input on the stage
   has("event.key === 'Escape'"); // Esc cancels the draft
@@ -623,4 +623,28 @@ test('XrayCanvas Text tool commits labels into annotations.texts', () => {
   has('color: textColor'); // committed colour
   has('fillText(label.text'); // overlay renders labels WYSIWYG
   has('annotations.texts ?? []'); // legacy records without texts read as empty
+});
+
+test('XrayCanvas text input is isolated from the canvas pointer handlers', () => {
+  const source = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
+  // Clicks inside the input never bubble into handlePointerDown / capture.
+  has('onPointerDown={(ev) => ev.stopPropagation()}');
+  // A text-mode click commits the open draft and respawns the input at the
+  // new spot; only other tools wait for the draft to resolve.
+  has("if (textDraft && mode !== 'text') return;");
+  has('if (textDraft) commitTextDraft();');
+  // The input clamps inside the stage bounds (visible at the edges) while
+  // still covering the click point so the blur/commit path stays predictable.
+  has('stageSize.w - 176');
+  has('stageSize.h - 30');
+  // Center-placement request from the Text card, consumed once per nonce.
+  has('centerTextRequest');
+  has('lastCenterTextNonceRef');
+  has('Math.round(source.width / 2)');
+  has('Math.round(source.height / 2)');
 });

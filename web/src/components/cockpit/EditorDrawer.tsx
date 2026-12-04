@@ -186,8 +186,23 @@ export default function EditorDrawer({
   // and are stored per label in annotations.texts on commit (new labels only).
   const [textFontSize, setTextFontSize] = useState(16);
   const [textColor, setTextColor] = useState('#38bdf8');
+  // Text card direct input — "Add Text" drops the typed label at the active
+  // radiograph's center through a one-shot XrayCanvas request (the drawer
+  // can't know the decoded bitmap size).
+  const [textCardValue, setTextCardValue] = useState('');
+  const [centerTextRequest, setCenterTextRequest] = useState<{
+    text: string;
+    color: string;
+    fontSize: number;
+    nonce: string;
+  } | null>(null);
   const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
   const [partitionView, setPartitionView] = useState<'1x1' | '2x1' | '2x2'>('1x1');
+  // Real split viewport: slot assignments per pane (null = empty drop zone)
+  // and which pane owns the active radiograph — and therefore every tool,
+  // filter and the Undo/Redo stacks.
+  const [partitionSlots, setPartitionSlots] = useState<(string | null)[]>([image.imageId]);
+  const [activePaneIndex, setActivePaneIndex] = useState(0);
   // Custom dropdown open state — native <select> cannot render SVG icons.
   const [partitionOpen, setPartitionOpen] = useState(false);
   const [relocationOpen, setRelocationOpen] = useState(false);
@@ -197,6 +212,9 @@ export default function EditorDrawer({
   const lastImagePropIdRef = useRef(image.imageId);
   /** Photo List scroll target — the active thumbnail follows the selection. */
   const activeThumbRef = useRef<HTMLButtonElement | null>(null);
+  /** Custom dropdown containers — outside pointerdown / Escape closes them. */
+  const partitionDropdownRef = useRef<HTMLDivElement | null>(null);
+  const relocationDropdownRef = useRef<HTMLDivElement | null>(null);
 
   // Derive the active image from the study list (allows Photo List switching).
   const activeImage = useMemo(
@@ -357,6 +375,10 @@ export default function EditorDrawer({
 
   function switchImage(nextImage: ClinicImage) {
     setActiveImageId(nextImage.imageId);
+    // The clicked radiograph lands in the ACTIVE pane (every load funnels here).
+    setPartitionSlots(slots =>
+      slots.map((id, i) => (i === activePaneIndex ? nextImage.imageId : id)),
+    );
     setAnnotations(nextImage.annotations);
     setBrightness(0);
     setContrast(1);
@@ -381,10 +403,46 @@ export default function EditorDrawer({
     switchImage(image);
   }, [image.imageId]);
 
+  // The active pane owns the active radiograph: clicking a pane (or dropping
+  // an image onto it) promotes that slot's image into the editor; Photo List
+  // clicks go the other way through switchImage's slot assignment.
+  useEffect(() => {
+    const paneId = partitionSlots[activePaneIndex];
+    if (!paneId || paneId === activeImageId) return;
+    const found = studyImages.find(img => img.imageId === paneId);
+    if (found) switchImage(found);
+  }, [partitionSlots, activePaneIndex, activeImageId]);
+
   // Keep the active thumbnail visible as the Photo List selection moves.
   useEffect(() => {
     activeThumbRef.current?.scrollIntoView({ block: 'nearest' });
   }, [activeImageId]);
+
+  // Outside pointerdown / Escape closes the custom dropdowns (native
+  // <select>s like the Zoom preset close themselves, so only the Partition
+  // and Relocation menus need this).
+  useEffect(() => {
+    if (!partitionOpen && !relocationOpen) return;
+    function onDocumentPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && partitionDropdownRef.current?.contains(target)) return;
+      if (target && relocationDropdownRef.current?.contains(target)) return;
+      setPartitionOpen(false);
+      setRelocationOpen(false);
+    }
+    function onDocumentKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setPartitionOpen(false);
+        setRelocationOpen(false);
+      }
+    }
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+    document.addEventListener('keydown', onDocumentKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDocumentPointerDown);
+      document.removeEventListener('keydown', onDocumentKeyDown);
+    };
+  }, [partitionOpen, relocationOpen]);
 
   /** Select exactly one pointer tool — re-clicking the active drawing tool
    *  deselects back to pan, and any non-pan tool drops the loupe so at most
@@ -438,11 +496,62 @@ export default function EditorDrawer({
     }
   }
 
+  /** Text card "Add Text" / Enter: drop the typed label at the active
+   *  radiograph's center. XrayCanvas owns the decoded bitmap, so it performs
+   *  the commit (once per nonce) through the normal onChange → undo path. */
+  function addCenteredText() {
+    const value = textCardValue.trim();
+    if (!value) {
+      setMessage('Type a label first.');
+      return;
+    }
+    setCenterTextRequest({
+      text: value,
+      color: textColor,
+      fontSize: textFontSize,
+      nonce: crypto.randomUUID(),
+    });
+    setTextCardValue('');
+    setMessage('Text label added.');
+  }
+
+  /** Split the stage into 1 / 2 / 4 panes. Pane 0 keeps the active radiograph;
+   *  the rest hold their current assignments, then backfill with the next
+   *  images in mount order, then empty black drop zones when the study has
+   *  fewer radiographs (matching legacy DSViewerImage). */
   function choosePartition(view: '1x1' | '2x1' | '2x2') {
+    const length = view === '1x1' ? 1 : view === '2x1' ? 2 : 4;
+    const next: (string | null)[] = [activeImageId];
+    const used = new Set<string>([activeImageId]);
+    for (const id of partitionSlots.slice(1)) {
+      if (next.length >= length) break;
+      if (id && !used.has(id) && studyImages.some(img => img.imageId === id)) {
+        next.push(id);
+        used.add(id);
+      }
+    }
+    for (const img of sortedImages) {
+      if (next.length >= length) break;
+      if (!used.has(img.imageId)) {
+        next.push(img.imageId);
+        used.add(img.imageId);
+      }
+    }
+    while (next.length < length) next.push(null);
+    setPartitionSlots(next);
+    setActivePaneIndex(0);
     setPartitionView(view);
     setPartitionOpen(false);
     setMessage(`Partition view ${view}.`);
   }
+
+  /** CSS grid shape for the current partition view (1 cell / 2 / 4). */
+  const paneGridClass =
+    partitionView === '1x1'
+      ? 'grid-cols-1'
+      : partitionView === '2x1'
+        ? 'grid-cols-2 grid-rows-1'
+        : 'grid-cols-2 grid-rows-2';
 
   return (
     <div
@@ -479,6 +588,8 @@ export default function EditorDrawer({
                     key={img.imageId}
                     ref={isActive ? activeThumbRef : undefined}
                     type="button"
+                    draggable
+                    onDragStart={event => event.dataTransfer.setData('text/plain', img.imageId)}
                     onClick={() => switchImage(img)}
                     aria-label={`Slot ${slotIndex + 1}`}
                     aria-pressed={isActive}
@@ -490,6 +601,7 @@ export default function EditorDrawer({
                     <img
                       src={img.publicUrl || ''}
                       alt={`Slot ${slotIndex + 1} thumbnail`}
+                      draggable={false}
                       className="aspect-square w-full rounded-lg bg-black object-contain"
                     />
                     <span className="text-[0.6rem] font-bold text-clinical-accent">
@@ -561,7 +673,9 @@ export default function EditorDrawer({
 
               {/* Group B — Partition view (custom dropdown: native <select>
                   cannot render the per-view SVG icons) */}
-              <div className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+              <div
+                ref={partitionDropdownRef}
+                className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <label className="text-[0.65rem] text-clinical-muted">Partition</label>
                 <button
                   type="button"
@@ -625,7 +739,9 @@ export default function EditorDrawer({
 
               {/* Group C — Relocation (custom dropdown with action icons;
                   Mirror / Flip drive XrayCanvas's view flips) */}
-              <div className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+              <div
+                ref={relocationDropdownRef}
+                className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -835,9 +951,35 @@ export default function EditorDrawer({
             </div>
 
             {/* Canvas stage — sits strictly below the toolbar row. `relative`
-                anchors the floating Draw settings pill to this stage. */}
+                anchors the floating Draw settings pill to this stage. The pane
+                grid splits it for Partition: only the active pane runs the live
+                XrayCanvas; inactive panes are static radiograph previews. */}
             <div className="relative flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2">
+              <div className={`grid ${paneGridClass} gap-1.5 h-full w-full`}>
+                {partitionSlots.map((slotId, paneIndex) => {
+                  const isActivePane = paneIndex === activePaneIndex;
+                  const paneImage = slotId
+                    ? studyImages.find(img => img.imageId === slotId)
+                    : undefined;
+                  return (
+                    <div
+                      key={paneIndex}
+                      onClick={() => setActivePaneIndex(paneIndex)}
+                      onDragOver={event => event.preventDefault()}
+                      onDrop={event => {
+                        const droppedId = event.dataTransfer.getData('text/plain');
+                        if (!droppedId || !studyImages.some(img => img.imageId === droppedId)) return;
+                        setPartitionSlots(slots =>
+                          slots.map((id, index) => (index === paneIndex ? droppedId : id)),
+                        );
+                        setActivePaneIndex(paneIndex);
+                      }}
+                      className={`relative min-h-0 min-w-0 overflow-hidden rounded-lg ${
+                        isActivePane ? 'ring-2 ring-sky-400' : 'ring-1 ring-white/10'
+                      }`}>
+                      {isActivePane ? (
               <XrayCanvas
+                centerTextRequest={centerTextRequest}
                 image={activeImage}
                 annotations={annotations}
                 onChange={onChange}
@@ -937,6 +1079,22 @@ export default function EditorDrawer({
                 }}
                 sensorFrame={undefined}
               />
+                      ) : paneImage ? (
+                        <img
+                          src={paneImage.publicUrl || ''}
+                          alt={`Pane ${paneIndex + 1} radiograph`}
+                          draggable={false}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center rounded-lg border border-dashed border-white/15 text-[0.65rem] text-clinical-muted">
+                          Drop radiograph
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
 
               {/* Floating Draw settings — compact vertical palette in the
                   black left margin; only while the Draw tool is active,
@@ -1057,6 +1215,32 @@ export default function EditorDrawer({
                       aria-label="Close Text settings"
                       className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
                       ×
+                    </button>
+                  </div>
+
+                  {/* Direct input — type a label, Add Text (or Enter) drops
+                      it at the radiograph center with the chosen size and
+                      colour; no canvas click required. */}
+                  <div className="space-y-1">
+                    <input
+                      type="text"
+                      value={textCardValue}
+                      onChange={event => setTextCardValue(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          addCenteredText();
+                        }
+                      }}
+                      placeholder="Type label..."
+                      aria-label="New text label"
+                      className="w-full rounded border border-white/20 bg-black/60 px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none focus:ring-1 focus:ring-clinical-accent"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCenteredText}
+                      className="w-full rounded border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-[0.65rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                      Add Text
                     </button>
                   </div>
 
