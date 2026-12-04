@@ -783,6 +783,12 @@ test('Draw, Text, Length cards wrapped in DraggableFloatingCard', () => {
   assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'Length close returns to pan');
 });
 
+test('Stage container ref attached to active pane for drag clamping', () => {
+  const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
+  assert.ok(drawer.includes('stageContainerRef'), 'Ref declared');
+  assert.ok(drawer.includes('ref={isActivePane ? stageContainerRef'), 'Ref attached to active pane wrapper');
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),

@@ -1087,6 +1087,7 @@ export default function EditorDrawer({
                   return (
                     <div
                       key={paneIndex}
+                      ref={isActivePane ? stageContainerRef : null}
                       onClick={() => setActivePaneIndex(paneIndex)}
                       onDragOver={event => event.preventDefault()}
                       onDrop={event => {
