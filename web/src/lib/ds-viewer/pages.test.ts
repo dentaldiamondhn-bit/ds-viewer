@@ -34,7 +34,7 @@ test('home page selects local fixture mode without calling Clerk auth', () => {
 });
 
 test('sign-in page short-circuits local fixture mode', () => {
-  const page = source('../../app/sign-in/page.tsx');
+  const page = source('../../app/sign-in/[[...rest]]/page.tsx');
   assert.match(page, /isLocalFixtureMode\(\)/);
 });
 

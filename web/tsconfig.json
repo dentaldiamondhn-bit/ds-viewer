@@ -24,7 +24,11 @@
     ],
     "allowJs": true,
     "incremental": true,
-    "tsBuildInfoFile": ".next/tsconfig.tsbuildinfo"
+    "tsBuildInfoFile": ".next/tsconfig.tsbuildinfo",
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    }
   },
   "include": [
     ".next/types/**/*.ts",
@@ -32,7 +36,8 @@
     "next.config.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
-    "tailwind.config.ts"
+    "tailwind.config.ts",
+    ".next-dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

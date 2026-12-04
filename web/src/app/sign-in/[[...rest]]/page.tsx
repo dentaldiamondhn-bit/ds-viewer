@@ -1,6 +1,6 @@
 import { SignIn } from '@clerk/nextjs';
 import Link from 'next/link';
-import { isLocalFixtureMode } from '../../lib/ds-viewer/localMode.ts';
+import { isLocalFixtureMode } from '@/lib/ds-viewer/localMode.ts';
 
 export default function SignInPage() {
   if (isLocalFixtureMode()) {
