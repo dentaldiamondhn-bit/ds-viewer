@@ -656,7 +656,7 @@ export default function XrayCanvas({
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.mmPerPixel]);
+  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.mmPerPixel, zoom]);
 
   // Keep the annotation overlay's drawing buffer matched to the full stage
   // container (the overlay is inset-0), so stage coords from sourceToStage
@@ -703,7 +703,23 @@ export default function XrayCanvas({
     const sx = srcCenterX - srcW / 2;
     const sy = srcCenterY - srcH / 2;
     context.drawImage(sourceCanvas, sx, sy, srcW, srcH, 0, 0, lensPx, lensPx);
-  }, [magnifierActive, magnifierPos, magnifierRate, lensPx, status, source, turns, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB]);
+    // Composite the matching crop of the annotation overlay so the lens
+    // magnifies rulers, mm labels, endpoint index tags and draw strokes
+    // exactly as they sit beneath the crosshair. The overlay is 1:1 with the
+    // stage, so the same screen region maps through the radiograph rect's
+    // stage-relative offset (the overlay redraws with zoom in its own effect).
+    const overlaySource = overlayRef.current;
+    const stageRect = stageRef.current?.getBoundingClientRect();
+    if (overlaySource && stageRect && stageRect.width > 0 && stageRect.height > 0) {
+      const ovScaleX = overlaySource.width / stageRect.width;
+      const ovScaleY = overlaySource.height / stageRect.height;
+      const ox = ((cRect.left - stageRect.left) + sx / scaleX) * ovScaleX;
+      const oy = ((cRect.top - stageRect.top) + sy / scaleY) * ovScaleY;
+      const ow = (srcW / scaleX) * ovScaleX;
+      const oh = (srcH / scaleY) * ovScaleY;
+      context.drawImage(overlaySource, ox, oy, ow, oh, 0, 0, lensPx, lensPx);
+    }
+  }, [magnifierActive, magnifierPos, magnifierRate, lensPx, status, source, turns, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, annotations, strokeVersion, preview, mode, zoom]);
 
   function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
     const canvas = canvasRef.current;
@@ -724,6 +740,18 @@ export default function XrayCanvas({
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (status !== 'ready' || !source) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    // Guard: while the loupe is up the pointer only pans — never draws,
+    // measures or places diagnosis markers underneath the magnifier lens.
+    if (magnifierActive) {
+      dragRef.current = {
+        kind: 'pan',
+        clientX: event.clientX,
+        clientY: event.clientY,
+        panX: pan.x,
+        panY: pan.y,
+      };
+      return;
+    }
     if (mode === 'pan') {
       dragRef.current = {
         kind: 'pan',
@@ -945,6 +973,7 @@ export default function XrayCanvas({
       <canvas
         ref={canvasRef}
         className="max-w-full max-h-full w-auto h-auto object-contain block"
+        style={{ transform: `scale(${zoom})` }}
         width={source?.width ?? 0}
         height={source?.height ?? 0}
       />
@@ -983,21 +1012,34 @@ export default function XrayCanvas({
           className="absolute top-3 left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/80 p-1"
           aria-label="Magnifier settings"
         >
-          <select
-            value={String(magnifierRate)}
-            onChange={event => onMagnifierRateChange(event.target.value === '3' ? 3 : 2)}
-            className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-            <option value={2}>2.0×</option>
-            <option value={3}>3.0×</option>
-          </select>
-          <select
-            value={magnifierArea}
-            onChange={event => onMagnifierAreaChange(event.target.value as 'small' | 'medium' | 'large')}
-            className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-            <option value="small">Small</option>
-            <option value="medium">Medium</option>
-            <option value="large">Large</option>
-          </select>
+          {/* Header — title + close turns the loupe off (back to pan) */}
+          <div className="flex items-center justify-between gap-2 px-1 pb-1">
+            <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Magnifier</h3>
+            <button
+              type="button"
+              onClick={() => onMagnifierToggle()}
+              aria-label="Close Magnifier"
+              className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
+              ×
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <select
+              value={String(magnifierRate)}
+              onChange={event => onMagnifierRateChange(event.target.value === '3' ? 3 : 2)}
+              className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+              <option value={2}>2.0×</option>
+              <option value={3}>3.0×</option>
+            </select>
+            <select
+              value={magnifierArea}
+              onChange={event => onMagnifierAreaChange(event.target.value as 'small' | 'medium' | 'large')}
+              className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+              <option value="small">Small</option>
+              <option value="medium">Medium</option>
+              <option value="large">Large</option>
+            </select>
+          </div>
         </div>
       )}
     </div>

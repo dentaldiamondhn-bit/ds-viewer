@@ -279,3 +279,106 @@ test('Length ruler panel floats in the left margin during ruler and calibrate mo
   assert.ok(drawer.includes('Clear Rulers'), 'Clear Rulers button present');
   assert.ok(drawer.includes('rulerLines.filter'), 'single measurements can be deleted');
 });
+
+test('Length panel shows real mm computed from ruler coordinates', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  assert.ok(
+    drawer.includes(
+      'Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)',
+    ),
+    'panel recomputes mm from x1/y1/x2/y2 with the 20 µm sensor default',
+  );
+  assert.ok(!drawer.includes('line.mm ?? 0'), 'no more 0.00 mm fallback via line.mm');
+  assert.ok(
+    canvas.includes('Math.hypot(dx, dy) * mmPerPixel'),
+    'radiograph label uses the same hypot distance formula',
+  );
+  // 3-4-5 triangle: 50 px at 0.020 mm/px is exactly 1.00 mm in both places.
+  const line = { x1: 0, y1: 0, x2: 30, y2: 40 };
+  const mmPerPixel = 0.020;
+  const panelMm = Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (mmPerPixel ?? 0.020);
+  const overlayMm = Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * mmPerPixel;
+  assert.strictEqual(panelMm, 1);
+  assert.strictEqual(panelMm, overlayMm, 'panel and canvas agree exactly');
+});
+
+test('loupe, close buttons and strict one-tool-at-a-time exclusivity', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  // × close buttons on both floating cards.
+  assert.ok(drawer.includes('>Draw<'), 'Draw card has a header title');
+  assert.ok(drawer.includes('aria-label="Close Draw settings"'), 'Draw card has an upper-right ×');
+  assert.ok(canvas.includes('>Magnifier<'), 'Magnifier card has a header title');
+  assert.ok(canvas.includes('aria-label="Close Magnifier"'), 'Magnifier card has an upper-right ×');
+  assert.ok(canvas.includes('onMagnifierToggle()'), '× turns the loupe off (back to pan)');
+  // Re-click toggles the active tool off.
+  assert.ok(
+    drawer.includes("const deselecting = next !== 'pan' && editorMode === next;"),
+    're-clicking the active tool deselects to pan',
+  );
+  assert.ok(
+    drawer.includes('const turningOn = !magnifierActive;'),
+    'loupe toggles off on re-click and forces pan when turned on',
+  );
+  // Strict exclusivity: at most one floating tool card ever.
+  assert.ok(
+    drawer.includes("if (next !== 'pan') setMagnifierActive(false);"),
+    'draw/ruler/calibrate drop the loupe',
+  );
+  assert.ok(
+    drawer.includes('selectDiagnosisTool'),
+    'diagnosis placement goes through an exclusivity-aware helper',
+  );
+  assert.ok(
+    /selectDiagnosisTool = [\s\S]*?setMagnifierActive\(false\)/.test(drawer),
+    'diagnosis tools drop the loupe',
+  );
+  assert.ok(
+    canvas.includes('while the loupe is up the pointer only pans'),
+    'XrayCanvas refuses to draw/measure while magnifying',
+  );
+});
+
+test('toolbar groups: Loupe sits with the pointer tools and - 100% + zoom works', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  const dStart = drawer.indexOf('Group D');
+  const eStart = drawer.indexOf('Group E');
+  const fStart = drawer.indexOf('Group F');
+  assert.ok(dStart >= 0 && eStart > dStart && fStart > eStart, 'toolbar group markers present');
+  const groupD = drawer.slice(dStart, eStart);
+  const groupE = drawer.slice(eStart, fStart);
+  // Pan | Loupe | Draw | Ruler | Calibrate | Clear
+  const markers = [
+    "selectTool('pan')",
+    'toggleMagnifier',
+    "selectTool('draw')",
+    "selectTool('ruler')",
+    "selectTool('calibrate')",
+    'Annotations cleared.',
+  ].map(marker => groupE.indexOf(marker));
+  assert.ok(markers.every(idx => idx >= 0), 'every pointer-tool button present in group E');
+  for (let i = 1; i < markers.length; i++) {
+    assert.ok(markers[i] > markers[i - 1], 'Pan | Loupe | Draw | Ruler | Calibrate | Clear order');
+  }
+  assert.ok(!groupD.includes('toggleMagnifier'), 'zoom group no longer hosts the Loupe');
+  // - 100% + zoom wiring
+  assert.ok(groupD.includes('Math.round(value * 75) / 100'), '− decreases zoom by 25%');
+  assert.ok(groupD.includes('Math.round(value * 125) / 100'), '+ increases zoom by 25%');
+  for (const preset of [50, 75, 100, 150, 200]) {
+    assert.ok(
+      groupD.includes(`<option value={${preset}}>${preset}%</option>`),
+      `${preset}% preset present`,
+    );
+  }
+  assert.ok(
+    groupD.includes('setZoom(Number(event.target.value) / 100)'),
+    'preset dropdown jumps the zoom state',
+  );
+  assert.ok(canvas.includes('scale(${zoom})'), 'XrayCanvas scales the radiograph with zoom');
+  assert.ok(
+    canvas.includes('annotations.mmPerPixel, zoom]'),
+    'overlay re-maps 1:1 after every zoom change',
+  );
+});

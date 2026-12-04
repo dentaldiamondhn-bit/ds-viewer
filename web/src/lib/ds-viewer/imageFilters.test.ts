@@ -390,6 +390,46 @@ test('EditorDrawer renders the Draw settings pill only while editorMode is draw'
   has('6px'); // width selector offers 1/2/4/6px
 });
 
+test('Length panel mm matches the radiograph overlay formula', () => {
+  const drawer = readFileSync(
+    new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url),
+    'utf8',
+  );
+  const canvas = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(
+    drawer.includes(
+      'Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)',
+    ),
+    'panel computes mm from x1/y1/x2/y2 with the sensor default',
+  );
+  assert.ok(!drawer.includes('line.mm ?? 0'), 'the 0.00 mm line.mm fallback is gone');
+  assert.ok(canvas.includes('Math.hypot(dx, dy) * mmPerPixel'), 'overlay label uses the same distance');
+  // Both formulas agree on a 3-4-5 triangle at the 20 µm default.
+  const x1 = 0, y1 = 0, x2 = 30, y2 = 40;
+  const mmPerPixel = 0.020;
+  const panelMm = Math.hypot(x2 - x1, y2 - y1) * (mmPerPixel ?? 0.020);
+  const overlayMm = Math.hypot(x2 - x1, y2 - y1) * mmPerPixel;
+  assert.strictEqual(panelMm, 1);
+  assert.strictEqual(panelMm, overlayMm, 'panel and canvas agree exactly');
+});
+
+test('loupe composites the annotation overlay and zoom keeps mapping 1:1', () => {
+  const canvas = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(canvas.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
+  has('const overlaySource = overlayRef.current;'); // overlay captured for the lens
+  has('drawImage(overlaySource'); // magnified crop composited over the radiograph
+  has('while the loupe is up the pointer only pans'); // exclusivity guard
+  has('scale(${zoom})'); // radiograph scales with the toolbar zoom
+  has('annotations.mmPerPixel, zoom]'); // overlay re-maps after zoom
+});
+
 test('normaliseAnnotations rejects drawing strokes with invalid shape, strokeWidth or highlighter', () => {
   const points = [{ x: 0, y: 0 }, { x: 4, y: 4 }];
   const badShape = normaliseAnnotations({

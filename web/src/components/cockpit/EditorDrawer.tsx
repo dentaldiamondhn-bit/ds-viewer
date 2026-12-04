@@ -26,6 +26,8 @@ const DRAW_COLORS: { value: string; label: string }[] = [
   { value: '#34d399', label: 'Emerald' },
   { value: '#ffffff', label: 'White' },
 ];
+/** Quick-jump zoom percentages offered by the toolbar preset dropdown. */
+const ZOOM_PRESETS = [50, 75, 100, 150, 200];
 
 export interface EditorDrawerProps {
   image: ClinicImage;
@@ -150,11 +152,32 @@ export default function EditorDrawer({
     setEditorMode('pan');
   }
 
-  /** Select exactly one pointer tool — selecting a non-diagnosis tool exits
-   *  diagnosis placement mode so pointer modes never interfere. */
+  /** Select exactly one pointer tool — re-clicking the active drawing tool
+   *  deselects back to pan, and any non-pan tool drops the loupe so at most
+   *  one floating tool card is ever shown. */
   const selectTool = (next: 'pan' | 'ruler' | 'draw' | 'calibrate' | 'diagnosis') => {
-    setEditorMode(next);
+    const deselecting = next !== 'pan' && editorMode === next;
+    setEditorMode(deselecting ? 'pan' : next);
     if (next !== 'diagnosis') setActiveDiagnosisTool(null);
+    if (next !== 'pan') setMagnifierActive(false);
+  };
+
+  /** Loupe toggle — re-click turns it off (back to pan); turning it on forces
+   *  pan mode and clears diagnosis placement so one tool owns the pointer. */
+  const toggleMagnifier = () => {
+    const turningOn = !magnifierActive;
+    setMagnifierActive(turningOn);
+    setEditorMode('pan');
+    if (turningOn) setActiveDiagnosisTool(null);
+  };
+
+  /** Simulation Diagnosis placement — always drops the loupe (exclusivity). */
+  const selectDiagnosisTool = (
+    tool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis',
+  ) => {
+    setEditorMode('diagnosis');
+    setActiveDiagnosisTool(tool);
+    setMagnifierActive(false);
   };
 
   return (
@@ -316,30 +339,29 @@ export default function EditorDrawer({
                 </select>
               </div>
 
-              {/* Group D — Magnifier + zoom */}
+              {/* Group D — Zoom: − / preset dropdown / + wired to zoom state */}
               <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <button
                   type="button"
-                  onClick={() => setMagnifierActive(!magnifierActive)}
-                  aria-pressed={magnifierActive}
-                  aria-label="Magnifier loupe"
-                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
-                    magnifierActive
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Loupe
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 80) / 100))}
+                  onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 75) / 100))}
                   aria-label="Zoom out"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   −
                 </button>
-                <span className="min-w-[28px] text-center text-[0.7rem] tabular-nums text-clinical-muted font-bold">
-                  {Math.round(zoom * 100)}%
-                </span>
+                <select
+                  value={Math.round(zoom * 100)}
+                  onChange={event => setZoom(Number(event.target.value) / 100)}
+                  aria-label="Zoom preset"
+                  className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+                  <option value={50}>50%</option>
+                  <option value={75}>75%</option>
+                  <option value={100}>100%</option>
+                  <option value={150}>150%</option>
+                  <option value={200}>200%</option>
+                  {ZOOM_PRESETS.includes(Math.round(zoom * 100)) ? null : (
+                    <option value={Math.round(zoom * 100)}>{Math.round(zoom * 100)}%</option>
+                  )}
+                </select>
                 <button
                   type="button"
                   onClick={() => setZoom(value => Math.min(6, Math.round(value * 125) / 100))}
@@ -348,7 +370,7 @@ export default function EditorDrawer({
                   +
                 </button>
               </div>
-              {/* Group E — Pointer tools */}
+              {/* Group E — Pointer tools (Pan | Loupe | Draw | Ruler | Calibrate | Clear) */}
               <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <button
                   type="button"
@@ -361,6 +383,18 @@ export default function EditorDrawer({
                       : 'text-clinical-muted hover:text-clinical-ink'
                   }`}>
                   Pan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMagnifier()}
+                  aria-pressed={magnifierActive}
+                  aria-label="Magnifier loupe"
+                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
+                    magnifierActive
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Loupe
                 </button>
                 <button
                   type="button"
@@ -467,7 +501,10 @@ export default function EditorDrawer({
                 mode={editorMode}
                 onModeChange={setEditorMode}
                 magnifierActive={magnifierActive}
-                onMagnifierToggle={() => setMagnifierActive(!magnifierActive)}
+                onMagnifierToggle={() => {
+                  setMagnifierActive(false);
+                  setEditorMode('pan');
+                }}
                 magnifierRate={magnifierRate}
                 onMagnifierRateChange={setMagnifierRate}
                 magnifierArea={magnifierArea}
@@ -531,6 +568,18 @@ export default function EditorDrawer({
                   className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl`}
                   aria-label="Draw tool settings"
                 >
+                  {/* Header — title + close returns to pan mode */}
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Draw</h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditorMode('pan')}
+                      aria-label="Close Draw settings"
+                      className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
+                      ×
+                    </button>
+                  </div>
+
                   {/* Shape — compact 2-column grid */}
                   <div className="space-y-1">
                     <span className="text-[0.6rem] font-medium text-clinical-muted">Shape</span>
@@ -701,10 +750,10 @@ export default function EditorDrawer({
                             <div className="flex items-start justify-between gap-1">
                               <div className="min-w-0 space-y-0.5 text-[0.6rem] text-clinical-ink">
                                 <div className="font-mono">
-                                  {`${2 * i}--${2 * i + 1}`}: {(line.mm ?? 0).toFixed(2)} mm
+                                  {`${2 * i}--${2 * i + 1}`}: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
                                 </div>
                                 <div className="text-clinical-muted">
-                                  {`${2 * i}--${2 * i + 1}`} Total Length: {(line.mm ?? 0).toFixed(2)} mm
+                                  {`${2 * i}--${2 * i + 1}`} Total Length: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
                                 </div>
                               </div>
                               <button
@@ -970,50 +1019,35 @@ export default function EditorDrawer({
                 <button
                   key="saprodontia"
                   type="button"
-                  onClick={() => {
-                    setEditorMode('diagnosis');
-                    setActiveDiagnosisTool('saprodontia');
-                  }}
+                  onClick={() => selectDiagnosisTool('saprodontia')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Saprodontia
                 </button>
                 <button
                   key="rootcanal"
                   type="button"
-                  onClick={() => {
-                    setEditorMode('diagnosis');
-                    setActiveDiagnosisTool('root-canal');
-                  }}
+                  onClick={() => selectDiagnosisTool('root-canal')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Root canal
                 </button>
                 <button
                   key="periodontal"
                   type="button"
-                  onClick={() => {
-                    setEditorMode('diagnosis');
-                    setActiveDiagnosisTool('periodontal');
-                  }}
+                  onClick={() => selectDiagnosisTool('periodontal')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Periodontal
                 </button>
                 <button
                   key="crown"
                   type="button"
-                  onClick={() => {
-                    setEditorMode('diagnosis');
-                    setActiveDiagnosisTool('crown');
-                  }}
+                  onClick={() => selectDiagnosisTool('crown')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Crown
                 </button>
                 <button
                   key="diagnosis"
                   type="button"
-                  onClick={() => {
-                    setEditorMode('diagnosis');
-                    setActiveDiagnosisTool('diagnosis');
-                  }}
+                  onClick={() => selectDiagnosisTool('diagnosis')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Diagnosis
                 </button>
