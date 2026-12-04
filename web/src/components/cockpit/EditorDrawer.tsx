@@ -1227,9 +1227,37 @@ export default function EditorDrawer({
                 })}
               </div>
 
+              {/* Floating Magnifier settings — draggable via DraggableFloatingCard. */}
+              <DraggableFloatingCard
+                id="magnifier"
+                isOpen={magnifierActive}
+                onClose={() => {
+                  setMagnifierActive(false);
+                  setCardPositions(prev => ({ ...prev, magnifier: { x: 12, y: 12 } }));
+                }}
+                title="Magnifier"
+                initialPos={{ x: 12, y: 12 }}>
+                <div className="flex items-center gap-1">
+                  <select
+                    value={String(magnifierRate)}
+                    onChange={e => setMagnifierRate(e.target.value === '3' ? 3 : 2)}
+                    className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+                    <option value={2}>2.0×</option>
+                    <option value={3}>3.0×</option>
+                  </select>
+                  <select
+                    value={magnifierArea}
+                    onChange={e => setMagnifierArea(e.target.value as 'small' | 'medium' | 'large')}
+                    className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
+                    <option value="small">Small</option>
+                    <option value="medium">Medium</option>
+                    <option value="large">Large</option>
+                  </select>
+                </div>
+              </DraggableFloatingCard>
+
               {/* Floating Draw settings — compact vertical palette in the
-                  black left margin; only while the Draw tool is active,
-                  stacked beneath the Loupe pill (top-14) when it is showing. */}
+                  black left margin; only while the Draw tool is active. */}
               {editorMode === 'draw' && (
                 <div
                   className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl`}

@@ -758,6 +758,16 @@ test('DraggableFloatingCard wrapper exists with drag handle, clamp, close stopPr
   // Component defined; card usages verified in subsequent tasks
 });
 
+test('Magnifier card rendered in EditorDrawer via DraggableFloatingCard', () => {
+  const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
+  assert.ok(drawer.includes('Magnifier'), 'Magnifier title present');
+  assert.ok(drawer.includes('magnifierRate'), 'Rate select present');
+  assert.ok(drawer.includes('magnifierArea'), 'Area select present');
+  assert.ok(drawer.includes('onMagnifierToggle'), 'Toggle prop passed');
+  assert.ok(drawer.includes('DraggableFloatingCard'), 'Wrapped in draggable card');
+  assert.ok(drawer.includes('isOpen={magnifierActive}'), 'Controlled by magnifierActive');
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
