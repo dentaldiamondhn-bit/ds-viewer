@@ -697,6 +697,24 @@ test('EditorDrawer lifts text/ruler selection into XrayCanvas', () => {
   assert.ok(drawer.includes('.scrollIntoView({ block: \'nearest\' })'));
 });
 
+test('Text card renders a Placed Labels list with inline edit and delete', () => {
+  const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
+  assert.ok(drawer.includes('Placed Labels'));
+  assert.ok(drawer.includes('max-h-48 overflow-y-auto space-y-1.5'));
+  assert.ok(drawer.includes('No labels yet'));
+  assert.ok(drawer.includes('style={{ backgroundColor: item.color }}'), 'color dot');
+  assert.ok(drawer.includes('{item.fontSize}px'), 'font-size badge');
+  assert.ok(drawer.includes('aria-label={`Edit label ${item.text}`}'));
+  assert.ok(drawer.includes('aria-label={`Delete label ${item.text}`}'));
+  assert.ok(drawer.includes('ring-1 ring-sky-400 bg-sky-500/15'), 'selected row highlight');
+  assert.ok(drawer.includes('setEditingTextId(item.id)'));
+  assert.ok(drawer.includes('setEditingTextId(null)'), 'Save clears editing');
+  assert.ok(drawer.includes("event.key === 'Escape'"), 'Escape cancels inline edit');
+  // dual-purpose Size/Color: active label updated through onChange
+  assert.ok(drawer.includes('activeTextId'));
+  assert.ok(drawer.includes('texts: annotations.texts.map('));
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),

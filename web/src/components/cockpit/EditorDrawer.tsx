@@ -1274,7 +1274,9 @@ export default function EditorDrawer({
                     </button>
                   </div>
 
-                  {/* Size — compact 4-button row (stage/screen px, WYSIWYG) */}
+                  {/* Size — compact 4-button row (stage/screen px, WYSIWYG).
+                      When a label is selected/editing, buttons update that label live;
+                      otherwise they set the default for new labels. */}
                   <div className="space-y-1">
                     <span className="text-[0.6rem] font-medium text-clinical-muted">Size</span>
                     <div className="grid grid-cols-4 gap-1">
@@ -1282,11 +1284,30 @@ export default function EditorDrawer({
                         <button
                           key={size}
                           type="button"
-                          onClick={() => setTextFontSize(size)}
-                          aria-pressed={textFontSize === size}
+                          onClick={() => {
+                            setTextFontSize(size);
+                            const activeTextId = editingTextId ?? selectedTextId;
+                            if (activeTextId) {
+                              onChange({
+                                ...annotations,
+                                texts: annotations.texts.map(t =>
+                                  t.id === activeTextId ? { ...t, fontSize: size } : t,
+                                ),
+                              });
+                            }
+                          }}
+                          aria-pressed={
+                            (editingTextId ?? selectedTextId)
+                              ? annotations.texts.find(t => t.id === (editingTextId ?? selectedTextId))?.fontSize === size
+                              : textFontSize === size
+                          }
                           aria-label={`Font size ${size}`}
                           className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
-                            textFontSize === size
+                            (editingTextId ?? selectedTextId)
+                              ? annotations.texts.find(t => t.id === (editingTextId ?? selectedTextId))?.fontSize === size
+                                ? 'bg-clinical-accent/20 text-clinical-ink'
+                                : 'text-clinical-muted hover:text-clinical-ink'
+                              : textFontSize === size
                               ? 'bg-clinical-accent/20 text-clinical-ink'
                               : 'text-clinical-muted hover:text-clinical-ink'
                           }`}>
@@ -1296,7 +1317,9 @@ export default function EditorDrawer({
                     </div>
                   </div>
 
-                  {/* Colour — the shared five-swatch row */}
+                  {/* Colour — the shared five-swatch row.
+                      When a label is selected/editing, swatches update that label live;
+                      otherwise they set the default for new labels. */}
                   <div className="space-y-1">
                     <span className="text-[0.6rem] font-medium text-clinical-muted">Color</span>
                     <div className="flex items-center gap-1">
@@ -1304,18 +1327,146 @@ export default function EditorDrawer({
                         <button
                           key={swatch.value}
                           type="button"
-                          onClick={() => setTextColor(swatch.value)}
-                          aria-pressed={textColor === swatch.value}
+                          onClick={() => {
+                            setTextColor(swatch.value);
+                            const activeTextId = editingTextId ?? selectedTextId;
+                            if (activeTextId) {
+                              onChange({
+                                ...annotations,
+                                texts: annotations.texts.map(t =>
+                                  t.id === activeTextId ? { ...t, color: swatch.value } : t,
+                                ),
+                              });
+                            }
+                          }}
+                          aria-pressed={
+                            (editingTextId ?? selectedTextId)
+                              ? annotations.texts.find(t => t.id === (editingTextId ?? selectedTextId))?.color === swatch.value
+                              : textColor === swatch.value
+                          }
                           aria-label={`Text color ${swatch.label}`}
                           title={swatch.label}
                           className={`h-3.5 w-3.5 rounded-full border transition ${
-                            textColor === swatch.value
+                            (editingTextId ?? selectedTextId)
+                              ? annotations.texts.find(t => t.id === (editingTextId ?? selectedTextId))?.color === swatch.value
+                                ? 'border-white ring-2 ring-clinical-accent'
+                                : 'border-white/40 hover:border-white/80'
+                              : textColor === swatch.value
                               ? 'border-white ring-2 ring-clinical-accent'
                               : 'border-white/40 hover:border-white/80'
                           }`}
                           style={{ backgroundColor: swatch.value }} />
                       ))}
                     </div>
+                  </div>
+
+                  {/* Placed Labels — scrollable list with inline edit & delete */}
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Placed Labels</span>
+                    {annotations.texts.length === 0 ? (
+                      <p className="text-[0.6rem] italic text-clinical-muted">No labels yet</p>
+                    ) : (
+                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                        {annotations.texts.map(item => {
+                          const isSelected = selectedTextId === item.id;
+                          const isEditing = editingTextId === item.id;
+                          const activeTextId = editingTextId ?? selectedTextId;
+                          const isActive = activeTextId === item.id;
+                          return (
+                            <div
+                              key={item.id}
+                              ref={el => {
+                                if (el) textRowRefs.current.set(item.id, el);
+                                else textRowRefs.current.delete(item.id);
+                              }}
+                              onClick={() => {
+                                if (!isEditing) {
+                                  setSelectedTextId(item.id);
+                                  setTextFontSize(item.fontSize);
+                                  setTextColor(item.color);
+                                }
+                              }}
+                              className={`ds-rim rounded border px-1.5 py-1 transition ${
+                                isSelected || isActive
+                                  ? 'ring-1 ring-sky-400 bg-sky-500/15 border-sky-400/30'
+                                  : 'border-white/10 bg-black/40 hover:border-white/20'
+                              }`}>
+                              {isEditing ? (
+                                <div className="space-y-1">
+                                  <input
+                                    type="text"
+                                    defaultValue={item.text}
+                                    onKeyDown={event => {
+                                      if (event.key === 'Enter') {
+                                        event.preventDefault();
+                                        onChange({
+                                          ...annotations,
+                                          texts: annotations.texts.map(t =>
+                                            t.id === item.id ? { ...t, text: event.currentTarget.value } : t,
+                                          ),
+                                        });
+                                        setEditingTextId(null);
+                                      } else if (event.key === 'Escape') {
+                                        setEditingTextId(null);
+                                      }
+                                    }}
+                                    className="w-full rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none focus:ring-1 focus:ring-clinical-accent"
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingTextId(null)}
+                                    className="w-full rounded border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-0.5 text-[0.6rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                                    Save
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between gap-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                    <span
+                                      style={{ backgroundColor: item.color }}
+                                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="truncate text-[0.6rem] text-clinical-ink">{item.text}</span>
+                                    <span className="text-[0.55rem] text-clinical-muted whitespace-nowrap">{item.fontSize}px</span>
+                                  </div>
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={event => {
+                                        event.stopPropagation();
+                                        setEditingTextId(item.id);
+                                      }}
+                                      aria-label={`Edit label ${item.text}`}
+                                      className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink"
+                                      title="Edit">
+                                      ✎
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={event => {
+                                        event.stopPropagation();
+                                        onChange({
+                                          ...annotations,
+                                          texts: annotations.texts.filter(t => t.id !== item.id),
+                                        });
+                                        if (selectedTextId === item.id) setSelectedTextId(null);
+                                        if (editingTextId === item.id) setEditingTextId(null);
+                                      }}
+                                      aria-label={`Delete label ${item.text}`}
+                                      className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400"
+                                      title="Delete">
+                                      ×
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
