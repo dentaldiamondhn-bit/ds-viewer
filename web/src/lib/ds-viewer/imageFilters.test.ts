@@ -715,6 +715,18 @@ test('Text card renders a Placed Labels list with inline edit and delete', () =>
   assert.ok(drawer.includes('texts: annotations.texts.map('));
 });
 
+test('Length card has Highlighter toggle and selectable measurement rows', () => {
+  const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
+  assert.ok(drawer.includes('Highlighter: {'), 'full-width toggle label');
+  assert.ok(drawer.includes('setRulerHighlighter('), 'toggle calls setRulerHighlighter');
+  assert.ok(drawer.includes('aria-pressed={'), 'toggle exposes pressed state');
+  // selected-ruler branch: flipping updates that ruler via onChange
+  assert.ok(drawer.includes('highlighter: next'));
+  assert.ok(drawer.includes('rulerRowRefs'));
+  assert.ok(drawer.includes('setSelectedRulerId(line.id)'), 'row click selects');
+  assert.ok(drawer.includes('ring-1 ring-sky-400 bg-sky-500/15'), 'selected row highlight');
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),

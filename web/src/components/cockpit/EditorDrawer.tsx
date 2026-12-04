@@ -1546,6 +1546,35 @@ export default function EditorDrawer({
                     </div>
                   </div>
 
+                  {/* Highlighter — full-width toggle (matches Draw pill style).
+                      When a ruler is selected, flips that ruler live + updates the
+                      default for new rulers; otherwise just toggles the default. */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const activeRuler = annotations.rulerLines.find(l => l.id === selectedRulerId) ?? null;
+                      const next = !(activeRuler ? (activeRuler.highlighter ?? false) : rulerHighlighter);
+                      setRulerHighlighter(next);
+                      if (activeRuler) {
+                        onChange({
+                          ...annotations,
+                          rulerLines: annotations.rulerLines.map(l =>
+                            l.id === activeRuler.id ? { ...l, highlighter: next } : l,
+                          ),
+                        });
+                      }
+                    }}
+                    aria-pressed={
+                      (annotations.rulerLines.find(l => l.id === selectedRulerId)?.highlighter ?? rulerHighlighter)
+                    }
+                    className={`w-full rounded border px-2 py-1 text-[0.6rem] font-medium outline-none transition ${
+                      (annotations.rulerLines.find(l => l.id === selectedRulerId)?.highlighter ?? rulerHighlighter)
+                        ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
+                        : 'border-white/20 text-clinical-muted hover:text-clinical-ink'
+                    }`}>
+                    Highlighter: {(annotations.rulerLines.find(l => l.id === selectedRulerId)?.highlighter ?? rulerHighlighter) ? 'On' : 'Off'}
+                  </button>
+
                   {/* Scrollable measurement log — endpoint index tags map each
                       row to its exact line on the radiograph. */}
                   {annotations.rulerLines.length === 0 ? (
@@ -1553,34 +1582,48 @@ export default function EditorDrawer({
                   ) : (
                     <>
                       <div className="max-h-48 overflow-y-auto space-y-1.5">
-                        {annotations.rulerLines.map((line, i) => (
-                          <div
-                            key={line.id}
-                            className="ds-rim rounded border border-white/10 bg-black/40 px-1.5 py-1">
-                            <div className="flex items-start justify-between gap-1">
-                              <div className="min-w-0 space-y-0.5 text-[0.6rem] text-clinical-ink">
-                                <div className="font-mono">
-                                  {`${2 * i}--${2 * i + 1}`}: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
+                        {annotations.rulerLines.map((line, i) => {
+                          const isSelected = selectedRulerId === line.id;
+                          return (
+                            <div
+                              key={line.id}
+                              ref={el => {
+                                if (el) rulerRowRefs.current.set(line.id, el);
+                                else rulerRowRefs.current.delete(line.id);
+                              }}
+                              onClick={() => setSelectedRulerId(line.id)}
+                              className={`ds-rim rounded border px-1.5 py-1 transition ${
+                                isSelected
+                                  ? 'ring-1 ring-sky-400 bg-sky-500/15 border-sky-400/30'
+                                  : 'border-white/10 bg-black/40 hover:border-white/20'
+                              }`}>
+                              <div className="flex items-start justify-between gap-1">
+                                <div className="min-w-0 space-y-0.5 text-[0.6rem] text-clinical-ink">
+                                  <div className="font-mono">
+                                    {`${2 * i}--${2 * i + 1}`}: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
+                                  </div>
+                                  <div className="text-clinical-muted">
+                                    {`${2 * i}--${2 * i + 1}`} Total Length: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
+                                  </div>
                                 </div>
-                                <div className="text-clinical-muted">
-                                  {`${2 * i}--${2 * i + 1}`} Total Length: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={event => {
+                                    event.stopPropagation();
+                                    onChange({
+                                      ...annotations,
+                                      rulerLines: annotations.rulerLines.filter((_, index) => index !== i),
+                                    });
+                                    if (selectedRulerId === line.id) setSelectedRulerId(null);
+                                  }}
+                                  aria-label={`Delete measurement ${2 * i}--${2 * i + 1}`}
+                                  className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400 shrink-0">
+                                  ×
+                                </button>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  onChange({
-                                    ...annotations,
-                                    rulerLines: annotations.rulerLines.filter((_, index) => index !== i),
-                                  })
-                                }
-                                aria-label={`Delete measurement ${2 * i}--${2 * i + 1}`}
-                                className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400">
-                                ×
-                              </button>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                       <button
                         type="button"
