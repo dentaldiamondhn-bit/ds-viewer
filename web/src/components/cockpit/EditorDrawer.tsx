@@ -598,48 +598,69 @@ export default function EditorDrawer({
     if (!isOpen) return null;
     const pos = cardPositions[id] ?? initialPos;
     const cardRef = useRef<HTMLDivElement>(null);
-    const [dragging, setDragging] = useState(false);
-    const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+    const dragOriginRef = useRef<{
+      startClientX: number;
+      startClientY: number;
+      originX: number;
+      originY: number;
+      stageWidth: number;
+      stageHeight: number;
+      cardWidth: number;
+      cardHeight: number;
+    } | null>(null);
 
     const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+      // Don't start drag if clicking the close button or other interactive elements
+      const target = e.target as HTMLElement;
+      if (target.closest('button')) return;
+      
+      e.preventDefault();
       e.stopPropagation();
-      if (e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const cardRect = cardRef.current?.getBoundingClientRect();
-      if (!cardRect) return;
-      dragStartRef.current = { x: e.clientX - pos.x, y: e.clientY - pos.y };
-      setDragging(true);
-    };
+      
+      const cardEl = cardRef.current;
+      const stageEl = stageContainerRef.current;
+      if (!cardEl || !stageEl) return;
 
-    useEffect(() => {
-      if (!dragging) return;
-      const handlePointerMove = (e: PointerEvent) => {
-        const stageRect = stageContainerRef.current?.getBoundingClientRect();
-        const cardRect = cardRef.current?.getBoundingClientRect();
-        if (!stageRect || !cardRect || !dragStartRef.current) return;
-        const x = Math.max(0, Math.min(e.clientX - dragStartRef.current.x, Math.max(0, stageRect.width - cardRect.width)));
-        const y = Math.max(0, Math.min(e.clientY - dragStartRef.current.y, Math.max(0, stageRect.height - cardRect.height)));
-        setCardPositions(prev => ({ ...prev, [id]: { x, y } }));
+      const cardRect = cardEl.getBoundingClientRect();
+      const stageRect = stageEl.getBoundingClientRect();
+      
+      dragOriginRef.current = {
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        originX: pos.x,
+        originY: pos.y,
+        stageWidth: stageRect.width,
+        stageHeight: stageRect.height,
+        cardWidth: cardRect.width,
+        cardHeight: cardRect.height,
       };
-      const handlePointerUp = (e: PointerEvent) => {
-        if (e.pointerId === dragStartRef.current?.x) return; // rough guard
-        const header = cardRef.current?.querySelector('[data-drag-handle]') as HTMLElement | null;
-        header?.releasePointerCapture?.(e.pointerId);
-        dragStartRef.current = null;
-        setDragging(false);
+
+      const handlePointerMove = (ev: PointerEvent) => {
+        const origin = dragOriginRef.current;
+        if (!origin) return;
+        
+        const nextX = Math.max(0, Math.min(
+          origin.originX + (ev.clientX - origin.startClientX),
+          Math.max(0, origin.stageWidth - origin.cardWidth)
+        ));
+        const nextY = Math.max(0, Math.min(
+          origin.originY + (ev.clientY - origin.startClientY),
+          Math.max(0, origin.stageHeight - origin.cardHeight)
+        ));
+        
+        setCardPositions(prev => ({ ...prev, [id]: { x: nextX, y: nextY } }));
       };
-      window.addEventListener('pointermove', handlePointerMove);
-      window.addEventListener('pointerup', handlePointerUp);
-      window.addEventListener('pointercancel', handlePointerUp);
-      return () => {
+
+      const handlePointerUp = () => {
+        dragOriginRef.current = null;
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
         window.removeEventListener('pointercancel', handlePointerUp);
       };
-    }, [dragging, id]);
 
-    const handleClosePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
+      window.addEventListener('pointermove', handlePointerMove);
+      window.addEventListener('pointerup', handlePointerUp);
+      window.addEventListener('pointercancel', handlePointerUp);
     };
 
     const handleHeaderDoubleClick = () => {
@@ -649,14 +670,13 @@ export default function EditorDrawer({
     return (
       <div
         ref={cardRef}
-        data-drag-handle="true"
         onPointerDown={e => e.stopPropagation()}
-        className="ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl z-[60]"
-        style={{ left: pos.x, top: pos.y, position: 'absolute' }}>
+        className="ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl z-[60] absolute"
+        style={{ left: pos.x, top: pos.y }}>
         <div
           onPointerDown={handleHeaderPointerDown}
           onDoubleClick={handleHeaderDoubleClick}
-          className="flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing select-none px-1 pb-1"
+          className="flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing select-none px-1 pb-1 touch-none"
           data-drag-handle="true">
           <div className="flex items-center gap-1">
             <span className="text-clinical-muted select-none">⋮⋮</span>
@@ -664,7 +684,7 @@ export default function EditorDrawer({
           </div>
           <button
             type="button"
-            onPointerDown={e => { e.stopPropagation(); }}
+            onPointerDown={e => e.stopPropagation()}
             onClick={onClose}
             aria-label={`Close ${title} settings`}
             className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
@@ -1074,10 +1094,14 @@ export default function EditorDrawer({
             </div>
 
             {/* Canvas stage — sits strictly below the toolbar row. `relative`
-                anchors the floating Draw settings pill to this stage. The pane
+                anchors the floating tool cards to this stage. The pane
                 grid splits it for Partition: only the active pane runs the live
-                XrayCanvas; inactive panes are static radiograph previews. */}
-            <div className="relative flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2">
+                XrayCanvas; inactive panes are static radiograph previews.
+                The stageContainerRef is on the FULL center stage so cards can
+                be dragged anywhere across the entire stage (including empty panes). */}
+            <div
+              ref={stageContainerRef}
+              className="relative flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2">
               <div className={`grid ${paneGridClass} gap-1.5 h-full w-full`}>
                 {partitionSlots.map((slotId, paneIndex) => {
                   const isActivePane = paneIndex === activePaneIndex;
@@ -1087,7 +1111,6 @@ export default function EditorDrawer({
                   return (
                     <div
                       key={paneIndex}
-                      ref={isActivePane ? stageContainerRef : null}
                       onClick={() => setActivePaneIndex(paneIndex)}
                       onDragOver={event => event.preventDefault()}
                       onDrop={event => {

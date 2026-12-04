@@ -746,12 +746,14 @@ test('DraggableFloatingCard wrapper exists with drag handle, clamp, close stopPr
   has('active:cursor-grabbing');
   has('select-none');
   has('⋮⋮'); // grip indicator
-  has('setPointerCapture');
+  has('touch-none'); // on header drag handle
+  has('window.addEventListener(\'pointermove\''); // window listeners for drag
+  has('window.addEventListener(\'pointerup\''); // window listeners for drag end
   has('onPointerDown={e => e.stopPropagation()}'); // on card container
-  has('onPointerDown={e => { e.stopPropagation();'); // on close button
+  has('onPointerDown={e => e.stopPropagation()}'); // on close button
   has('getBoundingClientRect'); // stage rect for clamping
-  has('Math.max(0, stageRect.width - cardRect.width)'); // x clamp
-  has('Math.max(0, stageRect.height - cardRect.height)'); // y clamp
+  has('Math.max(0, origin.stageWidth - origin.cardWidth)'); // x clamp
+  has('Math.max(0, origin.stageHeight - origin.cardHeight)'); // y clamp
   has('initialPos = { x: 12, y: 12 }'); // default position in component
   has('onDoubleClick'); // header double-click reset
   // Component defined; card usages verified in subsequent tasks
@@ -783,10 +785,10 @@ test('Draw, Text, Length cards wrapped in DraggableFloatingCard', () => {
   assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'Length close returns to pan');
 });
 
-test('Stage container ref attached to active pane for drag clamping', () => {
+test('Stage container ref attached to full center stage for drag clamping', () => {
   const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
   assert.ok(drawer.includes('stageContainerRef'), 'Ref declared');
-  assert.ok(drawer.includes('ref={isActivePane ? stageContainerRef'), 'Ref attached to active pane wrapper');
+  assert.ok(drawer.includes('ref={stageContainerRef}'), 'Ref attached to full center stage wrapper');
 });
 
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {

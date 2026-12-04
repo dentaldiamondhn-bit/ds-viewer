@@ -703,7 +703,7 @@ test('Magnifier × close button dismisses the loupe without dragging the stage',
   const block = drawer.slice(Math.max(0, idx - 500), idx + 500);
   assert.ok(block.includes('type="button"'), '× is type="button"');
   assert.ok(
-    block.includes('onPointerDown={e => { e.stopPropagation(); }'),
+    block.includes('onPointerDown={e => e.stopPropagation()}'),
     '× pointerdown never reaches the stage handlers',
   );
   // Close button uses onClose prop which calls onMagnifierToggle and resets position
