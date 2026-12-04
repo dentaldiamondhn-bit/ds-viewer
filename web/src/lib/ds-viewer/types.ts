@@ -44,6 +44,9 @@ export interface RulerLine {
   color?: string;
   /** Line width in CSS pixels. Absent on legacy rulers; readers default to 2. */
   strokeWidth?: number;
+  /** Translucent highlighter ink (alpha 0.35, 3× width) — absent on legacy
+   *  rulers; readers default to false. */
+  highlighter?: boolean;
 }
 
 /** Freehand pencil stroke, or a drag-defined shape annotation. */

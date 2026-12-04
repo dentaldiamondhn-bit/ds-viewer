@@ -649,6 +649,17 @@ test('XrayCanvas text input is isolated from the canvas pointer handlers', () =>
   has('Math.round(source.height / 2)');
 });
 
+test('RulerLine schema carries an optional highlighter flag', () => {
+  const types = readFileSync(new URL('./types.ts', import.meta.url), 'utf8');
+  const annotations = readFileSync(new URL('./annotations.ts', import.meta.url), 'utf8');
+  const rulerBlock = types.slice(types.indexOf('export interface RulerLine'), types.indexOf('export type DrawingShape'));
+  assert.ok(rulerBlock.includes('highlighter?: boolean'), 'RulerLine has optional highlighter');
+  assert.ok(
+    annotations.includes("value.highlighter === undefined || typeof value.highlighter === 'boolean'"),
+    'isRulerLine accepts absent or boolean highlighter',
+  );
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),

@@ -29,7 +29,8 @@ function isRulerLine(value: unknown): value is RulerLine {
     // Newer optional style fields: absent on legacy rulers (fully
     // compatible), but present values must be well-formed.
     (value.color === undefined || typeof value.color === 'string') &&
-    (value.strokeWidth === undefined || isFiniteNumber(value.strokeWidth))
+    (value.strokeWidth === undefined || isFiniteNumber(value.strokeWidth)) &&
+    (value.highlighter === undefined || typeof value.highlighter === 'boolean')
   );
 }
 
