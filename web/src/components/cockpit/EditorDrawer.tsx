@@ -1256,24 +1256,17 @@ export default function EditorDrawer({
                 </div>
               </DraggableFloatingCard>
 
-              {/* Floating Draw settings — compact vertical palette in the
-                  black left margin; only while the Draw tool is active. */}
-              {editorMode === 'draw' && (
-                <div
-                  className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl`}
-                  aria-label="Draw tool settings"
-                >
-                  {/* Header — title + close returns to pan mode */}
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Draw</h3>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode('pan')}
-                      aria-label="Close Draw settings"
-                      className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
-                      ×
-                    </button>
-                  </div>
+              {/* Floating Draw settings — draggable via DraggableFloatingCard. */}
+              <DraggableFloatingCard
+                id="draw"
+                isOpen={editorMode === 'draw'}
+                onClose={() => {
+                  setEditorMode('pan');
+                  setCardPositions(prev => ({ ...prev, draw: { x: 12, y: 12 } }));
+                }}
+                title="Draw"
+                initialPos={{ x: 12, y: 12 }}>
+                <div aria-label="Draw tool settings">
 
                   {/* Shape — compact 2-column grid */}
                   <div className="space-y-1">
@@ -1354,28 +1347,19 @@ export default function EditorDrawer({
                     </div>
                   </div>
                 </div>
-              )}
+              </DraggableFloatingCard>
 
-              {/* Floating Text settings — font size + colour for NEW labels;
-                  only while the Text tool is active. The loupe is mutually
-                  exclusive with pointer tools, so this card always sits at
-                  top-3 in the black left margin. */}
-              {editorMode === 'text' && (
-                <div
-                  className="absolute left-3 top-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl"
-                  aria-label="Text tool settings"
-                >
-                  {/* Header — title + close returns to pan mode */}
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Text</h3>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode('pan')}
-                      aria-label="Close Text settings"
-                      className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
-                      ×
-                    </button>
-                  </div>
+              {/* Floating Text settings — draggable via DraggableFloatingCard. */}
+              <DraggableFloatingCard
+                id="text"
+                isOpen={editorMode === 'text'}
+                onClose={() => {
+                  setEditorMode('pan');
+                  setCardPositions(prev => ({ ...prev, text: { x: 12, y: 12 } }));
+                }}
+                title="Text"
+                initialPos={{ x: 12, y: 12 }}>
+                <div aria-label="Text tool settings">
 
                   {/* Direct input — type a label, Add Text (or Enter) drops
                       it at the radiograph center with the chosen size and
@@ -1598,27 +1582,19 @@ export default function EditorDrawer({
                     )}
                   </div>
                 </div>
-              )}
+              </DraggableFloatingCard>
 
-              {/* Floating Length (ruler measurements) — compact vertical card
-                  in the black left margin, same glass styling as the Draw
-                  palette; shown for both ruler and calibrate modes. */}
-              {(editorMode === 'ruler' || editorMode === 'calibrate') && (
-                <div
-                  className={`absolute ${magnifierActive ? 'top-14' : 'top-3'} left-3 z-[60] flex flex-col gap-2 w-44 p-2.5 ds-glass ds-rim backdrop-blur bg-black/60 border-white/20 rounded-xl shadow-2xl`}
-                  aria-label="Length ruler measurements"
-                >
-                  {/* Header — title + close returns to pan mode */}
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Length</h3>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode('pan')}
-                      aria-label="Close Length panel"
-                      className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
-                      ×
-                    </button>
-                  </div>
+              {/* Floating Length (ruler measurements) — draggable via DraggableFloatingCard. */}
+              <DraggableFloatingCard
+                id="length"
+                isOpen={editorMode === 'ruler' || editorMode === 'calibrate'}
+                onClose={() => {
+                  setEditorMode('pan');
+                  setCardPositions(prev => ({ ...prev, length: { x: 12, y: 12 } }));
+                }}
+                title="Length"
+                initialPos={{ x: 12, y: 12 }}>
+                <div aria-label="Length ruler measurements">
 
                   {/* Calibration readout + mode-aware tip */}
                   <div className="space-y-0.5 text-[0.6rem] text-clinical-muted">
@@ -1763,7 +1739,7 @@ export default function EditorDrawer({
                     </>
                   )}
                 </div>
-              )}
+              </DraggableFloatingCard>
             </div>
           </div>
 

@@ -373,9 +373,8 @@ test('EditorDrawer renders the Draw settings pill only while editorMode is draw'
   );
   const has = (snippet: string) =>
     assert.ok(source.includes(snippet), `EditorDrawer.tsx should contain: ${snippet}`);
-  has("editorMode === 'draw' &&"); // pill renders only in draw mode
-  has("magnifierActive ? 'top-14' : 'top-3'"); // stacks beneath the Loupe pill
-  has('left-3 z-[60]'); // pinned top-left above the overlay
+  has("isOpen={editorMode === 'draw'}"); // Draw card controlled by DraggableFloatingCard
+  has('DraggableFloatingCard'); // wrapped in draggable wrapper
   has('ds-glass ds-rim'); // matches the Loupe pill glass styling
   has('backdrop-blur');
   has('bg-black/60');
@@ -766,6 +765,22 @@ test('Magnifier card rendered in EditorDrawer via DraggableFloatingCard', () => 
   assert.ok(drawer.includes('onMagnifierToggle'), 'Toggle prop passed');
   assert.ok(drawer.includes('DraggableFloatingCard'), 'Wrapped in draggable card');
   assert.ok(drawer.includes('isOpen={magnifierActive}'), 'Controlled by magnifierActive');
+});
+
+test('Draw, Text, Length cards wrapped in DraggableFloatingCard', () => {
+  const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
+  // Draw card
+  assert.ok(drawer.includes('id="draw"'), 'Draw card has id');
+  assert.ok(drawer.includes("isOpen={editorMode === 'draw'}"), 'Draw controlled by mode');
+  assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'Draw close returns to pan');
+  // Text card
+  assert.ok(drawer.includes('id="text"'), 'Text card has id');
+  assert.ok(drawer.includes("isOpen={editorMode === 'text'}"), 'Text controlled by mode');
+  assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'Text close returns to pan');
+  // Length card
+  assert.ok(drawer.includes('id="length"'), 'Length card has id');
+  assert.ok(drawer.includes("isOpen={editorMode === 'ruler' || editorMode === 'calibrate'}"), 'Length controlled by mode');
+  assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'Length close returns to pan');
 });
 
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
