@@ -727,6 +727,16 @@ test('Length card has Highlighter toggle and selectable measurement rows', () =>
   assert.ok(drawer.includes('ring-1 ring-sky-400 bg-sky-500/15'), 'selected row highlight');
 });
 
+test('XrayCanvas no longer renders Magnifier settings card', () => {
+  const src = readFileSync(new URL('../../components/editor/XrayCanvas.tsx', import.meta.url), 'utf8');
+  assert.ok(!src.includes('aria-label="Magnifier settings"'), 'Magnifier card removed from XrayCanvas');
+  assert.ok(!src.includes('aria-label="Close Magnifier"'), 'Close button removed from XrayCanvas');
+  // Loupe lens rendering remains
+  assert.ok(src.includes('magnifierPos'), 'Loupe lens position state retained');
+  assert.ok(src.includes('loupeCanvasRef'), 'Loupe canvas ref retained');
+  assert.ok(src.includes('magnifierActive'), 'magnifierActive prop still used for lens');
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),

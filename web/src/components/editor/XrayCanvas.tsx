@@ -1424,45 +1424,6 @@ export default function XrayCanvas({
           </span>
         </div>
       )}
-      {magnifierActive && (
-        <div
-          className="absolute top-3 left-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/80 p-1"
-          aria-label="Magnifier settings"
-        >
-          {/* Header — title + close turns the loupe off (back to pan) */}
-          <div className="flex items-center justify-between gap-2 px-1 pb-1">
-            <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Magnifier</h3>
-            <button
-              type="button"
-              onPointerDown={event => event.stopPropagation()}
-              onClick={event => {
-                event.stopPropagation();
-                onMagnifierToggle();
-              }}
-              aria-label="Close Magnifier"
-              className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
-              ×
-            </button>
-          </div>
-          <div className="flex items-center gap-1">
-            <select
-              value={String(magnifierRate)}
-              onChange={event => onMagnifierRateChange(event.target.value === '3' ? 3 : 2)}
-              className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-              <option value={2}>2.0×</option>
-              <option value={3}>3.0×</option>
-            </select>
-            <select
-              value={magnifierArea}
-              onChange={event => onMagnifierAreaChange(event.target.value as 'small' | 'medium' | 'large')}
-              className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-              <option value="small">Small</option>
-              <option value="medium">Medium</option>
-              <option value="large">Large</option>
-            </select>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
