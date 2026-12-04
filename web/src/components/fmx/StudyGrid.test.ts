@@ -32,6 +32,7 @@ function image(overrides: ImageOverrides = {}): ClinicImage {
       rulerLines: [],
       drawings: [],
       diagnosisMarkers: [],
+      texts: [],
       mmPerPixel: null,
       presets: [],
     },
@@ -381,4 +382,200 @@ test('toolbar groups: Loupe sits with the pointer tools and - 100% + zoom works'
     canvas.includes('annotations.mmPerPixel, zoom]'),
     'overlay re-maps 1:1 after every zoom change',
   );
+});
+
+test('Undo and Redo walk a bounded per-image snapshot history', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  // Snapshot = annotations + view transforms ONLY. Continuous filter slider
+  // drags are deliberately excluded — Reset Filters is their undo path.
+  assert.ok(
+    /interface EditorSnapshot \{\s+annotations: ImageAnnotations;\s+turns: number;\s+flipH: boolean;\s+flipV: boolean;\s+\}/.test(
+      drawer,
+    ),
+    'EditorSnapshot captures annotations, rotation and flips',
+  );
+  assert.ok(
+    !/interface EditorSnapshot \{[^}]*brightness/.test(drawer),
+    'filter sliders are not snapshotted',
+  );
+  assert.ok(
+    drawer.includes(
+      'type HistoryState = Record<string, { past: EditorSnapshot[]; future: EditorSnapshot[] }>',
+    ),
+    'history is a per-image record of past/future stacks',
+  );
+  assert.ok(drawer.includes('function pushHistory()'), 'pushHistory records the pre-commit state');
+  assert.ok(drawer.includes('function undo()'), 'undo walks past -> future');
+  assert.ok(drawer.includes('function redo()'), 'redo walks future -> past');
+  assert.ok(
+    (drawer.match(/\.slice\(-100\)/g) ?? []).length >= 2,
+    'both stacks stay capped at 100 entries',
+  );
+  // Annotation commits push first (writable sessions only).
+  assert.ok(
+    /function onChange\(next: ImageAnnotations\) \{[\s\S]{0,120}?pushHistory\(\);/.test(drawer),
+    'onChange pushes the pre-commit snapshot before persisting',
+  );
+  // Relocation transforms push first too.
+  assert.ok(drawer.includes('function runRelocation'), 'relocation actions share one helper');
+  assert.ok(
+    /function runRelocation[\s\S]{0,160}?pushHistory\(\);/.test(drawer),
+    'relocation pushes the pre-transform snapshot',
+  );
+  // Buttons enable from the ACTIVE image's own stacks.
+  assert.ok(
+    drawer.includes('disabled={(history[activeImageId]?.past.length ?? 0) === 0}'),
+    'Undo disables while the active image has nothing to undo',
+  );
+  assert.ok(
+    drawer.includes('disabled={(history[activeImageId]?.future.length ?? 0) === 0}'),
+    'Redo disables while the active image has nothing to redo',
+  );
+  assert.ok(drawer.includes('disabled:opacity-50'), 'disabled affordance kept on both buttons');
+  // Ctrl+Z / Ctrl+Y (+ Ctrl+Shift+Z), never while typing in a field.
+  assert.ok(drawer.includes("window.addEventListener('keydown'"), 'keyboard shortcuts bound');
+  assert.ok(drawer.includes("key === 'z' && !event.shiftKey"), 'Ctrl+Z undoes');
+  assert.ok(
+    drawer.includes("key === 'y' || (key === 'z' && event.shiftKey)"),
+    'Ctrl+Y / Ctrl+Shift+Z redo',
+  );
+  assert.ok(drawer.includes('target.isContentEditable'), 'typing targets are ignored');
+  // View flips are part of the snapshot and reset on every per-image reset.
+  assert.ok(
+    (drawer.match(/setFlipH\(false\)/g) ?? []).length >= 3,
+    'switchImage, Reload and Reset View all clear flipH',
+  );
+  assert.ok(
+    (drawer.match(/setFlipV\(false\)/g) ?? []).length >= 3,
+    'switchImage, Reload and Reset View all clear flipV',
+  );
+});
+
+test('Photo List shows the exact cockpit mount order with 1-based slot numbers', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  assert.ok(drawer.includes('compareImageSlots'), 'reuses the cockpit mount comparator');
+  assert.ok(drawer.includes('IArrayPos: a.iArrayPos'), 'maps ClinicImage onto the comparator shape');
+  assert.ok(drawer.includes('a.imageId < b.imageId'), 'imageId breaks ties deterministically');
+  assert.ok(drawer.includes('sortedImages.map('), 'renders the sorted order');
+  assert.ok(!drawer.includes('studyImages.map('), 'the unsorted studyImages no longer drives the list');
+  assert.ok(
+    drawer.includes('aria-label={`Slot ${slotIndex + 1}`}'),
+    'slot labels are 1-based indexes into the mount order',
+  );
+  assert.ok(
+    drawer.includes("scrollIntoView({ block: 'nearest' })"),
+    'the active thumbnail scrolls into view',
+  );
+});
+
+test('double-clicking a tile opens exactly that radiograph', () => {
+  const grid = source('../../components/fmx/StudyGrid.tsx');
+  const viewport = source('../../components/cockpit/StudyViewport.tsx');
+  assert.ok(grid.includes('onEdit?: (imageId: string) => void;'), 'StudyGrid takes a per-tile onEdit');
+  assert.ok(
+    grid.includes('onDoubleClick={() => onEdit?.(active.imageId)}'),
+    'the clicked tile passes its own imageId',
+  );
+  assert.ok(viewport.includes('onEdit={onEdit}'), 'StudyViewport forwards onEdit to the grid');
+  assert.ok(
+    !viewport.includes('onDoubleClick'),
+    'the stale section-level double-click on selectedImageId is gone',
+  );
+});
+
+test('Text tool: mode, Group E order, settings card and canvas wiring', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  assert.ok(
+    drawer.includes("'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis' | 'text'"),
+    'editorMode union gains text',
+  );
+  // Group E order: Pan | Loupe | Draw | Text | Ruler | Calibrate | Clear.
+  const eStart = drawer.indexOf('Group E');
+  const fStart = drawer.indexOf('Group F');
+  const groupE = drawer.slice(eStart, fStart);
+  const order = [
+    "selectTool('pan')",
+    'toggleMagnifier',
+    "selectTool('draw')",
+    "selectTool('text')",
+    "selectTool('ruler')",
+    "selectTool('calibrate')",
+    'Annotations cleared.',
+  ].map(marker => groupE.indexOf(marker));
+  assert.ok(order.every(idx => idx >= 0), 'every pointer tool incl. Text sits in group E');
+  for (let i = 1; i < order.length; i++) {
+    assert.ok(order[i] > order[i - 1], 'Pan | Loupe | Draw | Text | Ruler | Calibrate | Clear order');
+  }
+  // Floating Text settings card, styled like the Draw palette.
+  assert.ok(drawer.includes('>Text<'), 'Text card has a header title');
+  assert.ok(drawer.includes('aria-label="Close Text settings"'), 'Text card has an upper-right ×');
+  assert.ok(drawer.includes('aria-label="Text tool settings"'), 'Text card is labelled');
+  assert.ok(drawer.includes('left-3 top-3 z-[60]'), 'Text card pinned top-left above the overlay');
+  assert.ok(drawer.includes('[12, 16, 20, 28]'), 'font sizes 12 / 16 / 20 / 28');
+  assert.ok(
+    (drawer.match(/DRAW_COLORS\.map\(/g) ?? []).length >= 3,
+    'Text card reuses the five DRAW_COLORS swatches',
+  );
+  assert.ok(drawer.includes('setTextFontSize'), 'font size state');
+  assert.ok(drawer.includes('setTextColor'), 'text colour state');
+  // XrayCanvas: draft input -> annotations.texts, rendered WYSIWYG on the overlay.
+  assert.ok(canvas.includes("'diagnosis' | 'text'"), 'XrayCanvas mode union gains text');
+  assert.ok(canvas.includes('commitTextDraft'), 'Enter / blur share one commit path');
+  assert.ok(canvas.includes('aria-label="Text label"'), 'inline input anchored on the stage');
+  assert.ok(canvas.includes('texts: ['), 'commits into annotations.texts');
+  assert.ok(canvas.includes('fillText(label.text'), 'labels render on the overlay');
+  assert.ok(canvas.includes('annotations.texts ?? []'), 'legacy records without texts read as empty');
+  // Clear, Reload and Clear-all drop texts alongside the other annotations.
+  assert.ok(
+    (drawer.match(/texts: \[\]/g) ?? []).length >= 3,
+    'Clear, Reload and onClearRulers wipe texts',
+  );
+});
+
+test('Partition and Relocation are icon dropdowns wired to flips through XrayCanvas', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  // Custom dropdowns: a native <select> cannot render SVG icons.
+  assert.ok(!drawer.includes('value={partitionView}'), 'native partition select replaced');
+  assert.ok(!drawer.includes('value={relocationAction'), 'native relocation select replaced');
+  assert.ok(drawer.includes('function DropdownIcon'), 'inline SVG icon helper');
+  assert.ok(
+    drawer.includes('data-icon={`partition-${partitionView}`}'),
+    'partition trigger reflects the current view',
+  );
+  assert.ok(drawer.includes('data-icon="relocation"'), 'relocation trigger carries its icon key');
+  for (const icon of [
+    'partition-1x1',
+    'partition-2x1',
+    'partition-2x2',
+    'mirror',
+    'flip',
+    'rotate-left',
+    'rotate-right',
+  ]) {
+    assert.ok(drawer.includes(`data-icon="${icon}"`), `${icon} menu entry carries data-icon`);
+  }
+  assert.ok(drawer.includes('Relocation ▾'), 'relocation trigger keeps its label + caret');
+  // Mirror / Flip toggle the view flips, each preceded by a history push.
+  assert.ok(drawer.includes('setFlipH(value => !value)'), 'Mirror toggles flipH');
+  assert.ok(drawer.includes('setFlipV(value => !value)'), 'Flip toggles flipV');
+  assert.ok(drawer.includes('flipH={flipH}'), 'flipH flows into XrayCanvas');
+  assert.ok(drawer.includes('flipV={flipV}'), 'flipV flows into XrayCanvas');
+  // XrayCanvas paints flips through a scratch bitmap (putImageData ignores
+  // transforms) and maps every pointer / annotation through the flips.
+  assert.ok(
+    canvas.includes('context.scale(flipH ? -1 : 1, flipV ? -1 : 1)'),
+    'flip renders via the canvas transform',
+  );
+  assert.ok(canvas.includes('const scratch = document.createElement'), 'scratch holds the unflipped bitmap');
+  assert.ok(canvas.includes('if (!flipH && !flipV)'), 'unflipped images keep the fast putImageData path');
+  assert.ok(
+    canvas.includes('displayToSource(u, v, turns, flipH, flipV)'),
+    'locate() un-flips the pointer into source pixels',
+  );
+  assert.ok(canvas.includes('stageRect, flipH, flipV)'), 'sourceToStage maps with flips');
+  assert.ok(canvas.includes('colorB, turns, flipH, flipV]'), 'filter chain re-runs on flips');
+  assert.ok(canvas.includes('strokeVersion, flipH, flipV'), 'overlay re-maps on flips');
+  assert.ok(canvas.includes('mode, zoom, flipH, flipV]'), 'loupe re-samples on flips');
 });

@@ -65,13 +65,13 @@ export default function StudyViewport({
     <section
       className={STUDY_VIEWPORT_CLASSES}
       aria-label="Study viewport"
-      onDoubleClick={() => selectedImageId && onEdit(selectedImageId)}
     >
       <StudyGrid
         study={study}
         images={images}
         selectedImageId={selectedImageId}
         onSelect={onSelect}
+        onEdit={onEdit}
         className={RADIOGRAPH_CARD_CLASSES}
         tileLayout={tileLayout}
       />

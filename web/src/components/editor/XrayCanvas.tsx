@@ -57,12 +57,17 @@ export interface XrayCanvasProps {
   zoom: number;
   pan: { x: number; y: number };
   turns: number;
+  /** Relocation view flips — baked into the painted bitmap and applied to
+   *  every annotation / pointer mapping. Optional: the read-only study page
+   *  keeps an unflipped view. */
+  flipH?: boolean;
+  flipV?: boolean;
   onZoomChange: (v: number) => void;
   onPanChange: (p: { x: number; y: number }) => void;
   onTurnsChange: (v: number) => void;
-  /** Tool mode: pan | ruler | calibrate | draw | diagnosis (mutually exclusive). */
-  mode: 'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis';
-  onModeChange: (v: 'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis') => void;
+  /** Tool mode: pan | ruler | calibrate | draw | diagnosis | text (mutually exclusive). */
+  mode: 'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis' | 'text';
+  onModeChange: (v: 'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis' | 'text') => void;
   /** Magnifier loupe — independent toggle (never blocks pointer tools). */
   magnifierActive: boolean;
   onMagnifierToggle: () => void;
@@ -81,6 +86,10 @@ export interface XrayCanvasProps {
    *  panel. Optional so the read-only study page keeps the clinical defaults. */
   rulerColor?: string;
   rulerStrokeWidth?: number;
+  /** Text tool settings — stage/screen-pixel font size and colour for NEW
+   *  labels. Optional so the read-only study page keeps the defaults. */
+  textFontSize?: number;
+  textColor?: string;
   /** Active simulation-diagnosis tool (only meaningful when mode === 'diagnosis'). */
   activeDiagnosisTool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null;
   onDiagnosisToolChange: (v: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null) => void;
@@ -172,6 +181,8 @@ export default function XrayCanvas({
   zoom,
   pan,
   turns,
+  flipH = false,
+  flipV = false,
   onZoomChange,
   onPanChange,
   onTurnsChange,
@@ -189,6 +200,8 @@ export default function XrayCanvas({
   drawHighlighter = false,
   rulerColor = '#38bdf8',
   rulerStrokeWidth = 2,
+  textFontSize = 16,
+  textColor = '#38bdf8',
   activeDiagnosisTool,
   onDiagnosisToolChange,
   onResetView,
@@ -222,6 +235,16 @@ export default function XrayCanvas({
    *  pair in source-pixel coords from pointerdown to the current pointer
    *  position — previewed live, committed as `points: [start, current]`. */
   const shapeDragRef = useRef<{ start: Point; current: Point } | null>(null);
+  /** Text tool draft: the click point (source px) plus the stage coords that
+   *  anchor the inline input, until Enter / blur commits it into
+   *  annotations.texts (Esc discards it instead). */
+  const [textDraft, setTextDraft] = useState<{
+    x: number;
+    y: number;
+    stageX: number;
+    stageY: number;
+    value: string;
+  } | null>(null);
   /** Stage container size — drives the DOM loupe lens size (`lensPx`). */
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
@@ -391,8 +414,27 @@ export default function XrayCanvas({
       output.data[p + 2] = value;
       output.data[p + 3] = 255;
     }
-    context.putImageData(output, 0, 0);
-  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, turns]);
+    if (!flipH && !flipV) {
+      // Fast path: no flips — write the bitmap straight onto the canvas.
+      context.putImageData(output, 0, 0);
+      return;
+    }
+    // putImageData ignores canvas transforms, so flips render through a
+    // scratch bitmap: fill it unflipped, then draw it mirrored onto the
+    // radiograph with scale(-1). The loupe samples this same bitmap, so the
+    // magnified pixels stay correct automatically.
+    const scratch = document.createElement('canvas');
+    scratch.width = width;
+    scratch.height = height;
+    const scratchContext = scratch.getContext('2d');
+    if (!scratchContext) return;
+    scratchContext.putImageData(output, 0, 0);
+    context.save();
+    context.clearRect(0, 0, width, height);
+    context.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    context.drawImage(scratch, flipH ? -width : 0, flipV ? -height : 0);
+    context.restore();
+  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, turns, flipH, flipV]);
 
   // Observe the stage container so the DOM loupe lens (`lensPx`) stays correct
   // through drawer resizes without measuring during render.
@@ -447,7 +489,7 @@ export default function XrayCanvas({
     const activeSource = source;
     const context2d = context;
     const stageOf = (p: Point) =>
-      sourceToStage(p.x, p.y, activeSource.width, activeSource.height, turns, cRect, stageRect);
+      sourceToStage(p.x, p.y, activeSource.width, activeSource.height, turns, cRect, stageRect, flipH, flipV);
     const drawStage = (
       p1: Point,
       p2: Point,
@@ -656,7 +698,18 @@ export default function XrayCanvas({
       context2d.textAlign = 'center';
       context2d.fillText(marker.type, c.x, c.y);
     }
-  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.mmPerPixel, zoom]);
+    // Text labels: the stored fontSize IS stage/screen pixels, so labels stay
+    // WYSIWYG at any zoom; the anchor maps through sourceToStage like every
+    // other annotation (rotation + flips included).
+    for (const label of annotations.texts ?? []) {
+      const at = stageOf({ x: label.x, y: label.y });
+      context2d.font = `600 ${label.fontSize}px ui-sans-serif, system-ui, sans-serif`;
+      context2d.textBaseline = 'top';
+      context2d.textAlign = 'left';
+      context2d.fillStyle = label.color;
+      context2d.fillText(label.text, at.x, at.y);
+    }
+  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, flipH, flipV, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.texts, annotations.mmPerPixel, zoom]);
 
   // Keep the annotation overlay's drawing buffer matched to the full stage
   // container (the overlay is inset-0), so stage coords from sourceToStage
@@ -719,7 +772,7 @@ export default function XrayCanvas({
       const oh = (srcH / scaleY) * ovScaleY;
       context.drawImage(overlaySource, ox, oy, ow, oh, 0, 0, lensPx, lensPx);
     }
-  }, [magnifierActive, magnifierPos, magnifierRate, lensPx, status, source, turns, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, annotations, strokeVersion, preview, mode, zoom]);
+  }, [magnifierActive, magnifierPos, magnifierRate, lensPx, status, source, turns, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, annotations, strokeVersion, preview, mode, zoom, flipH, flipV]);
 
   function locate(event: ReactPointerEvent<HTMLDivElement>): Point | null {
     const canvas = canvasRef.current;
@@ -728,17 +781,42 @@ export default function XrayCanvas({
     if (rect.width <= 0 || rect.height <= 0) return null;
     // Clamp to the rendered bitmap rect first (u, v ∈ [0, 1]) — during a drag
     // the cursor may sit in the black margin, and ruler endpoints must stay
-    // strictly within the radiograph edges. Then un-rotate into source
-    // pixels: the exact inverse of sourceToStage, so ruler endpoints track
-    // the cursor tip 1:1 at any zoom / pan / rotation.
+    // strictly within the radiograph edges. Then un-flip and un-rotate into
+    // source pixels: the exact inverse of sourceToStage, so ruler endpoints
+    // track the cursor tip 1:1 at any zoom / pan / rotation / flip.
     const u = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
     const v = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-    const { u: sx, v: sy } = displayToSource(u, v, turns);
+    const { u: sx, v: sy } = displayToSource(u, v, turns, flipH, flipV);
     return clampPoint({ x: sx * canvas.width, y: sy * canvas.height }, canvas.width, canvas.height);
+  }
+
+  /** Commit the open text draft (Enter or blur) into annotations.texts —
+   *  empty drafts are discarded so a stray click never stores a blank label. */
+  function commitTextDraft() {
+    const draft = textDraft;
+    setTextDraft(null);
+    if (!draft || draft.value.trim() === '') return;
+    onChange({
+      ...annotations,
+      texts: [
+        ...(annotations.texts ?? []),
+        {
+          id: crypto.randomUUID(),
+          x: draft.x,
+          y: draft.y,
+          text: draft.value,
+          color: textColor,
+          fontSize: textFontSize,
+        },
+      ],
+    });
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (status !== 'ready' || !source) return;
+    // While a text draft input is open, pointerdown does nothing — the input
+    // blurs (focus shift) and commits, or Esc cancels it, first.
+    if (textDraft) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     // Guard: while the loupe is up the pointer only pans — never draws,
     // measures or places diagnosis markers underneath the magnifier lens.
@@ -762,14 +840,28 @@ export default function XrayCanvas({
       };
       return;
     }
-    // A ruler stroke or freehand draw starts only on the radiograph itself —
-    // a click in the black margin around the centered bitmap is ignored.
-    if (mode === 'ruler' || mode === 'draw') {
+    // A ruler stroke, freehand draw or text label starts only on the
+    // radiograph itself — a click in the black margin around the centered
+    // bitmap is ignored.
+    if (mode === 'ruler' || mode === 'draw' || mode === 'text') {
       const cRect = canvasRef.current?.getBoundingClientRect();
       if (!cRect || !isPointerInsideRect(event.clientX, event.clientY, cRect)) return;
     }
     const start = locate(event);
     if (!start) return;
+    if (mode === 'text') {
+      // Anchor the inline input at the click point: source px for the stored
+      // label, stage coords for the transient input's position.
+      const stageAt = locateStage(event);
+      setTextDraft({
+        x: start.x,
+        y: start.y,
+        stageX: stageAt?.stageX ?? 0,
+        stageY: stageAt?.stageY ?? 0,
+        value: '',
+      });
+      return;
+    }
     if (mode === 'draw') {
       dragRef.current = { kind: 'draw' };
       if (drawShape === 'freehand') {
@@ -945,8 +1037,8 @@ export default function XrayCanvas({
   }
 
   // When the pointer tool changes, abort any in-progress drag/preview so
-  // Pan, Ruler, Draw, Calibrate and Diagnosis never carry half-drawn state
-  // into one another.
+  // Pan, Ruler, Draw, Calibrate, Text and Diagnosis never carry half-drawn
+  // state into one another (an open text draft is discarded, not committed).
   useEffect(() => {
     dragRef.current = null;
     setPreview(null);
@@ -955,6 +1047,7 @@ export default function XrayCanvas({
       shapeDragRef.current = null;
       setStrokeVersion((v) => v + 1);
     }
+    setTextDraft(null);
   }, [mode]);
 
   // Pure canvas + annotation overlay only. No header, no toolbar, no duplicate
@@ -983,6 +1076,37 @@ export default function XrayCanvas({
         width={0}
         height={0}
       />
+      {/* Text tool draft — inline input anchored at the click point. Enter or
+          blur commits the label into annotations.texts; Esc cancels it. */}
+      {textDraft && (
+        <input
+          type="text"
+          value={textDraft.value}
+          onChange={event =>
+            setTextDraft(draft => (draft ? { ...draft, value: event.target.value } : draft))
+          }
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commitTextDraft();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              setTextDraft(null);
+            }
+          }}
+          onBlur={commitTextDraft}
+          placeholder="Type a label"
+          aria-label="Text label"
+          autoFocus
+          className="absolute z-[65] w-44 rounded border border-sky-400/70 bg-black/85 px-1.5 py-1 shadow-2xl text-clinical-ink outline-none focus:ring-2 focus:ring-clinical-accent"
+          style={{
+            left: textDraft.stageX,
+            top: textDraft.stageY,
+            fontSize: textFontSize,
+            color: textColor,
+          }}
+        />
+      )}
       {/* Dedicated loupe lens — a DOM element positioned in stage CSS pixels
           inside the full-size black stage, so the circle can never be sliced
           by the radiograph bitmap's bounds (the old overlay-buffer clipping). */}

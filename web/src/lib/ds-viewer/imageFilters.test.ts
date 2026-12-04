@@ -549,3 +549,78 @@ test('XrayCanvas keeps on-canvas mm labels and endpoint index tags on rulers', (
   has('${2 * i + 1}'); // end endpoint index tag
   has('rulerColor, rulerStrokeWidth'); // live preview uses the selected style
 });
+
+test('normaliseAnnotations round-trips text labels and rejects malformed ones', () => {
+  const label = { id: 'text-1', x: 12, y: 34, text: 'Caries', color: '#f87171', fontSize: 20 };
+  const roundTrip = normaliseAnnotations({ ...emptyAnnotations(), texts: [label] });
+  assert.deepEqual(roundTrip.texts, [label], 'a valid label survives the round-trip');
+
+  // Records written before texts existed read as an empty list, never crash.
+  const absent = normaliseAnnotations({ rulerLines: [], presets: [] });
+  assert.deepEqual(absent.texts, [], 'legacy records without texts read as empty');
+
+  // Whole-payload rejection matches the ruler/drawing validators.
+  const badNumber = normaliseAnnotations({
+    ...emptyAnnotations(),
+    texts: [{ ...label, x: 'left' }],
+  });
+  assert.deepEqual(badNumber, emptyAnnotations(), 'a non-numeric x rejects the payload');
+  const badKind = normaliseAnnotations({ ...emptyAnnotations(), texts: 'nope' });
+  assert.deepEqual(badKind, emptyAnnotations(), 'a non-array texts rejects the payload');
+});
+
+test('sourceToStage mirrors annotated points through horizontal and vertical flips', () => {
+  const cRect = { left: 100, top: 50, right: 300, bottom: 250 };
+  const stageRect = { left: 0, top: 0, right: 400, bottom: 300 };
+  // 1000x1000 source, point at (100, 100) -> u = v = 0.1 inside a 200x200 rect.
+  const plain = sourceToStage(100, 100, 1000, 1000, 0, cRect, stageRect);
+  const mirrored = sourceToStage(100, 100, 1000, 1000, 0, cRect, stageRect, true, false);
+  const flipped = sourceToStage(100, 100, 1000, 1000, 0, cRect, stageRect, false, true);
+  const both = sourceToStage(100, 100, 1000, 1000, 0, cRect, stageRect, true, true);
+  assert.equal(plain.x, 120, 'u = 0.1 lands 10% across the rendered rect');
+  assert.equal(plain.y, 70, 'v = 0.1 lands 10% down the rendered rect');
+  assert.equal(mirrored.x, 280, 'horizontal flip mirrors u -> 0.9');
+  assert.equal(mirrored.y, 70, 'horizontal flip leaves v alone');
+  assert.equal(flipped.x, 120, 'vertical flip leaves u alone');
+  assert.equal(flipped.y, 230, 'vertical flip mirrors v -> 0.9');
+  assert.equal(both.x, 280, 'both flips point-reflect u');
+  assert.equal(both.y, 230, 'both flips point-reflect v');
+});
+
+test('XrayCanvas bakes relocation flips into the bitmap and maps pointers through them', () => {
+  const source = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
+  has('if (!flipH && !flipV)'); // unflipped keeps the fast putImageData path
+  has('const scratch = document.createElement'); // flips go through a scratch bitmap
+  has('context.scale(flipH ? -1 : 1, flipV ? -1 : 1)'); // mirror transform on the main canvas
+  has('displayToSource(u, v, turns, flipH, flipV)'); // locate() un-flips into source pixels
+  has('stageRect, flipH, flipV)'); // sourceToStage maps annotations with flips
+  has('colorB, turns, flipH, flipV]'); // filter chain re-runs on flips
+  has('strokeVersion, flipH, flipV'); // overlay re-maps on flips
+  has('mode, zoom, flipH, flipV]'); // loupe re-samples on flips
+});
+
+test('XrayCanvas Text tool commits labels into annotations.texts', () => {
+  const source = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
+  has("mode === 'text'"); // pointerdown branch for label placement
+  has('if (textDraft) return;'); // an open draft swallows further pointerdowns
+  has('setTextDraft('); // draft state
+  has('aria-label="Text label"'); // inline input on the stage
+  has("event.key === 'Escape'"); // Esc cancels the draft
+  has('commitTextDraft'); // Enter and blur share one commit path
+  has('crypto.randomUUID()'); // committed label gets a unique id
+  has('text: draft.value'); // committed text
+  has('fontSize: textFontSize'); // committed font size
+  has('color: textColor'); // committed colour
+  has('fillText(label.text'); // overlay renders labels WYSIWYG
+  has('annotations.texts ?? []'); // legacy records without texts read as empty
+});

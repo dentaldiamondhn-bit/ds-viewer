@@ -77,6 +77,18 @@ export interface DiagnosisMarker {
   radius: number;
 }
 
+/** Free-floating text label placed with the Text tool. `x` / `y` are source
+ *  pixels (like every other annotation) and `fontSize` is stage/screen pixels
+ *  so the label renders WYSIWYG at any zoom. */
+export interface TextAnnotation {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  fontSize: number;
+}
+
 export interface EnhancementPreset {
   name: string;
   brightness: number;
@@ -95,6 +107,7 @@ export interface ImageAnnotations {
   rulerLines: RulerLine[];
   drawings: DrawingStroke[];
   diagnosisMarkers: DiagnosisMarker[];
+  texts: TextAnnotation[];
   mmPerPixel: number | null;
   presets: EnhancementPreset[];
   diagnosis?: string | null;

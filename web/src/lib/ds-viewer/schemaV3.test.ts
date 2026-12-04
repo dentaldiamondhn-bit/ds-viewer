@@ -22,6 +22,7 @@ function image(overrides: Partial<ClinicImage> = {}): ClinicImage {
       rulerLines: [],
       drawings: [],
       diagnosisMarkers: [],
+      texts: [],
       mmPerPixel: null,
       presets: [],
     },

@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import XrayCanvas from '../editor/XrayCanvas.tsx';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
 import { saveImageAnnotations } from '../../lib/ds-viewer/localFixtures.ts';
 import { queueAnnotationSave } from '../../lib/ds-viewer/syncAnnotations.ts';
 import { applyClinicalPreset, CLINICAL_PRESETS } from '../../lib/ds-viewer/clinicalPresets.ts';
+import { compareImageSlots } from '../../lib/ds-viewer/layouts.ts';
 import type { ClinicImage, DrawingShape, EnhancementPreset, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
 import type { CockpitMode } from './Toolbar.actions.ts';
 
@@ -28,6 +29,94 @@ const DRAW_COLORS: { value: string; label: string }[] = [
 ];
 /** Quick-jump zoom percentages offered by the toolbar preset dropdown. */
 const ZOOM_PRESETS = [50, 75, 100, 150, 200];
+
+/** Undo/redo snapshot: annotations + view transforms ONLY. Continuous filter
+ *  slider drags are deliberately excluded — Reset Filters is their undo path. */
+interface EditorSnapshot {
+  annotations: ImageAnnotations;
+  turns: number;
+  flipH: boolean;
+  flipV: boolean;
+}
+/** Per-image history so switching radiographs never loses either stack. */
+type HistoryState = Record<string, { past: EditorSnapshot[]; future: EditorSnapshot[] }>;
+
+/** Inline SVG glyphs for the Partition and Relocation dropdowns — a native
+ *  <select> cannot render icons, so both menus are custom button + listbox
+ *  pairs whose options carry matching `data-icon` keys. */
+function DropdownIcon({ name }: { name: string }) {
+  const stroke = {
+    width: 12,
+    height: 12,
+    viewBox: '0 0 12 12',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.25,
+    'aria-hidden': true as const,
+    className: 'shrink-0',
+  };
+  switch (name) {
+    case 'partition-1x1':
+      return <svg {...stroke}><rect x="1.5" y="1.5" width="9" height="9" /></svg>;
+    case 'partition-2x1':
+      return (
+        <svg {...stroke}>
+          <rect x="1.5" y="1.5" width="9" height="9" />
+          <line x1="6" y1="1.5" x2="6" y2="10.5" />
+        </svg>
+      );
+    case 'partition-2x2':
+      return (
+        <svg {...stroke}>
+          <rect x="1.5" y="1.5" width="9" height="9" />
+          <line x1="6" y1="1.5" x2="6" y2="10.5" />
+          <line x1="1.5" y1="6" x2="10.5" y2="6" />
+        </svg>
+      );
+    case 'relocation':
+      // Circular arrow — the relocation menu's umbrella glyph.
+      return (
+        <svg {...stroke}>
+          <path d="M10.4 6A4.4 4.4 0 1 1 8.9 2.6" />
+          <polyline points="10.6 1.4 10.6 4.2 7.8 4.2" />
+        </svg>
+      );
+    case 'mirror':
+      // Two halves mirrored across a dashed centre line.
+      return (
+        <svg {...stroke}>
+          <line x1="6" y1="1.5" x2="6" y2="10.5" strokeDasharray="1.6 1.4" />
+          <path d="M4.6 3.4 1.8 6l2.8 2.6z" fill="currentColor" stroke="none" />
+          <path d="M7.4 3.4 10.2 6 7.4 8.6z" />
+        </svg>
+      );
+    case 'flip':
+      // Two halves mirrored across a dashed centre row.
+      return (
+        <svg {...stroke}>
+          <line x1="1.5" y1="6" x2="10.5" y2="6" strokeDasharray="1.6 1.4" />
+          <path d="M3.4 4.6 6 1.8l2.6 2.8z" fill="currentColor" stroke="none" />
+          <path d="M3.4 7.4 6 10.2l2.6-2.8z" />
+        </svg>
+      );
+    case 'rotate-left':
+      return (
+        <svg {...stroke}>
+          <polyline points="4.8 1.5 1.8 1.5 1.8 4.5" />
+          <path d="M2.2 7.6A4.4 4.4 0 1 0 6.4 2.6H4.6" />
+        </svg>
+      );
+    case 'rotate-right':
+      return (
+        <svg {...stroke}>
+          <polyline points="7.2 1.5 10.2 1.5 10.2 4.5" />
+          <path d="M9.8 7.6A4.4 4.4 0 1 1 5.6 2.6h1.8" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
 
 export interface EditorDrawerProps {
   image: ClinicImage;
@@ -68,7 +157,11 @@ export default function EditorDrawer({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
-  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis'>('pan');
+  // Relocation view flips — mirrored through XrayCanvas's paint pass and every
+  // annotation / pointer mapping, and recorded in undo history.
+  const [flipH, setFlipH] = useState(false);
+  const [flipV, setFlipV] = useState(false);
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis' | 'text'>('pan');
   const [f34, setF34] = useState(0);
   const [f38, setF38] = useState(4095);
   const [colorR, setColorR] = useState(0);
@@ -89,14 +182,43 @@ export default function EditorDrawer({
   // annotations.rulerLines on commit (new measurements only).
   const [rulerColor, setRulerColor] = useState('#38bdf8');
   const [rulerStrokeWidth, setRulerStrokeWidth] = useState(2);
+  // Text tool settings — drive the floating Text card, flow down to XrayCanvas
+  // and are stored per label in annotations.texts on commit (new labels only).
+  const [textFontSize, setTextFontSize] = useState(16);
+  const [textColor, setTextColor] = useState('#38bdf8');
   const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
   const [partitionView, setPartitionView] = useState<'1x1' | '2x1' | '2x2'>('1x1');
-  const [relocationAction, setRelocationAction] = useState<string | null>(null);
+  // Custom dropdown open state — native <select> cannot render SVG icons.
+  const [partitionOpen, setPartitionOpen] = useState(false);
+  const [relocationOpen, setRelocationOpen] = useState(false);
+  // Per-image undo/redo stacks (annotations + view transforms only).
+  const [history, setHistory] = useState<HistoryState>({});
+  /** Guards the `image` prop sync: only resync when the prop ID really changed. */
+  const lastImagePropIdRef = useRef(image.imageId);
+  /** Photo List scroll target — the active thumbnail follows the selection. */
+  const activeThumbRef = useRef<HTMLButtonElement | null>(null);
 
   // Derive the active image from the study list (allows Photo List switching).
   const activeImage = useMemo(
     () => studyImages.find(img => img.imageId === activeImageId) ?? image,
     [studyImages, activeImageId, image],
+  );
+
+  /** Photo List order = the cockpit's exact mount order: iArrayPos first (the
+   *  layout slot), then date, then legacy id, with imageId as the
+   *  deterministic tie-break — so the 1-based slot numbers match the mount
+   *  layout 1:1. */
+  const sortedImages = useMemo(
+    () =>
+      [...studyImages].sort((a, b) => {
+        const order = compareImageSlots(
+          { IArrayPos: a.iArrayPos, ImageDate: null, ImageID: a.legacyImageId },
+          { IArrayPos: b.iArrayPos, ImageDate: null, ImageID: b.legacyImageId },
+        );
+        if (order !== 0) return order;
+        return a.imageId < b.imageId ? -1 : a.imageId > b.imageId ? 1 : 0;
+      }),
+    [studyImages],
   );
 
   async function persist(next: ImageAnnotations) {
@@ -112,6 +234,100 @@ export default function EditorDrawer({
       setMessage(`Could not save annotations — ${cause instanceof Error ? cause.message : 'unknown error'}.`);
     }
   }
+
+  /** Push the pre-commit snapshot onto the ACTIVE image's past stack; a new
+   *  branch kills the redo future. Both stacks stay capped at 100 entries. */
+  function pushHistory() {
+    const leaving: EditorSnapshot = { annotations, turns, flipH, flipV };
+    setHistory(state => {
+      const entry = state[activeImageId];
+      return {
+        ...state,
+        [activeImageId]: {
+          past: [...(entry?.past ?? []), leaving].slice(-100),
+          future: [],
+        },
+      };
+    });
+  }
+
+  /** Apply a snapshot: view transforms directly, annotations through persist
+   *  when writable (read-only previews only update local state). */
+  function restore(snapshot: EditorSnapshot) {
+    setTurns(snapshot.turns);
+    setFlipH(snapshot.flipH);
+    setFlipV(snapshot.flipV);
+    if (readOnly) setAnnotations(snapshot.annotations);
+    else void persist(snapshot.annotations);
+  }
+
+  function undo() {
+    const entry = history[activeImageId];
+    const previous =
+      entry && entry.past.length > 0 ? entry.past[entry.past.length - 1] : undefined;
+    if (!previous) return;
+    const leaving: EditorSnapshot = { annotations, turns, flipH, flipV };
+    setHistory(state => {
+      const current = state[activeImageId];
+      if (!current) return state;
+      return {
+        ...state,
+        [activeImageId]: {
+          past: current.past.slice(0, -1),
+          future: [...current.future, leaving].slice(-100),
+        },
+      };
+    });
+    restore(previous);
+  }
+
+  function redo() {
+    const entry = history[activeImageId];
+    const next =
+      entry && entry.future.length > 0 ? entry.future[entry.future.length - 1] : undefined;
+    if (!next) return;
+    const leaving: EditorSnapshot = { annotations, turns, flipH, flipV };
+    setHistory(state => {
+      const current = state[activeImageId];
+      if (!current) return state;
+      return {
+        ...state,
+        [activeImageId]: {
+          past: [...current.past, leaving].slice(-100),
+          future: current.future.slice(0, -1),
+        },
+      };
+    });
+    restore(next);
+  }
+
+  // Ctrl+Z / Ctrl+Y (+ Ctrl+Shift+Z) — never while the clinician is typing
+  // into an input, textarea, select or contentEditable region.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
+        event.preventDefault();
+        redo();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [history, activeImageId, annotations, turns, flipH, flipV, readOnly]);
 
   function applyPreset(preset: EnhancementPreset) {
     setBrightness(preset.brightness);
@@ -134,7 +350,9 @@ export default function EditorDrawer({
   }
 
   function onChange(next: ImageAnnotations) {
-    if (!readOnly) void persist(next);
+    if (readOnly) return;
+    pushHistory();
+    void persist(next);
   }
 
   function switchImage(nextImage: ClinicImage) {
@@ -149,13 +367,29 @@ export default function EditorDrawer({
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setTurns(0);
+    setFlipH(false);
+    setFlipV(false);
     setEditorMode('pan');
   }
+
+  // Double-click (or selection change) swaps the `image` prop while the drawer
+  // stays mounted — resync the internal active image exactly like a Photo List
+  // click, so the canvas, header and highlight all follow the clicked tile.
+  useEffect(() => {
+    if (lastImagePropIdRef.current === image.imageId) return;
+    lastImagePropIdRef.current = image.imageId;
+    switchImage(image);
+  }, [image.imageId]);
+
+  // Keep the active thumbnail visible as the Photo List selection moves.
+  useEffect(() => {
+    activeThumbRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeImageId]);
 
   /** Select exactly one pointer tool — re-clicking the active drawing tool
    *  deselects back to pan, and any non-pan tool drops the loupe so at most
    *  one floating tool card is ever shown. */
-  const selectTool = (next: 'pan' | 'ruler' | 'draw' | 'calibrate' | 'diagnosis') => {
+  const selectTool = (next: 'pan' | 'ruler' | 'draw' | 'calibrate' | 'diagnosis' | 'text') => {
     const deselecting = next !== 'pan' && editorMode === next;
     setEditorMode(deselecting ? 'pan' : next);
     if (next !== 'diagnosis') setActiveDiagnosisTool(null);
@@ -179,6 +413,36 @@ export default function EditorDrawer({
     setActiveDiagnosisTool(tool);
     setMagnifierActive(false);
   };
+
+  /** Relocation menu — Mirror / Flip toggle the view flips and Rotate turns
+   *  the image; every action snapshots the view first so Undo walks it back. */
+  function runRelocation(action: 'mirror' | 'flip' | 'rotate-left' | 'rotate-right') {
+    pushHistory();
+    switch (action) {
+      case 'mirror':
+        setFlipH(value => !value);
+        setMessage('Mirrored horizontally.');
+        break;
+      case 'flip':
+        setFlipV(value => !value);
+        setMessage('Flipped vertically.');
+        break;
+      case 'rotate-left':
+        setTurns(t => (t + 3) % 4);
+        setMessage('Rotated left 90°.');
+        break;
+      case 'rotate-right':
+        setTurns(t => (t + 1) % 4);
+        setMessage('Rotated right 90°.');
+        break;
+    }
+  }
+
+  function choosePartition(view: '1x1' | '2x1' | '2x2') {
+    setPartitionView(view);
+    setPartitionOpen(false);
+    setMessage(`Partition view ${view}.`);
+  }
 
   return (
     <div
@@ -208,11 +472,12 @@ export default function EditorDrawer({
           <div className="w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20 ds-rim border border-white/10 p-2">
             <p className="text-xs font-semibold text-clinical-muted mb-2 px-2">Photo List</p>
             <div className="space-y-1">
-              {studyImages.map((img: ClinicImage, slotIndex: number) => {
+              {sortedImages.map((img: ClinicImage, slotIndex: number) => {
                 const isActive = img.imageId === activeImageId;
                 return (
                   <button
                     key={img.imageId}
+                    ref={isActive ? activeThumbRef : undefined}
                     type="button"
                     onClick={() => switchImage(img)}
                     aria-label={`Slot ${slotIndex + 1}`}
@@ -259,12 +524,15 @@ export default function EditorDrawer({
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
                     setTurns(0);
+                    setFlipH(false);
+                    setFlipV(false);
                     onChange({
                       ...annotations,
                       presets: [],
                       rulerLines: [],
                       drawings: [],
                       diagnosisMarkers: [],
+                      texts: [],
                       mmPerPixel: null,
                     });
                     setMessage('Reloaded.');
@@ -275,68 +543,158 @@ export default function EditorDrawer({
                 </button>
                 <button
                   type="button"
-                  disabled
+                  onClick={undo}
+                  disabled={(history[activeImageId]?.past.length ?? 0) === 0}
                   aria-label="Undo"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
                   ↶
                 </button>
                 <button
                   type="button"
-                  disabled
+                  onClick={redo}
+                  disabled={(history[activeImageId]?.future.length ?? 0) === 0}
                   aria-label="Redo"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
                   ↷
                 </button>
               </div>
 
-              {/* Group B — Partition view */}
-              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+              {/* Group B — Partition view (custom dropdown: native <select>
+                  cannot render the per-view SVG icons) */}
+              <div className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <label className="text-[0.65rem] text-clinical-muted">Partition</label>
-                <select
-                  value={partitionView}
-                  onChange={event => {
-                    const view = event.target.value as '1x1' | '2x1' | '2x2';
-                    setPartitionView(view);
-                    setMessage(`Partition view ${view}.`);
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPartitionOpen(open => !open);
+                    setRelocationOpen(false);
                   }}
-                  className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-                  <option value="1x1">1×1</option>
-                  <option value="2x1">2×1</option>
-                  <option value="2x2">2×2</option>
-                </select>
+                  aria-haspopup="listbox"
+                  aria-expanded={partitionOpen}
+                  aria-label="Partition view"
+                  data-icon={`partition-${partitionView}`}
+                  className="flex items-center gap-1 rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-1 focus-visible:ring-clinical-accent">
+                  <DropdownIcon name={`partition-${partitionView}`} />
+                  {partitionView === '1x1' ? '1×1' : partitionView === '2x1' ? '2×1' : '2×2'}
+                  <span aria-hidden="true">▾</span>
+                </button>
+                {partitionOpen && (
+                  <ul
+                    role="listbox"
+                    aria-label="Partition views"
+                    className="absolute left-0 top-full z-[70] mt-1 w-28 rounded-lg border border-white/20 bg-black/90 p-1 shadow-2xl backdrop-blur-sm">
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={partitionView === '1x1'}
+                        data-icon="partition-1x1"
+                        onClick={() => choosePartition('1x1')}
+                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                        <DropdownIcon name="partition-1x1" />
+                        1×1
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={partitionView === '2x1'}
+                        data-icon="partition-2x1"
+                        onClick={() => choosePartition('2x1')}
+                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                        <DropdownIcon name="partition-2x1" />
+                        2×1
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={partitionView === '2x2'}
+                        data-icon="partition-2x2"
+                        onClick={() => choosePartition('2x2')}
+                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                        <DropdownIcon name="partition-2x2" />
+                        2×2
+                      </button>
+                    </li>
+                  </ul>
+                )}
               </div>
 
-              {/* Group C — Relocation */}
-              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
-                <select
-                  value={relocationAction ?? ''}
-                  onChange={event => {
-                    const action = event.target.value as 'mirror' | 'flip' | 'rotateL' | 'rotateR';
-                    setRelocationAction(null);
-                    switch (action) {
-                      case 'mirror':
-                        setMessage('Mirrored horizontally.');
-                        break;
-                      case 'flip':
-                        setMessage('Flipped vertically.');
-                        break;
-                      case 'rotateL':
-                        setTurns(t => (t + 3) % 4);
-                        setMessage('Rotated left 90°.');
-                        break;
-                      case 'rotateR':
-                        setTurns(t => (t + 1) % 4);
-                        setMessage('Rotated right 90°.');
-                        break;
-                    }
+              {/* Group C — Relocation (custom dropdown with action icons;
+                  Mirror / Flip drive XrayCanvas's view flips) */}
+              <div className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRelocationOpen(open => !open);
+                    setPartitionOpen(false);
                   }}
-                  className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-                  <option value="">Relocation ▾</option>
-                  <option value="mirror">Mirror</option>
-                  <option value="flip">Flip</option>
-                  <option value="rotateL">Rotate Left</option>
-                  <option value="rotateR">Rotate Right</option>
-                </select>
+                  aria-haspopup="listbox"
+                  aria-expanded={relocationOpen}
+                  aria-label="Relocation"
+                  data-icon="relocation"
+                  className="flex items-center gap-1 rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-1 focus-visible:ring-clinical-accent">
+                  <DropdownIcon name="relocation" />
+                  Relocation ▾
+                </button>
+                {relocationOpen && (
+                  <ul
+                    role="listbox"
+                    aria-label="Relocation actions"
+                    className="absolute left-0 top-full z-[70] mt-1 w-32 rounded-lg border border-white/20 bg-black/90 p-1 shadow-2xl backdrop-blur-sm">
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={flipH}
+                        data-icon="mirror"
+                        onClick={() => runRelocation('mirror')}
+                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                        <DropdownIcon name="mirror" />
+                        Mirror
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={flipV}
+                        data-icon="flip"
+                        onClick={() => runRelocation('flip')}
+                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                        <DropdownIcon name="flip" />
+                        Flip
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        data-icon="rotate-left"
+                        onClick={() => runRelocation('rotate-left')}
+                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                        <DropdownIcon name="rotate-left" />
+                        Rotate Left
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        data-icon="rotate-right"
+                        onClick={() => runRelocation('rotate-right')}
+                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
+                        <DropdownIcon name="rotate-right" />
+                        Rotate Right
+                      </button>
+                    </li>
+                  </ul>
+                )}
               </div>
 
               {/* Group D — Zoom: − / preset dropdown / + wired to zoom state */}
@@ -370,7 +728,7 @@ export default function EditorDrawer({
                   +
                 </button>
               </div>
-              {/* Group E — Pointer tools (Pan | Loupe | Draw | Ruler | Calibrate | Clear) */}
+              {/* Group E — Pointer tools (Pan | Loupe | Draw | Text | Ruler | Calibrate | Clear) */}
               <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
                 <button
                   type="button"
@@ -410,6 +768,18 @@ export default function EditorDrawer({
                 </button>
                 <button
                   type="button"
+                  onClick={() => selectTool('text')}
+                  aria-pressed={editorMode === 'text'}
+                  aria-label="Text mode"
+                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
+                    editorMode === 'text'
+                      ? 'bg-clinical-accent/20 text-clinical-ink'
+                      : 'text-clinical-muted hover:text-clinical-ink'
+                  }`}>
+                  Text
+                </button>
+                <button
+                  type="button"
                   onClick={() => selectTool('ruler')}
                   aria-pressed={editorMode === 'ruler'}
                   aria-label="Ruler mode"
@@ -440,6 +810,7 @@ export default function EditorDrawer({
                       rulerLines: [],
                       drawings: [],
                       diagnosisMarkers: [],
+                      texts: [],
                       mmPerPixel: null,
                     });
                     setMessage('Annotations cleared.');
@@ -495,6 +866,8 @@ export default function EditorDrawer({
                 zoom={zoom}
                 pan={pan}
                 turns={turns}
+                flipH={flipH}
+                flipV={flipV}
                 onZoomChange={setZoom}
                 onPanChange={setPan}
                 onTurnsChange={setTurns}
@@ -515,12 +888,16 @@ export default function EditorDrawer({
                 drawHighlighter={drawHighlighter}
                 rulerColor={rulerColor}
                 rulerStrokeWidth={rulerStrokeWidth}
+                textFontSize={textFontSize}
+                textColor={textColor}
                 activeDiagnosisTool={activeDiagnosisTool}
                 onDiagnosisToolChange={setActiveDiagnosisTool}
                 onResetView={() => {
                   setZoom(1);
                   setPan({ x: 0, y: 0 });
                   setTurns(0);
+                  setFlipH(false);
+                  setFlipV(false);
                 }}
                 onResetFilters={() => {
                   setBrightness(0);
@@ -543,6 +920,7 @@ export default function EditorDrawer({
                     rulerLines: [],
                     drawings: [],
                     diagnosisMarkers: [],
+                    texts: [],
                     mmPerPixel: null,
                   });
                 }}
@@ -651,6 +1029,73 @@ export default function EditorDrawer({
                           title={swatch.label}
                           className={`h-3.5 w-3.5 rounded-full border transition ${
                             drawColor === swatch.value
+                              ? 'border-white ring-2 ring-clinical-accent'
+                              : 'border-white/40 hover:border-white/80'
+                          }`}
+                          style={{ backgroundColor: swatch.value }} />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Floating Text settings — font size + colour for NEW labels;
+                  only while the Text tool is active. The loupe is mutually
+                  exclusive with pointer tools, so this card always sits at
+                  top-3 in the black left margin. */}
+              {editorMode === 'text' && (
+                <div
+                  className="absolute left-3 top-3 z-[60] ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl"
+                  aria-label="Text tool settings"
+                >
+                  {/* Header — title + close returns to pan mode */}
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Text</h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditorMode('pan')}
+                      aria-label="Close Text settings"
+                      className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
+                      ×
+                    </button>
+                  </div>
+
+                  {/* Size — compact 4-button row (stage/screen px, WYSIWYG) */}
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Size</span>
+                    <div className="grid grid-cols-4 gap-1">
+                      {[12, 16, 20, 28].map(size => (
+                        <button
+                          key={size}
+                          type="button"
+                          onClick={() => setTextFontSize(size)}
+                          aria-pressed={textFontSize === size}
+                          aria-label={`Font size ${size}`}
+                          className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
+                            textFontSize === size
+                              ? 'bg-clinical-accent/20 text-clinical-ink'
+                              : 'text-clinical-muted hover:text-clinical-ink'
+                          }`}>
+                          {size}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Colour — the shared five-swatch row */}
+                  <div className="space-y-1">
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Color</span>
+                    <div className="flex items-center gap-1">
+                      {DRAW_COLORS.map(swatch => (
+                        <button
+                          key={swatch.value}
+                          type="button"
+                          onClick={() => setTextColor(swatch.value)}
+                          aria-pressed={textColor === swatch.value}
+                          aria-label={`Text color ${swatch.label}`}
+                          title={swatch.label}
+                          className={`h-3.5 w-3.5 rounded-full border transition ${
+                            textColor === swatch.value
                               ? 'border-white ring-2 ring-clinical-accent'
                               : 'border-white/40 hover:border-white/80'
                           }`}

@@ -37,7 +37,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
-  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis'>('pan');
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis' | 'text'>('pan');
   const [magnifierActive, setMagnifierActive] = useState(false);
   const [magnifierRate, setMagnifierRate] = useState<2 | 3>(2);
   const [magnifierArea, setMagnifierArea] = useState<'small' | 'medium' | 'large'>('medium');
@@ -268,6 +268,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                       rulerLines: [],
                       drawings: [],
                       diagnosisMarkers: [],
+                      texts: [],
                       mmPerPixel: null,
                     });
                   }}

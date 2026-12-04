@@ -6,6 +6,7 @@ import type {
   EnhancementPreset,
   ImageAnnotations,
   RulerLine,
+  TextAnnotation,
 } from './types.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -91,12 +92,25 @@ function isDiagnosisMarker(value: unknown): value is DiagnosisMarker {
   );
 }
 
+function isTextAnnotation(value: unknown): value is TextAnnotation {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    typeof value.text === 'string' &&
+    typeof value.color === 'string' &&
+    isFiniteNumber(value.fontSize)
+  );
+}
+
 export function emptyAnnotations(): ImageAnnotations {
   return {
     calibration: null,
     rulerLines: [],
     drawings: [],
     diagnosisMarkers: [],
+    texts: [],
     mmPerPixel: null,
     presets: [],
   };
@@ -106,7 +120,7 @@ export function normaliseAnnotations(raw: unknown): ImageAnnotations {
   const result = emptyAnnotations();
   if (!isRecord(raw)) return result;
 
-  const { calibration, rulerLines, drawings, diagnosisMarkers, mmPerPixel, presets } = raw;
+  const { calibration, rulerLines, drawings, diagnosisMarkers, texts, mmPerPixel, presets } = raw;
   if (calibration !== undefined && calibration !== null) {
     if (
       !isRecord(calibration) ||
@@ -142,6 +156,11 @@ export function normaliseAnnotations(raw: unknown): ImageAnnotations {
       return emptyAnnotations();
     }
     result.diagnosisMarkers = diagnosisMarkers.map((m) => ({ ...m }));
+  }
+
+  if (texts !== undefined) {
+    if (!Array.isArray(texts) || !texts.every(isTextAnnotation)) return emptyAnnotations();
+    result.texts = texts.map((label) => ({ ...label }));
   }
 
   if (mmPerPixel !== undefined) {

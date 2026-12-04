@@ -49,6 +49,7 @@ function image(overrides: Partial<{ imageId: string; studyId: string; legacyImag
       rulerLines: [],
       drawings: [],
       diagnosisMarkers: [],
+      texts: [],
       mmPerPixel: null,
       presets: [],
     },

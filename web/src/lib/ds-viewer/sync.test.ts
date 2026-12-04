@@ -42,6 +42,7 @@ function image(overrides: Partial<ClinicImage> = {}): ClinicImage {
       rulerLines: [],
       drawings: [],
       diagnosisMarkers: [],
+      texts: [],
       mmPerPixel: null,
       presets: [],
     },
@@ -96,6 +97,7 @@ const serverAnnotations: ImageAnnotations = {
   rulerLines: [],
   drawings: [],
   diagnosisMarkers: [],
+  texts: [],
   mmPerPixel: null,
   presets: [],
 };
@@ -104,6 +106,7 @@ const editedAnnotations: ImageAnnotations = {
   rulerLines: [],
   drawings: [],
   diagnosisMarkers: [],
+  texts: [],
   mmPerPixel: null,
   presets: [],
 };

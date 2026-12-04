@@ -11,6 +11,9 @@ export interface StudyGridProps {
   images: readonly ClinicImage[];
   selectedImageId: string | null;
   onSelect: (imageId: string) => void;
+  /** Opens the editor for EXACTLY the double-clicked tile's radiograph — the
+   *  section-level handler used the stale `selectedImageId` selection. */
+  onEdit?: (imageId: string) => void;
   className?: string;
   tileLayout?: boolean;
 }
@@ -20,6 +23,7 @@ export default function StudyGrid({
   images,
   selectedImageId,
   onSelect,
+  onEdit,
   className = 'ds-glass rounded-2xl p-5 sm:p-6',
   tileLayout = false,
 }: StudyGridProps) {
@@ -74,6 +78,7 @@ export default function StudyGrid({
                     <button
                       type="button"
                       onClick={() => onSelect(active.imageId)}
+                      onDoubleClick={() => onEdit?.(active.imageId)}
                       aria-label={`Select radiograph: ${label}`}
                       aria-pressed={active.imageId === selectedImageId}
                       className="flex items-center justify-center w-full h-full outline-none"

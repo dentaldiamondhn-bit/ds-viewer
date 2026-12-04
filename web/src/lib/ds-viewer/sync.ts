@@ -450,6 +450,7 @@ async function handleImageRealtimeChange(
           rulerLines: [],
           drawings: [],
           diagnosisMarkers: [],
+          texts: [],
           mmPerPixel: null,
           presets: [],
         },

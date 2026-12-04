@@ -43,6 +43,7 @@ const image: ClinicImage = {
     rulerLines: [],
     drawings: [],
     diagnosisMarkers: [],
+    texts: [],
     mmPerPixel: null,
     presets: [],
   },
