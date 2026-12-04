@@ -681,6 +681,22 @@ test('XrayCanvas: bidirectional selection, ruler hit-test and highlighter render
   has('selectedRulerIdProp ??');
 });
 
+test('EditorDrawer lifts text/ruler selection into XrayCanvas', () => {
+  const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
+  assert.ok(drawer.includes('const [selectedTextId, setSelectedTextId] = useState<string | null>(null);'));
+  assert.ok(drawer.includes('const [selectedRulerId, setSelectedRulerId] = useState<string | null>(null);'));
+  assert.ok(drawer.includes('const [editingTextId, setEditingTextId] = useState<string | null>(null);'));
+  assert.ok(drawer.includes('const [rulerHighlighter, setRulerHighlighter] = useState(false);'));
+  assert.ok(drawer.includes('selectedTextId={selectedTextId}'));
+  assert.ok(drawer.includes('selectedRulerId={selectedRulerId}'));
+  assert.ok(drawer.includes('onSelectText={setSelectedTextId}'));
+  assert.ok(drawer.includes('onSelectRuler={setSelectedRulerId}'));
+  assert.ok(drawer.includes('onRequestTextEdit={'));
+  assert.ok(drawer.includes('rulerHighlighter={rulerHighlighter}'));
+  assert.ok(drawer.includes("editorMode !== 'text'"), 'clears text selection/editing off text mode');
+  assert.ok(drawer.includes('.scrollIntoView({ block: \'nearest\' })'));
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),

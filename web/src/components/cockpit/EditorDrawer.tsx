@@ -186,6 +186,12 @@ export default function EditorDrawer({
   // and are stored per label in annotations.texts on commit (new labels only).
   const [textFontSize, setTextFontSize] = useState(16);
   const [textColor, setTextColor] = useState('#38bdf8');
+  // Bidirectional selection state — lifted from XrayCanvas so the floating
+  // cards and the radiograph stay in sync.
+  const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
+  const [selectedRulerId, setSelectedRulerId] = useState<string | null>(null);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [rulerHighlighter, setRulerHighlighter] = useState(false);
   // Text card direct input — "Add Text" drops the typed label at the active
   // radiograph's center through a one-shot XrayCanvas request (the drawer
   // can't know the decoded bitmap size).
@@ -215,6 +221,37 @@ export default function EditorDrawer({
   /** Custom dropdown containers — outside pointerdown / Escape closes them. */
   const partitionDropdownRef = useRef<HTMLDivElement | null>(null);
   const relocationDropdownRef = useRef<HTMLDivElement | null>(null);
+  /** Row refs for scroll-into-view when selection changes. */
+  const textRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const rulerRowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  // Clear text selection/editing when leaving Text mode; clear ruler selection
+  // when leaving Ruler/Calibrate mode.
+  useEffect(() => {
+    if (editorMode !== 'text') {
+      setSelectedTextId(null);
+      setEditingTextId(null);
+    }
+    if (editorMode !== 'ruler' && editorMode !== 'calibrate') {
+      setSelectedRulerId(null);
+    }
+  }, [editorMode]);
+
+  // Scroll the focused text row into view.
+  useEffect(() => {
+    if (selectedTextId) {
+      const el = textRowRefs.current.get(selectedTextId);
+      el?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedTextId]);
+
+  // Scroll the focused ruler row into view.
+  useEffect(() => {
+    if (selectedRulerId) {
+      const el = rulerRowRefs.current.get(selectedRulerId);
+      el?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [selectedRulerId]);
 
   // Derive the active image from the study list (allows Photo List switching).
   const activeImage = useMemo(
@@ -1019,6 +1056,12 @@ export default function EditorDrawer({
                 rulerStrokeWidth={rulerStrokeWidth}
                 textFontSize={textFontSize}
                 textColor={textColor}
+                selectedTextId={selectedTextId}
+                selectedRulerId={selectedRulerId}
+                onSelectText={setSelectedTextId}
+                onSelectRuler={setSelectedRulerId}
+                onRequestTextEdit={setEditingTextId}
+                rulerHighlighter={rulerHighlighter}
                 activeDiagnosisTool={activeDiagnosisTool}
                 onDiagnosisToolChange={setActiveDiagnosisTool}
                 onResetView={() => {
