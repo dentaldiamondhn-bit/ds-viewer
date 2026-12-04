@@ -737,6 +737,27 @@ test('XrayCanvas no longer renders Magnifier settings card', () => {
   assert.ok(src.includes('magnifierActive'), 'magnifierActive prop still used for lens');
 });
 
+test('DraggableFloatingCard wrapper exists with drag handle, clamp, close stopPropagation, reset', () => {
+  const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
+  const has = (s: string) => assert.ok(drawer.includes(s), `should contain: ${s}`);
+  has('function DraggableFloatingCard(');
+  has('cardPositions');
+  has('stageContainerRef');
+  has('cursor-grab');
+  has('active:cursor-grabbing');
+  has('select-none');
+  has('⋮⋮'); // grip indicator
+  has('setPointerCapture');
+  has('onPointerDown={e => e.stopPropagation()}'); // on card container
+  has('onPointerDown={e => { e.stopPropagation();'); // on close button
+  has('getBoundingClientRect'); // stage rect for clamping
+  has('Math.max(0, stageRect.width - cardRect.width)'); // x clamp
+  has('Math.max(0, stageRect.height - cardRect.height)'); // y clamp
+  has('initialPos = { x: 12, y: 12 }'); // default position in component
+  has('onDoubleClick'); // header double-click reset
+  // Component defined; card usages verified in subsequent tasks
+});
+
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
   const source = readFileSync(
     new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
