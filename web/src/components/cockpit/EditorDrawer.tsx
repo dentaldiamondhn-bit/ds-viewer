@@ -1477,7 +1477,7 @@ export default function EditorDrawer({
                   {/* Placed Labels — scrollable list with inline edit & delete */}
                   <div className="space-y-1">
                     <span className="text-[0.6rem] font-medium text-clinical-muted">Placed Labels</span>
-                    {annotations.texts.length === 0 ? (
+                    {(annotations.texts ?? []).length === 0 ? (
                       <p className="text-[0.6rem] italic text-clinical-muted">No labels yet</p>
                     ) : (
                       <div className="max-h-48 overflow-y-auto space-y-1.5">
@@ -1683,12 +1683,12 @@ export default function EditorDrawer({
 
                   {/* Scrollable measurement log — endpoint index tags map each
                       row to its exact line on the radiograph. */}
-                  {annotations.rulerLines.length === 0 ? (
+                  {(annotations.rulerLines ?? []).length === 0 ? (
                     <p className="text-[0.6rem] italic text-clinical-muted">No measurements yet</p>
                   ) : (
                     <>
                       <div className="max-h-48 overflow-y-auto space-y-1.5">
-                        {annotations.rulerLines.map((line, i) => {
+                        {(annotations.rulerLines ?? []).map((line, i) => {
                           const isSelected = selectedRulerId === line.id;
                           return (
                             <div

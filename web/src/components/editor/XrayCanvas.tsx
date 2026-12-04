@@ -598,11 +598,12 @@ export default function XrayCanvas({
     };
 
     const mmPerPixel = annotations.mmPerPixel ?? 0.020;
+    const rulerLines = annotations.rulerLines ?? [];
 
     // Physical length comes straight from the unrotated source-pixel
     // distance — always a real mm value (no "not calibrated" fallback).
-    for (let i = 0; i < annotations.rulerLines.length; i++) {
-      const line = annotations.rulerLines[i];
+    for (let i = 0; i < rulerLines.length; i++) {
+      const line = rulerLines[i];
       const dx = line.x2 - line.x1;
       const dy = line.y2 - line.y1;
       const mm = Math.hypot(dx, dy) * mmPerPixel;
