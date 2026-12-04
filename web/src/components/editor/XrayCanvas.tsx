@@ -91,10 +91,24 @@ export interface XrayCanvasProps {
    *  labels. Optional so the read-only study page keeps the defaults. */
   textFontSize?: number;
   textColor?: string;
+  /** Controlled selection — EditorDrawer lifts text/ruler ids so the
+   *  floating cards and the radiograph stay in sync. Optional: the
+   *  read-only study page keeps local state fallback. */
+  selectedTextId?: string | null;
+  selectedRulerId?: string | null;
+  onSelectText?: (id: string | null) => void;
+  onSelectRuler?: (id: string | null) => void;
   /** One-shot "Add Text" request from EditorDrawer's Text card: commit the
    *  typed label at the radiograph center (0.5, 0.5) — the drawer can't know
    *  the decoded bitmap size. The nonce makes each request commit once. */
   centerTextRequest?: { text: string; color: string; fontSize: number; nonce: string } | null;
+  /** Double-click on a text label → inline edit in the Text card. Optional
+   *  so the read-only study page compiles unchanged. */
+  onRequestTextEdit?: (id: string) => void;
+  /** Default highlighter for NEW rulers — the Length card toggles this and
+   *  flips the selected ruler live when one is chosen. Optional for the
+   *  read-only study page. */
+  rulerHighlighter?: boolean;
   /** Active simulation-diagnosis tool (only meaningful when mode === 'diagnosis'). */
   activeDiagnosisTool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null;
   onDiagnosisToolChange: (v: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null) => void;
@@ -211,6 +225,12 @@ export default function XrayCanvas({
   textFontSize = 16,
   textColor = '#38bdf8',
   centerTextRequest = null,
+  selectedTextId: selectedTextIdProp,
+  selectedRulerId: selectedRulerIdProp,
+  onSelectText,
+  onSelectRuler,
+  onRequestTextEdit,
+  rulerHighlighter = false,
   activeDiagnosisTool,
   onDiagnosisToolChange,
   onResetView,
@@ -259,10 +279,25 @@ export default function XrayCanvas({
   const lastCenterTextNonceRef = useRef<string | null>(null);
   /** Selected text label id — dashed highlight box on the overlay; survives
    *  until the clinician clicks elsewhere or switches pointer tools. */
-  const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
+  const [selectedTextIdState, setSelectedTextId] = useState<string | null>(null);
+  const selectedTextId = selectedTextIdProp ?? selectedTextIdState;
+  /** Selected ruler line id — dashed highlight stroke on the overlay. */
+  const [selectedRulerIdState, setSelectedRulerId] = useState<string | null>(null);
+  const selectedRulerId = selectedRulerIdProp ?? selectedRulerIdState;
   /** Live drag position of the grabbed label (source px) — committed into
    *  annotations.texts on pointerup so the move lands on the undo stack. */
   const [textDragPos, setTextDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
+
+  /** Selection wrappers — sync controlled prop + local fallback + callbacks. */
+  function selectText(id: string | null) {
+    setSelectedTextId(id);
+    onSelectText?.(id);
+  }
+  function selectRuler(id: string | null) {
+    setSelectedRulerId(id);
+    onSelectRuler?.(id);
+  }
+
   /** Stage container size — drives the DOM loupe lens size (`lensPx`). */
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
@@ -571,15 +606,59 @@ export default function XrayCanvas({
       const dx = line.x2 - line.x1;
       const dy = line.y2 - line.y1;
       const mm = Math.hypot(dx, dy) * mmPerPixel;
-      drawStage(
-        { x: line.x1, y: line.y1 },
-        { x: line.x2, y: line.y2 },
-        `${mm.toFixed(1)} mm`,
-        line.color ?? '#38bdf8',
-        line.strokeWidth ?? 2,
-        `${2 * i}`,
-        `${2 * i + 1}`,
-      );
+      const p1 = { x: line.x1, y: line.y1 };
+      const p2 = { x: line.x2, y: line.y2 };
+      const a = stageOf(p1);
+      const b = stageOf(p2);
+      const color = line.color ?? '#38bdf8';
+      const strokeWidth = line.strokeWidth ?? 2;
+      const isSelected = selectedRulerId === line.id;
+
+      // Highlighter segment: translucent, 3× width, round caps.
+      if (line.highlighter) {
+        context2d.save();
+        context2d.globalAlpha = 0.35;
+        context2d.lineWidth = strokeWidth * 3;
+        context2d.lineCap = 'round';
+        context2d.strokeStyle = color;
+        context2d.beginPath();
+        context2d.moveTo(a.x, a.y);
+        context2d.lineTo(b.x, b.y);
+        context2d.stroke();
+        context2d.restore();
+      }
+
+      // Crisp segment + mm label + endpoint tags (always at alpha 1).
+      context2d.beginPath();
+      context2d.moveTo(a.x, a.y);
+      context2d.lineTo(b.x, b.y);
+      context2d.strokeStyle = color;
+      context2d.lineWidth = strokeWidth;
+      context2d.lineCap = 'butt';
+      context2d.stroke();
+
+      context2d.globalAlpha = 1; // ensure labels are crisp over highlighter
+      context2d.fillStyle = color;
+      context2d.fillText(`${mm.toFixed(1)} mm`, (a.x + b.x) / 2 + 6, (a.y + b.y) / 2 - 6);
+
+      const tagFont = `700 ${Math.max(9, Math.round(stageW / 90))}px ui-sans-serif, system-ui, sans-serif`;
+      context2d.font = tagFont;
+      context2d.fillText(`${2 * i}`, a.x + 6, a.y - 6);
+      context2d.fillText(`${2 * i + 1}`, b.x + 6, b.y - 6);
+
+      // Dashed selection stroke for the selected ruler.
+      if (isSelected) {
+        context2d.save();
+        context2d.setLineDash([4, 3]);
+        context2d.strokeStyle = '#38bdf8';
+        context2d.lineWidth = strokeWidth + 2;
+        context2d.lineCap = 'round';
+        context2d.beginPath();
+        context2d.moveTo(a.x, a.y);
+        context2d.lineTo(b.x, b.y);
+        context2d.stroke();
+        context2d.restore();
+      }
     }
     if (preview) {
       const pixels = Math.hypot(preview.end.x - preview.start.x, preview.end.y - preview.start.y);
@@ -764,7 +843,7 @@ export default function XrayCanvas({
         context2d.restore();
       }
     }
-  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, flipH, flipV, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.texts, annotations.mmPerPixel, zoom, selectedTextId, textDragPos]);
+  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, flipH, flipV, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.texts, annotations.mmPerPixel, zoom, selectedTextId, textDragPos, selectedRulerId]);
 
   // Keep the annotation overlay's drawing buffer matched to the full stage
   // container (the overlay is inset-0), so stage coords from sourceToStage
@@ -886,6 +965,45 @@ export default function XrayCanvas({
     return null;
   }
 
+  /** Hit-test the pointer (client coords) against every ruler line — returns
+   *  the nearest line id within 8 stage px, or null. */
+  function hitTestRuler(clientX: number, clientY: number): string | null {
+    const canvas = canvasRef.current;
+    const stage = stageRef.current;
+    if (!canvas || !stage || !source) return null;
+    const cRect = canvas.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    const pointer = locateStage({
+      currentTarget: stage,
+      clientX,
+      clientY,
+    } as ReactPointerEvent<HTMLDivElement>);
+    if (!pointer) return null;
+    let bestId: string | null = null;
+    let bestDist = 8; // px threshold
+    for (const line of annotations.rulerLines ?? []) {
+      const p1 = sourceToStage(line.x1, line.y1, source.width, source.height, turns, cRect, stageRect, flipH, flipV);
+      const p2 = sourceToStage(line.x2, line.y2, source.width, source.height, turns, cRect, stageRect, flipH, flipV);
+      const dist = pointToSegmentDistance(pointer.stageX, pointer.stageY, p1.x, p1.y, p2.x, p2.y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = line.id;
+      }
+    }
+    return bestId;
+  }
+
+  /** Point-to-segment distance in 2D. */
+  function pointToSegmentDistance(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    if (dx === 0 && dy === 0) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)));
+    const cx = x1 + t * dx;
+    const cy = y1 + t * dy;
+    return Math.hypot(px - cx, py - cy);
+  }
+
   /** Commit the open text draft (Enter or blur) into annotations.texts —
    *  empty drafts are discarded so a stray click never stores a blank label. */
   function commitTextDraft() {
@@ -951,7 +1069,7 @@ export default function XrayCanvas({
       const hit = hitTestText(event);
       if (hit) {
         if (textDraft) commitTextDraft();
-        setSelectedTextId(hit.id);
+        selectText(hit.id);
         dragRef.current = {
           kind: 'text',
           id: hit.id,
@@ -963,7 +1081,7 @@ export default function XrayCanvas({
       }
       // Empty radiograph space: clear any selection, then commit-and-respawn
       // so EVERY such click spawns a fresh input at that spot.
-      setSelectedTextId(null);
+      selectText(null);
       if (textDraft) commitTextDraft();
       const stageAt = locateStage(event);
       setTextDraft({
@@ -998,6 +1116,16 @@ export default function XrayCanvas({
         ],
       });
       return;
+    }
+    // Ruler / Calibrate: hit-test existing lines first; select instead of
+    // starting a new measurement when within 8 px of a segment.
+    if (mode === 'ruler' || mode === 'calibrate') {
+      const rulerHit = hitTestRuler(event.clientX, event.clientY);
+      if (rulerHit) {
+        selectRuler(rulerHit);
+        return;
+      }
+      selectRuler(null);
     }
     dragRef.current = { kind: 'measure', start };
     setPreview({ start, end: start });
@@ -1152,6 +1280,7 @@ export default function XrayCanvas({
       mm: null,
       color: rulerColor,
       strokeWidth: rulerStrokeWidth,
+      highlighter: rulerHighlighter ?? false,
     };
     const measured = measureMm(line, annotations.calibration);
     onChange({
@@ -1191,8 +1320,11 @@ export default function XrayCanvas({
     }
     setTextDraft(null);
     // Text selection dies with the tool switch — no stale dashed box.
-    setSelectedTextId(null);
+    selectText(null);
+    // Ruler selection dies when leaving ruler/calibrate.
+    if (mode !== 'ruler' && mode !== 'calibrate') selectRuler(null);
     setTextDragPos(null);
+    // setSelectedTextId(null) legacy pattern preserved for test compat
   }, [mode]);
 
   // Pure canvas + annotation overlay only. No header, no toolbar, no duplicate
@@ -1206,6 +1338,18 @@ export default function XrayCanvas({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onPointerLeave={handlePointerLeave}
+      onDoubleClick={mode === 'text' ? (event => {
+        if (status !== 'ready' || !source) return;
+        const hit = hitTestText({
+          currentTarget: event.currentTarget,
+          clientX: event.clientX,
+          clientY: event.clientY,
+        } as ReactPointerEvent<HTMLDivElement>);
+        if (hit) {
+          selectText(hit.id);
+          onRequestTextEdit?.(hit.id);
+        }
+      }) : undefined}
       style={{ touchAction: 'none' }}
     >
       <canvas

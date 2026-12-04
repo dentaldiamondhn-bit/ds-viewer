@@ -379,7 +379,7 @@ test('toolbar groups: Loupe sits with the pointer tools and - 100% + zoom works'
   );
   assert.ok(canvas.includes('scale(${zoom})'), 'XrayCanvas scales the radiograph with zoom');
   assert.ok(
-    canvas.includes('annotations.mmPerPixel, zoom, selectedTextId, textDragPos]'),
+    canvas.includes('annotations.mmPerPixel, zoom, selectedTextId, textDragPos, selectedRulerId]'),
     'overlay re-maps 1:1 after every zoom change',
   );
 });

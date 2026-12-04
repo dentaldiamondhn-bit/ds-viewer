@@ -427,7 +427,7 @@ test('loupe composites the annotation overlay and zoom keeps mapping 1:1', () =>
   has('drawImage(overlaySource'); // magnified crop composited over the radiograph
   has('while the loupe is up the pointer only pans'); // exclusivity guard
   has('scale(${zoom})'); // radiograph scales with the toolbar zoom
-  has('annotations.mmPerPixel, zoom, selectedTextId, textDragPos]'); // overlay re-maps after zoom + selection/drag changes
+  has('annotations.mmPerPixel, zoom, selectedTextId, textDragPos, selectedRulerId]'); // overlay re-maps after zoom + selection/drag changes
 });
 
 test('normaliseAnnotations rejects drawing strokes with invalid shape, strokeWidth or highlighter', () => {
@@ -658,6 +658,27 @@ test('RulerLine schema carries an optional highlighter flag', () => {
     annotations.includes("value.highlighter === undefined || typeof value.highlighter === 'boolean'"),
     'isRulerLine accepts absent or boolean highlighter',
   );
+});
+
+test('XrayCanvas: bidirectional selection, ruler hit-test and highlighter rendering', () => {
+  const src = readFileSync(new URL('../../components/editor/XrayCanvas.tsx', import.meta.url), 'utf8');
+  const has = (s: string) => assert.ok(src.includes(s), `should contain: ${s}`);
+  has('selectedTextId?: string | null');
+  has('selectedRulerId?: string | null');
+  has('onSelectText?:');
+  has('onSelectRuler?:');
+  has('onRequestTextEdit?:');
+  has('rulerHighlighter?: boolean');
+  has('function hitTestRuler(');
+  has('onRequestTextEdit?.(');
+  has('line.highlighter');
+  has('highlighter: rulerHighlighter ?? false'); // committed onto new rulers
+  has('onDoubleClick');
+  // highlighter segment keeps labels crisp: alpha restored before mm/tags
+  has('context2d.globalAlpha = 1;');
+  // local fallback so the read-only page keeps working
+  has('selectedTextIdProp ??');
+  has('selectedRulerIdProp ??');
 });
 
 test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
