@@ -182,15 +182,17 @@ test('X-ray editor magnifier loupe hovers without click and never blocks tools',
   assert.ok(canvas.includes('setMagnifierPos(end ?? null)'), 'loupe tracks the pointer on hover');
   assert.ok(canvas.includes('onPointerLeave'), 'loupe hides when the pointer leaves the canvas');
   assert.ok(canvas.includes('setMagnifierPos(null)'), 'loupe position cleared on pointer leave');
-  // Floating pill lives inside the black canvas stage, never in the toolbar row.
-  assert.ok(canvas.includes('top-3 left-3'), 'loupe settings pill floats at the canvas top-left');
-  assert.ok(canvas.includes('2.0×'), 'magnifier 2.0× rate present');
-  assert.ok(canvas.includes('3.0×'), 'magnifier 3.0× rate present');
-  assert.ok(canvas.includes('Small'), 'magnifier Small area present');
-  assert.ok(canvas.includes('Medium'), 'magnifier Medium area present');
-  assert.ok(canvas.includes('Large'), 'magnifier Large area present');
-  // The inline Rate/Area selects were removed from the top toolbar row.
-  assert.ok(!drawer.includes('<option value={2}>2.0×</option>'), 'toolbar row has no magnifier selects');
+  // Magnifier settings card now in EditorDrawer via DraggableFloatingCard (draggable, default top-3 left-3).
+  assert.ok(drawer.includes('DraggableFloatingCard'), 'magnifier card wrapped in draggable wrapper');
+  assert.ok(drawer.includes('isOpen={magnifierActive}'), 'magnifier card controlled by magnifierActive');
+  // Rate/Area selects moved to EditorDrawer Magnifier card.
+  assert.ok(drawer.includes('2.0×'), 'magnifier 2.0× rate present');
+  assert.ok(drawer.includes('3.0×'), 'magnifier 3.0× rate present');
+  assert.ok(drawer.includes('Small'), 'magnifier Small area present');
+  assert.ok(drawer.includes('Medium'), 'magnifier Medium area present');
+  assert.ok(drawer.includes('Large'), 'magnifier Large area present');
+  // The inline Rate/Area selects were removed from the top toolbar row (they're in the Magnifier card now).
+  assert.ok(!canvas.includes('<option value={2}>2.0×</option>'), 'toolbar row has no magnifier selects');
 });
 
 test('X-ray editor toolbar is a single fixed-height row that never wraps', () => {
@@ -211,17 +213,14 @@ test('X-ray editor pointer positions map 1:1 to the radiograph canvas', () => {
 
 test('Draw settings pill is a compact vertical palette in the left margin', () => {
   const drawer = source('../../components/cockpit/EditorDrawer.tsx');
-  // Vertical card anchored in the black left margin: stacks below the Loupe
-  // pill when it is showing, never overlapping the radiograph.
+  // Draggable card anchored in the black left margin: default top-3 left-3,
+  // wrapped in DraggableFloatingCard for free dragging.
   assert.ok(
     drawer.includes('flex flex-col gap-2 w-32 p-2.5'),
     'draw settings render as a compact vertical card',
   );
-  assert.ok(drawer.includes('left-3 z-[60]'), 'palette anchors to the black left margin');
-  assert.ok(
-    drawer.includes("magnifierActive ? 'top-14' : 'top-3'"),
-    'palette sits at top-3, or top-14 beneath the Loupe pill',
-  );
+  assert.ok(drawer.includes('DraggableFloatingCard'), 'draw card wrapped in draggable wrapper');
+  assert.ok(drawer.includes("isOpen={editorMode === 'draw'}"), 'draw card controlled by mode');
   assert.ok(drawer.includes('grid grid-cols-2 gap-1'), 'shape picker uses a 2-column grid');
   assert.ok(drawer.includes('grid grid-cols-4 gap-1'), 'width selector uses a 4-button row');
   assert.ok(drawer.includes('w-full rounded border'), 'highlighter toggle spans the card width');
@@ -235,27 +234,22 @@ test('Draw settings pill is a compact vertical palette in the left margin', () =
 test('Length ruler panel floats in the left margin during ruler and calibrate modes', () => {
   const drawer = source('../../components/cockpit/EditorDrawer.tsx');
   // Compact vertical card in the black left margin, styled like the Draw
-  // palette, shown for both ruler and calibrate modes.
+  // palette, shown for both ruler and calibrate modes (now draggable).
   assert.ok(
     drawer.includes("editorMode === 'ruler' || editorMode === 'calibrate'"),
     'panel renders in ruler and calibrate modes',
   );
-  assert.ok(
-    drawer.includes('flex flex-col gap-2 w-44 p-2.5'),
-    'length panel is a compact vertical card',
-  );
+  // DraggableFloatingCard provides the compact vertical card styling (w-32 for Draw/Text, Length adapts).
+  assert.ok(drawer.includes('DraggableFloatingCard'), 'length card wrapped in draggable wrapper');
+  assert.ok(drawer.includes("isOpen={editorMode === 'ruler' || editorMode === 'calibrate'}"), 'length card controlled by mode');
   assert.ok(drawer.includes('ds-glass ds-rim'), 'panel uses the glass styling');
   assert.ok(drawer.includes('backdrop-blur'), 'panel blurs the backdrop');
   assert.ok(drawer.includes('bg-black/60'), 'panel background is translucent black');
   assert.ok(drawer.includes('border-white/20'), 'panel rim matches the Loupe pill');
   assert.ok(drawer.includes('rounded-xl'), 'panel uses rounded-xl corners');
-  assert.ok(drawer.includes('left-3 z-[60]'), 'panel anchors to the black left margin');
-  assert.ok(
-    drawer.includes("magnifierActive ? 'top-14' : 'top-3'"),
-    'panel sits at top-3, or top-14 beneath the Loupe pill',
-  );
+  assert.ok(drawer.includes('flex flex-col gap-2'), 'card uses vertical layout');
   // Header, calibration readout and mode-aware hint.
-  assert.ok(drawer.includes('>Length<'), 'Length title present');
+  assert.ok(drawer.includes('title="Length"'), 'Length title present');
   assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'close button returns to pan mode');
   assert.ok(drawer.includes('Rate:'), 'live calibration readout present');
   assert.ok(drawer.includes('mm/px'), 'rate unit present');
@@ -307,12 +301,12 @@ test('Length panel shows real mm computed from ruler coordinates', () => {
 test('loupe, close buttons and strict one-tool-at-a-time exclusivity', () => {
   const drawer = source('../../components/cockpit/EditorDrawer.tsx');
   const canvas = source('../../components/editor/XrayCanvas.tsx');
-  // × close buttons on both floating cards.
-  assert.ok(drawer.includes('>Draw<'), 'Draw card has a header title');
-  assert.ok(drawer.includes('aria-label="Close Draw settings"'), 'Draw card has an upper-right ×');
-  assert.ok(canvas.includes('>Magnifier<'), 'Magnifier card has a header title');
-  assert.ok(canvas.includes('aria-label="Close Magnifier"'), 'Magnifier card has an upper-right ×');
-  assert.ok(canvas.includes('onMagnifierToggle()'), '× turns the loupe off (back to pan)');
+  // × close buttons on both floating cards (rendered via DraggableFloatingCard).
+  assert.ok(drawer.includes('title="Draw"'), 'Draw card has a header title');
+  assert.ok(drawer.includes('Close ${title} settings'), 'Draw card close button uses template literal');
+  assert.ok(drawer.includes('title="Magnifier"'), 'Magnifier card has a header title in EditorDrawer');
+  assert.ok(drawer.includes('Close ${title} settings'), 'Magnifier card close button uses template literal');
+  assert.ok(drawer.includes('onMagnifierToggle'), '× turns the loupe off (back to pan)');
   // Re-click toggles the active tool off.
   assert.ok(
     drawer.includes("const deselecting = next !== 'pan' && editorMode === next;"),
@@ -507,11 +501,12 @@ test('Text tool: mode, Group E order, settings card and canvas wiring', () => {
   for (let i = 1; i < order.length; i++) {
     assert.ok(order[i] > order[i - 1], 'Pan | Loupe | Draw | Text | Ruler | Calibrate | Clear order');
   }
-  // Floating Text settings card, styled like the Draw palette.
-  assert.ok(drawer.includes('>Text<'), 'Text card has a header title');
-  assert.ok(drawer.includes('aria-label="Close Text settings"'), 'Text card has an upper-right ×');
+  // Floating Text settings card, styled like the Draw palette (now draggable via DraggableFloatingCard).
+  assert.ok(drawer.includes('title="Text"'), 'Text card has a header title');
+  assert.ok(drawer.includes('Close ${title} settings'), 'Text card close button uses template literal');
   assert.ok(drawer.includes('aria-label="Text tool settings"'), 'Text card is labelled');
-  assert.ok(drawer.includes('left-3 top-3 z-[60]'), 'Text card pinned top-left above the overlay');
+  assert.ok(drawer.includes('DraggableFloatingCard'), 'Text card wrapped in draggable wrapper');
+  assert.ok(drawer.includes("isOpen={editorMode === 'text'}"), 'Text card controlled by mode');
   assert.ok(drawer.includes('[12, 16, 20, 28]'), 'font sizes 12 / 16 / 20 / 28');
   assert.ok(
     (drawer.match(/DRAW_COLORS\.map\(/g) ?? []).length >= 3,
@@ -699,22 +694,20 @@ test('Partition starts with only the active radiograph and empty drop slots', ()
 
 test('Magnifier × close button dismisses the loupe without dragging the stage', () => {
   const drawer = source('../../components/cockpit/EditorDrawer.tsx');
-  const canvas = source('../../components/editor/XrayCanvas.tsx');
-  // The floating Magnifier card renders inside XrayCanvas; the × must stop
-  // the stage pointerdown (which would otherwise capture the pointer and
-  // swallow the click) and toggle the loupe off.
-  const idx = canvas.indexOf('aria-label="Close Magnifier"');
+  // The floating Magnifier card now renders in EditorDrawer via DraggableFloatingCard;
+  // the × must stop the stage pointerdown and toggle the loupe off.
+  // DraggableFloatingCard uses template literal for aria-label: Close ${title} settings
+  assert.ok(drawer.includes('Close ${title} settings'), 'Magnifier card close button uses template literal');
+  const idx = drawer.indexOf('Close ${title} settings');
   assert.ok(idx >= 0, 'Magnifier card has an upper-right ×');
-  const block = canvas.slice(Math.max(0, idx - 500), idx + 500);
+  const block = drawer.slice(Math.max(0, idx - 500), idx + 500);
   assert.ok(block.includes('type="button"'), '× is type="button"');
   assert.ok(
-    block.includes('onPointerDown={event => event.stopPropagation()}'),
+    block.includes('onPointerDown={e => { e.stopPropagation(); }'),
     '× pointerdown never reaches the stage handlers',
   );
-  assert.ok(
-    /onClick=\{event => \{\s*event\.stopPropagation\(\);\s*onMagnifierToggle\(\);\s*\}\}/.test(block),
-    '× stops propagation and toggles the loupe off',
-  );
+  // Close button uses onClose prop which calls onMagnifierToggle and resets position
+  assert.ok(block.includes('onClick={onClose}') || block.includes('onClick={onClose}'), '× calls onClose handler');
   // The drawer's toggle handler clears magnifierActive (and returns to pan).
   assert.ok(
     /onMagnifierToggle=\{\(\) => \{\s*setMagnifierActive\(false\);/.test(drawer),
