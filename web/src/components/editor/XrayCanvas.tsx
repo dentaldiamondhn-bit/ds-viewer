@@ -21,6 +21,7 @@ import type {
   EnhancementPreset,
   ImageAnnotations,
   RulerLine,
+  TextAnnotation,
 } from '../../lib/ds-viewer/types.ts';
 import { sensorWindowDefaults, toneMapSensorFrame } from './sensorWindow.ts';
 
@@ -141,7 +142,10 @@ interface Source {
 type Drag =
   | { kind: 'pan'; clientX: number; clientY: number; panX: number; panY: number }
   | { kind: 'measure'; start: Point }
-  | { kind: 'draw' };
+  | { kind: 'draw' }
+  /** Text label repositioning: the grabbed label id plus the pointer's grab
+   *  offset from the label anchor, so it glides under the cursor. */
+  | { kind: 'text'; id: string; offsetX: number; offsetY: number };
 
 let lineSequence = 0;
 function nextLineId(): string {
@@ -253,6 +257,12 @@ export default function XrayCanvas({
   /** Last center-placement request nonce committed — guards against double
    *  commits when status/source flip after the request arrives. */
   const lastCenterTextNonceRef = useRef<string | null>(null);
+  /** Selected text label id — dashed highlight box on the overlay; survives
+   *  until the clinician clicks elsewhere or switches pointer tools. */
+  const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
+  /** Live drag position of the grabbed label (source px) — committed into
+   *  annotations.texts on pointerup so the move lands on the undo stack. */
+  const [textDragPos, setTextDragPos] = useState<{ id: string; x: number; y: number } | null>(null);
   /** Stage container size — drives the DOM loupe lens size (`lensPx`). */
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
 
@@ -732,16 +742,29 @@ export default function XrayCanvas({
     }
     // Text labels: the stored fontSize IS stage/screen pixels, so labels stay
     // WYSIWYG at any zoom; the anchor maps through sourceToStage like every
-    // other annotation (rotation + flips included).
+    // other annotation (rotation + flips included). A dragged label renders at
+    // its live position; the selected one gets a crisp dashed highlight box.
     for (const label of annotations.texts ?? []) {
-      const at = stageOf({ x: label.x, y: label.y });
+      const dragging = textDragPos && textDragPos.id === label.id;
+      const at = stageOf(dragging ? { x: textDragPos.x, y: textDragPos.y } : { x: label.x, y: label.y });
       context2d.font = `600 ${label.fontSize}px ui-sans-serif, system-ui, sans-serif`;
       context2d.textBaseline = 'top';
       context2d.textAlign = 'left';
       context2d.fillStyle = label.color;
       context2d.fillText(label.text, at.x, at.y);
+      if (selectedTextId === label.id) {
+        const width = context2d.measureText(label.text).width;
+        context2d.save();
+        context2d.setLineDash([4, 3]);
+        context2d.strokeStyle = '#38bdf8';
+        context2d.lineWidth = 1;
+        context2d.shadowColor = 'transparent';
+        context2d.shadowBlur = 0;
+        context2d.strokeRect(at.x - 3, at.y - 3, width + 6, label.fontSize + 6);
+        context2d.restore();
+      }
     }
-  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, flipH, flipV, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.texts, annotations.mmPerPixel, zoom]);
+  }, [source, status, turns, stageSize, annotations.rulerLines, annotations.calibration, preview, mode, annotations.drawings, strokeVersion, flipH, flipV, drawShape, drawColor, drawStrokeWidth, drawHighlighter, rulerColor, rulerStrokeWidth, annotations.diagnosisMarkers, annotations.texts, annotations.mmPerPixel, zoom, selectedTextId, textDragPos]);
 
   // Keep the annotation overlay's drawing buffer matched to the full stage
   // container (the overlay is inset-0), so stage coords from sourceToStage
@@ -822,6 +845,47 @@ export default function XrayCanvas({
     return clampPoint({ x: sx * canvas.width, y: sy * canvas.height }, canvas.width, canvas.height);
   }
 
+  /** Hit-test the pointer (stage coords) against every placed label's
+   *  bounding box — measured with the real canvas text metrics so the box
+   *  matches the WYSIWYG rendering exactly (same font as the overlay). */
+  function hitTestText(event: ReactPointerEvent<HTMLDivElement>): TextAnnotation | null {
+    const canvas = canvasRef.current;
+    const stage = stageRef.current;
+    const overlay = overlayRef.current;
+    if (!canvas || !stage || !overlay || !source) return null;
+    const ctx = overlay.getContext('2d');
+    if (!ctx) return null;
+    const pointer = locateStage(event);
+    if (!pointer) return null;
+    const cRect = canvas.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    for (const item of annotations.texts ?? []) {
+      const at = sourceToStage(
+        item.x,
+        item.y,
+        source.width,
+        source.height,
+        turns,
+        cRect,
+        stageRect,
+        flipH,
+        flipV,
+      );
+      ctx.font = `600 ${item.fontSize}px ui-sans-serif, system-ui, sans-serif`;
+      const width = ctx.measureText(item.text).width;
+      const pad = 3;
+      if (
+        pointer.stageX >= at.x - pad &&
+        pointer.stageX <= at.x + width + pad &&
+        pointer.stageY >= at.y - pad &&
+        pointer.stageY <= at.y + item.fontSize + pad
+      ) {
+        return item;
+      }
+    }
+    return null;
+  }
+
   /** Commit the open text draft (Enter or blur) into annotations.texts —
    *  empty drafts are discarded so a stray click never stores a blank label. */
   function commitTextDraft() {
@@ -882,9 +946,24 @@ export default function XrayCanvas({
     const start = locate(event);
     if (!start) return;
     if (mode === 'text') {
-      // Commit-and-respawn: a click while a draft is open stores the previous
-      // label first, so EVERY click inside the radiograph spawns a fresh input
-      // at that spot (batched — setTextDraft(null) then the new draft wins).
+      // Hit-test FIRST: clicking an existing label selects and grabs it for
+      // dragging instead of spawning a brand-new input on top of it.
+      const hit = hitTestText(event);
+      if (hit) {
+        if (textDraft) commitTextDraft();
+        setSelectedTextId(hit.id);
+        dragRef.current = {
+          kind: 'text',
+          id: hit.id,
+          offsetX: hit.x - start.x,
+          offsetY: hit.y - start.y,
+        };
+        setTextDragPos({ id: hit.id, x: hit.x, y: hit.y });
+        return;
+      }
+      // Empty radiograph space: clear any selection, then commit-and-respawn
+      // so EVERY such click spawns a fresh input at that spot.
+      setSelectedTextId(null);
       if (textDraft) commitTextDraft();
       const stageAt = locateStage(event);
       setTextDraft({
@@ -943,6 +1022,17 @@ export default function XrayCanvas({
     }
     const drag = dragRef.current;
     if (!drag) return;
+    if (drag.kind === 'text') {
+      // Live reposition: glide the grabbed label under the cursor, clamped
+      // inside the bitmap bounds; committed on pointerup (undo history).
+      const point = locate(event);
+      if (point) {
+        const x = Math.max(0, Math.min((source?.width ?? 1) - 1, point.x + drag.offsetX));
+        const y = Math.max(0, Math.min((source?.height ?? 1) - 1, point.y + drag.offsetY));
+        setTextDragPos({ id: drag.id, x, y });
+      }
+      return;
+    }
     if (drag.kind === 'pan') {
       onPanChange({
         x: drag.panX + event.clientX - drag.clientX,
@@ -1025,6 +1115,23 @@ export default function XrayCanvas({
       }
       return;
     }
+    if (drag?.kind === 'text') {
+      // Commit the dragged label's final anchor through onChange — the
+      // drawer's onChange pushes the pre-move snapshot onto the undo stack.
+      const pos = textDragPos;
+      const current = (annotations.texts ?? []).find(t => t.id === drag.id);
+      setTextDragPos(null);
+      if (pos && current && (current.x !== pos.x || current.y !== pos.y)) {
+        onChange({
+          ...annotations,
+          texts: (annotations.texts ?? []).map(t =>
+            t.id === drag.id ? { ...t, x: pos.x, y: pos.y } : t,
+          ),
+        });
+      }
+      // Selection (dashed box) stays until clicking elsewhere / mode switch.
+      return;
+    }
     if (!drag || drag.kind !== 'measure') {
       setPreview(null);
       return;
@@ -1055,6 +1162,7 @@ export default function XrayCanvas({
 
   function handlePointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
     dragRef.current = null;
+    setTextDragPos(null);
     if (activeStrokeRef.current || shapeDragRef.current) {
       activeStrokeRef.current = null;
       shapeDragRef.current = null;
@@ -1082,6 +1190,9 @@ export default function XrayCanvas({
       setStrokeVersion((v) => v + 1);
     }
     setTextDraft(null);
+    // Text selection dies with the tool switch — no stale dashed box.
+    setSelectedTextId(null);
+    setTextDragPos(null);
   }, [mode]);
 
   // Pure canvas + annotation overlay only. No header, no toolbar, no duplicate
@@ -1179,7 +1290,11 @@ export default function XrayCanvas({
             <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">Magnifier</h3>
             <button
               type="button"
-              onClick={() => onMagnifierToggle()}
+              onPointerDown={event => event.stopPropagation()}
+              onClick={event => {
+                event.stopPropagation();
+                onMagnifierToggle();
+              }}
               aria-label="Close Magnifier"
               className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
               ×

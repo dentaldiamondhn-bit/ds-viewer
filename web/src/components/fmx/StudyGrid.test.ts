@@ -379,7 +379,7 @@ test('toolbar groups: Loupe sits with the pointer tools and - 100% + zoom works'
   );
   assert.ok(canvas.includes('scale(${zoom})'), 'XrayCanvas scales the radiograph with zoom');
   assert.ok(
-    canvas.includes('annotations.mmPerPixel, zoom]'),
+    canvas.includes('annotations.mmPerPixel, zoom, selectedTextId, textDragPos]'),
     'overlay re-maps 1:1 after every zoom change',
   );
 });
@@ -671,4 +671,53 @@ test('Partition and Relocation menus close on outside pointerdown and Escape', (
     'listener cleaned up on close',
   );
   assert.ok(drawer.includes("event.key === 'Escape'"), 'Escape closes the menus');
+});
+
+test('Partition starts with only the active radiograph and empty drop slots', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  // Pane 0 = the current radiograph; every other slot starts null so the
+  // clinician picks comparison images intentionally (drag / Photo List).
+  assert.ok(
+    drawer.includes('while (next.length < length) next.push(null);'),
+    'remaining slots are filled with null drop zones',
+  );
+  assert.ok(
+    !drawer.includes('next.push(img.imageId)'),
+    'no auto-backfill with the next study radiographs',
+  );
+  assert.ok(
+    !drawer.includes('partitionSlots.slice(1)'),
+    'no carry-over of previous slot assignments',
+  );
+  // The blue selection halo must only appear in split views (2x1 / 2x2) —
+  // a lone 1x1 viewport gets no ring around the stage.
+  assert.ok(
+    drawer.includes("isActivePane && partitionView !== '1x1' ? 'ring-2 ring-sky-400'"),
+    'ring-2 ring-sky-400 gated to non-1x1 partition views',
+  );
+});
+
+test('Magnifier × close button dismisses the loupe without dragging the stage', () => {
+  const drawer = source('../../components/cockpit/EditorDrawer.tsx');
+  const canvas = source('../../components/editor/XrayCanvas.tsx');
+  // The floating Magnifier card renders inside XrayCanvas; the × must stop
+  // the stage pointerdown (which would otherwise capture the pointer and
+  // swallow the click) and toggle the loupe off.
+  const idx = canvas.indexOf('aria-label="Close Magnifier"');
+  assert.ok(idx >= 0, 'Magnifier card has an upper-right ×');
+  const block = canvas.slice(Math.max(0, idx - 500), idx + 500);
+  assert.ok(block.includes('type="button"'), '× is type="button"');
+  assert.ok(
+    block.includes('onPointerDown={event => event.stopPropagation()}'),
+    '× pointerdown never reaches the stage handlers',
+  );
+  assert.ok(
+    /onClick=\{event => \{\s*event\.stopPropagation\(\);\s*onMagnifierToggle\(\);\s*\}\}/.test(block),
+    '× stops propagation and toggles the loupe off',
+  );
+  // The drawer's toggle handler clears magnifierActive (and returns to pan).
+  assert.ok(
+    /onMagnifierToggle=\{\(\) => \{\s*setMagnifierActive\(false\);/.test(drawer),
+    'onMagnifierToggle sets magnifierActive to false',
+  );
 });

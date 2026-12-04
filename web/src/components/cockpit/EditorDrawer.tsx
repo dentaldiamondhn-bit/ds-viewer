@@ -515,28 +515,13 @@ export default function EditorDrawer({
     setMessage('Text label added.');
   }
 
-  /** Split the stage into 1 / 2 / 4 panes. Pane 0 keeps the active radiograph;
-   *  the rest hold their current assignments, then backfill with the next
-   *  images in mount order, then empty black drop zones when the study has
-   *  fewer radiographs (matching legacy DSViewerImage). */
+  /** Split the stage into 1 / 2 / 4 panes. Pane 0 keeps the active
+   *  radiograph; every other slot starts as an empty black drop zone
+   *  (`null`) so the clinician chooses comparison radiographs intentionally
+   *  — by dragging from the Photo List or clicking one into the active pane. */
   function choosePartition(view: '1x1' | '2x1' | '2x2') {
     const length = view === '1x1' ? 1 : view === '2x1' ? 2 : 4;
     const next: (string | null)[] = [activeImageId];
-    const used = new Set<string>([activeImageId]);
-    for (const id of partitionSlots.slice(1)) {
-      if (next.length >= length) break;
-      if (id && !used.has(id) && studyImages.some(img => img.imageId === id)) {
-        next.push(id);
-        used.add(id);
-      }
-    }
-    for (const img of sortedImages) {
-      if (next.length >= length) break;
-      if (!used.has(img.imageId)) {
-        next.push(img.imageId);
-        used.add(img.imageId);
-      }
-    }
     while (next.length < length) next.push(null);
     setPartitionSlots(next);
     setActivePaneIndex(0);
@@ -975,7 +960,9 @@ export default function EditorDrawer({
                         setActivePaneIndex(paneIndex);
                       }}
                       className={`relative min-h-0 min-w-0 overflow-hidden rounded-lg ${
-                        isActivePane ? 'ring-2 ring-sky-400' : 'ring-1 ring-white/10'
+                        // The blue selection halo only makes sense comparing
+                        // panes — a lone 1x1 viewport stays un-ringed.
+                        isActivePane && partitionView !== '1x1' ? 'ring-2 ring-sky-400' : 'ring-1 ring-white/10'
                       }`}>
                       {isActivePane ? (
               <XrayCanvas

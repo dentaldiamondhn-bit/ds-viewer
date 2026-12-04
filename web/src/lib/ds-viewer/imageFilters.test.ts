@@ -427,7 +427,7 @@ test('loupe composites the annotation overlay and zoom keeps mapping 1:1', () =>
   has('drawImage(overlaySource'); // magnified crop composited over the radiograph
   has('while the loupe is up the pointer only pans'); // exclusivity guard
   has('scale(${zoom})'); // radiograph scales with the toolbar zoom
-  has('annotations.mmPerPixel, zoom]'); // overlay re-maps after zoom
+  has('annotations.mmPerPixel, zoom, selectedTextId, textDragPos]'); // overlay re-maps after zoom + selection/drag changes
 });
 
 test('normaliseAnnotations rejects drawing strokes with invalid shape, strokeWidth or highlighter', () => {
@@ -647,4 +647,34 @@ test('XrayCanvas text input is isolated from the canvas pointer handlers', () =>
   has('lastCenterTextNonceRef');
   has('Math.round(source.width / 2)');
   has('Math.round(source.height / 2)');
+});
+
+test('XrayCanvas text labels are hit-testable, highlighted and draggable', () => {
+  const source = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  const has = (snippet: string) =>
+    assert.ok(source.includes(snippet), `XrayCanvas.tsx should contain: ${snippet}`);
+  // Hit-testing: a text-mode pointerdown measures every existing label with
+  // the real canvas text metrics before deciding to spawn a new input.
+  has('function hitTestText(');
+  has('ctx.measureText(item.text).width');
+  has('hitTestText(event)');
+  // Selection state + dashed highlight box drawn on the overlay canvas.
+  has('setSelectedTextId(');
+  has('selectedTextId');
+  has('setLineDash(');
+  has('strokeRect(');
+  // Drag: pointerdown on a label starts a text drag with its grab offset;
+  // pointermove repositions live (clamped to the bitmap), pointerup commits
+  // through onChange so the move lands on the Undo/Redo history stack.
+  has("kind: 'text'");
+  has('drag.kind === \'text\'');
+  has('clampPoint(');
+  has('setTextDragPos(');
+  has('drag?.kind === \'text\'');
+  has('texts: (annotations.texts ?? []).map(');
+  // Selection clears when the pointer tool changes (mode-watch effect).
+  has('setSelectedTextId(null)');
 });
