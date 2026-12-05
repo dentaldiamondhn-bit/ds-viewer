@@ -24,8 +24,8 @@ test('manifest describes an installable DS Viewer app with an SVG icon', () => {
 test('service worker caches only the shell and handles updates', () => {
   const worker = source('../../../public/sw.js');
 
-  // Bumped to v2 to force updates on mobile/tablet clients with broken v1 workers
-  assert.match(worker, /const CACHE_NAME = 'ds-viewer-shell-v2'/);
+  // Bumped to v3 to force updates on mobile/tablet clients with broken v2 workers
+  assert.match(worker, /const CACHE_NAME = 'ds-viewer-shell-v3'/);
   assert.match(
     worker,
     /addAll\(\['\/', '\/sign-in', '\/manifest\.json', '\/icon\.svg'\]\)/,
@@ -49,8 +49,8 @@ test('service worker bypasses Clerk auth handshakes and auth routes', () => {
   assert.match(worker, /__clerk_handshake/);
   assert.match(worker, /__clerk_db_jwt/);
 
-  // Early return for Clerk auth handshakes
-  assert.match(worker, /if\s*\(\s*isClerkAuthHandshake\(url\)\s*\)\s*\{\s*return\s*;\s*\}/);
+  // Early return for Clerk auth handshakes AND navigation requests
+  assert.match(worker, /if\s*\(\s*isClerkAuthHandshake\(url\)\s*\|\|\s*request\.mode\s*===\s*['"]navigate['"]\s*\)\s*\{\s*return\s*;\s*\}/);
 
   // Also bypasses sign-in, sign-up, and API routes
   assert.match(worker, /pathname\.startsWith\(\s*['"]\/sign-in['"]\s*\)/);

@@ -1,7 +1,7 @@
 // DS Viewer app-shell worker. It never touches authenticated data, remote
 // origins or non-GET requests: the viewer owns its own image and metadata caches.
-// Bumped to v2 to force updates on mobile/tablet clients with broken v1 workers.
-const CACHE_NAME = 'ds-viewer-shell-v2';
+// Bumped to v3 to force updates on mobile/tablet clients with broken v2 workers.
+const CACHE_NAME = 'ds-viewer-shell-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -93,22 +93,16 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
-  // CRITICAL: Never intercept Clerk auth handshakes or auth-related routes.
-  // These must go directly to the network to avoid ERR_FAILED on mobile/tablet PWA.
-  if (isClerkAuthHandshake(url)) {
+  // CRITICAL: Never intercept Clerk auth handshakes, auth-related routes,
+  // or navigation requests. These must go directly to the network to avoid
+  // ERR_FAILED on mobile/tablet PWA.
+  if (isClerkAuthHandshake(url) || request.mode === 'navigate') {
     return;
   }
 
-  const isNavigation = request.mode === 'navigate';
-  if (!isNavigation && !isStaticAsset(url.pathname)) return;
-
-  if (isNavigation && !isShellPage(url.pathname)) {
-    // Signed-in pages stay live; only the public shell is available offline.
-    event.respondWith(fetch(request).catch(navigationFallback));
-    return;
-  }
+  if (!isStaticAsset(url.pathname)) return;
 
   event.respondWith(
-    cacheFirst(request).catch(() => (isNavigation ? navigationFallback() : Response.error())),
+    cacheFirst(request).catch(() => Response.error()),
   );
 });
