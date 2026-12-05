@@ -118,6 +118,128 @@ function DropdownIcon({ name }: { name: string }) {
   }
 }
 
+/** Draggable floating card wrapper — shared by Magnifier, Draw, Text, Length. */
+function DraggableFloatingCard({
+  isOpen,
+  onClose,
+  title,
+  children,
+  id,
+  initialPos = { x: 12, y: 12 },
+  cardPositions,
+  setCardPositions,
+  stageContainerRef,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+  id: string;
+  initialPos?: { x: number; y: number };
+  cardPositions: Record<string, { x: number; y: number }>;
+  setCardPositions: React.Dispatch<React.SetStateAction<Record<string, { x: number; y: number }>>>;
+  stageContainerRef: React.RefObject<HTMLDivElement | null>;
+}): React.ReactElement | null {
+  if (!isOpen) return null;
+  const pos = cardPositions[id] ?? initialPos;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const dragOriginRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+    stageWidth: number;
+    stageHeight: number;
+    cardWidth: number;
+    cardHeight: number;
+  } | null>(null);
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('button')) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const cardEl = cardRef.current;
+    const stageEl = stageContainerRef.current;
+    if (!cardEl || !stageEl) return;
+
+    const cardRect = cardEl.getBoundingClientRect();
+    const stageRect = stageEl.getBoundingClientRect();
+
+    dragOriginRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: pos.x,
+      originY: pos.y,
+      stageWidth: stageRect.width,
+      stageHeight: stageRect.height,
+      cardWidth: cardRect.width,
+      cardHeight: cardRect.height,
+    };
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      const origin = dragOriginRef.current;
+      if (!origin) return;
+
+      const nextX = Math.max(0, Math.min(
+        origin.originX + (ev.clientX - origin.startClientX),
+        Math.max(0, origin.stageWidth - origin.cardWidth)
+      ));
+      const nextY = Math.max(0, Math.min(
+        origin.originY + (ev.clientY - origin.startClientY),
+        Math.max(0, origin.stageHeight - origin.cardHeight)
+      ));
+
+      setCardPositions(prev => ({ ...prev, [id]: { x: nextX, y: nextY } }));
+    };
+
+    const handlePointerUp = () => {
+      dragOriginRef.current = null;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+  };
+
+  const handleHeaderDoubleClick = () => {
+    setCardPositions(prev => ({ ...prev, [id]: initialPos }));
+  };
+
+  return (
+    <div
+      ref={cardRef}
+      onPointerDown={e => e.stopPropagation()}
+      className="ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl z-[60] absolute"
+      style={{ left: pos.x, top: pos.y }}>
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        onDoubleClick={handleHeaderDoubleClick}
+        className="flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing select-none px-1 pb-1 touch-none"
+        data-drag-handle="true">
+        <div className="flex items-center gap-1">
+          <span className="text-clinical-muted select-none">⋮⋮</span>
+          <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">{title}</h3>
+        </div>
+        <button
+          type="button"
+          onPointerDown={e => e.stopPropagation()}
+          onClick={onClose}
+          aria-label={`Close ${title} settings`}
+          className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
+          ×
+        </button>
+      </div>
+      <div className="flex-1 min-w-0">{children}</div>
+    </div>
+  );
+}
+
 export interface EditorDrawerProps {
   image: ClinicImage;
   studyImages: ClinicImage[];
@@ -191,6 +313,7 @@ export default function EditorDrawer({
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
   const [selectedRulerId, setSelectedRulerId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [editingTextDraft, setEditingTextDraft] = useState('');
   const [rulerHighlighter, setRulerHighlighter] = useState(false);
   // Text card direct input — "Add Text" drops the typed label at the active
   // radiograph's center through a one-shot XrayCanvas request (the drawer
@@ -235,6 +358,7 @@ export default function EditorDrawer({
     if (editorMode !== 'text') {
       setSelectedTextId(null);
       setEditingTextId(null);
+      setEditingTextDraft('');
     }
     if (editorMode !== 'ruler' && editorMode !== 'calibrate') {
       setSelectedRulerId(null);
@@ -579,123 +703,6 @@ export default function EditorDrawer({
         ? 'grid-cols-2 grid-rows-1'
         : 'grid-cols-2 grid-rows-2';
 
-  /** Draggable floating card wrapper — shared by Magnifier, Draw, Text, Length. */
-  function DraggableFloatingCard({
-    isOpen,
-    onClose,
-    title,
-    children,
-    id,
-    initialPos = { x: 12, y: 12 },
-  }: {
-    isOpen: boolean;
-    onClose: () => void;
-    title: string;
-    children: React.ReactNode;
-    id: string;
-    initialPos?: { x: number; y: number };
-  }) {
-    if (!isOpen) return null;
-    const pos = cardPositions[id] ?? initialPos;
-    const cardRef = useRef<HTMLDivElement>(null);
-    const dragOriginRef = useRef<{
-      startClientX: number;
-      startClientY: number;
-      originX: number;
-      originY: number;
-      stageWidth: number;
-      stageHeight: number;
-      cardWidth: number;
-      cardHeight: number;
-    } | null>(null);
-
-    const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-      // Don't start drag if clicking the close button or other interactive elements
-      const target = e.target as HTMLElement;
-      if (target.closest('button')) return;
-      
-      e.preventDefault();
-      e.stopPropagation();
-      
-      const cardEl = cardRef.current;
-      const stageEl = stageContainerRef.current;
-      if (!cardEl || !stageEl) return;
-
-      const cardRect = cardEl.getBoundingClientRect();
-      const stageRect = stageEl.getBoundingClientRect();
-      
-      dragOriginRef.current = {
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        originX: pos.x,
-        originY: pos.y,
-        stageWidth: stageRect.width,
-        stageHeight: stageRect.height,
-        cardWidth: cardRect.width,
-        cardHeight: cardRect.height,
-      };
-
-      const handlePointerMove = (ev: PointerEvent) => {
-        const origin = dragOriginRef.current;
-        if (!origin) return;
-        
-        const nextX = Math.max(0, Math.min(
-          origin.originX + (ev.clientX - origin.startClientX),
-          Math.max(0, origin.stageWidth - origin.cardWidth)
-        ));
-        const nextY = Math.max(0, Math.min(
-          origin.originY + (ev.clientY - origin.startClientY),
-          Math.max(0, origin.stageHeight - origin.cardHeight)
-        ));
-        
-        setCardPositions(prev => ({ ...prev, [id]: { x: nextX, y: nextY } }));
-      };
-
-      const handlePointerUp = () => {
-        dragOriginRef.current = null;
-        window.removeEventListener('pointermove', handlePointerMove);
-        window.removeEventListener('pointerup', handlePointerUp);
-        window.removeEventListener('pointercancel', handlePointerUp);
-      };
-
-      window.addEventListener('pointermove', handlePointerMove);
-      window.addEventListener('pointerup', handlePointerUp);
-      window.addEventListener('pointercancel', handlePointerUp);
-    };
-
-    const handleHeaderDoubleClick = () => {
-      setCardPositions(prev => ({ ...prev, [id]: initialPos }));
-    };
-
-    return (
-      <div
-        ref={cardRef}
-        onPointerDown={e => e.stopPropagation()}
-        className="ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl z-[60] absolute"
-        style={{ left: pos.x, top: pos.y }}>
-        <div
-          onPointerDown={handleHeaderPointerDown}
-          onDoubleClick={handleHeaderDoubleClick}
-          className="flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing select-none px-1 pb-1 touch-none"
-          data-drag-handle="true">
-          <div className="flex items-center gap-1">
-            <span className="text-clinical-muted select-none">⋮⋮</span>
-            <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">{title}</h3>
-          </div>
-          <button
-            type="button"
-            onPointerDown={e => e.stopPropagation()}
-            onClick={onClose}
-            aria-label={`Close ${title} settings`}
-            className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
-            ×
-          </button>
-        </div>
-        <div className="flex-1 min-w-0">{children}</div>
-      </div>
-    );
-  }
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
@@ -704,7 +711,7 @@ export default function EditorDrawer({
       aria-label={`X-ray editor: ${activeImage.imageId}`}>
       <div
         className="ds-glass ds-rim w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3">
+        <div className="flex flex-nowrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3 h-9 shrink-0">
           <div>
             <h2 className="text-sm font-semibold text-clinical-ink">X-ray editor</h2>
             <p className="ds-floating-label">
@@ -1260,7 +1267,10 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, magnifier: { x: 12, y: 12 } }));
                 }}
                 title="Magnifier"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div className="flex items-center gap-1">
                   <select
                     value={String(magnifierRate)}
@@ -1289,7 +1299,10 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, draw: { x: 12, y: 12 } }));
                 }}
                 title="Draw"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div aria-label="Draw tool settings">
 
                   {/* Shape — compact 2-column grid */}
@@ -1382,7 +1395,10 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, text: { x: 12, y: 12 } }));
                 }}
                 title="Text"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div aria-label="Text tool settings">
 
                   {/* Direct input — type a label, Add Text (or Enter) drops
@@ -1532,19 +1548,26 @@ export default function EditorDrawer({
                                 <div className="space-y-1">
                                   <input
                                     type="text"
-                                    defaultValue={item.text}
+                                    value={editingTextDraft}
+                                    onChange={event => setEditingTextDraft(event.target.value)}
                                     onKeyDown={event => {
                                       if (event.key === 'Enter') {
                                         event.preventDefault();
-                                        onChange({
-                                          ...annotations,
-                                          texts: annotations.texts.map(t =>
-                                            t.id === item.id ? { ...t, text: event.currentTarget.value } : t,
-                                          ),
-                                        });
+                                        event.stopPropagation();
+                                        const value = editingTextDraft.trim();
+                                        if (value) {
+                                          onChange({
+                                            ...annotations,
+                                            texts: annotations.texts.map(t =>
+                                              t.id === item.id ? { ...t, text: value } : t,
+                                            ),
+                                          });
+                                        }
                                         setEditingTextId(null);
+                                        setEditingTextDraft('');
                                       } else if (event.key === 'Escape') {
                                         setEditingTextId(null);
+                                        setEditingTextDraft('');
                                       }
                                     }}
                                     className="w-full rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none focus:ring-1 focus:ring-clinical-accent"
@@ -1552,7 +1575,20 @@ export default function EditorDrawer({
                                   />
                                   <button
                                     type="button"
-                                    onClick={() => setEditingTextId(null)}
+                                    onMouseDown={event => event.preventDefault()}
+                                    onClick={() => {
+                                      const value = editingTextDraft.trim();
+                                      if (value) {
+                                        onChange({
+                                          ...annotations,
+                                          texts: annotations.texts.map(t =>
+                                            t.id === item.id ? { ...t, text: value } : t,
+                                          ),
+                                        });
+                                      }
+                                      setEditingTextId(null);
+                                      setEditingTextDraft('');
+                                    }}
                                     className="w-full rounded border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-0.5 text-[0.6rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
                                     Save
                                   </button>
@@ -1573,6 +1609,7 @@ export default function EditorDrawer({
                                       type="button"
                                       onClick={event => {
                                         event.stopPropagation();
+                                        setEditingTextDraft(item.text);
                                         setEditingTextId(item.id);
                                       }}
                                       aria-label={`Edit label ${item.text}`}
@@ -1589,7 +1626,10 @@ export default function EditorDrawer({
                                           texts: annotations.texts.filter(t => t.id !== item.id),
                                         });
                                         if (selectedTextId === item.id) setSelectedTextId(null);
-                                        if (editingTextId === item.id) setEditingTextId(null);
+                                        if (editingTextId === item.id) {
+                                            setEditingTextId(null);
+                                            setEditingTextDraft('');
+                                          }
                                       }}
                                       aria-label={`Delete label ${item.text}`}
                                       className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400"
@@ -1617,7 +1657,10 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, length: { x: 12, y: 12 } }));
                 }}
                 title="Length"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div aria-label="Length ruler measurements">
 
                   {/* Calibration readout + mode-aware tip */}
