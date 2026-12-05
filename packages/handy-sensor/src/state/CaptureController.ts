@@ -307,6 +307,24 @@ export class CaptureController implements SensorTransport {
     return { mean, bad };
   }
 
+  private async sampleTrigger(signal?: AbortSignal): Promise<TriggerSample | undefined> {
+    throwIfAborted(signal);
+    await this.outEcho(CMD_B7, signal);
+    const ready = await this.transport.vendorIn(CMD_B8, 1, 1);
+    if (ready[0] === 0 || ready[0] === undefined) {
+      await this.delay(this.triggerPollDelayMs, signal);
+      return undefined;
+    }
+    await this.vendorOut(CMD_B5, Uint8Array.of(0));
+    const payload = await this.transport.bulkInByteCount(
+      this.triggerSampleBytes,
+      signal,
+      this.triggerWaitTimeoutMs,
+    );
+    await this.echoIn(CMD_B5, signal);
+    return this.measureTrigger(payload, signal);
+  }
+
   /**
    * `0xb5` blocks on the bulk-IN pipe until X-ray flux arrives, so a dark
    * baseline cannot be sampled with that command. Reset to the configured
@@ -348,69 +366,65 @@ export class CaptureController implements SensorTransport {
       if (!reusable) throw new Error(`cannot arm from ${this.currentState}`);
       this.currentState = 'armed';
 
-      // 0xb5 starts integration (sensor begins accumulating X-ray photons).
-      // We send it ONCE at the start, then poll 0xb8 (2 bytes = 16-bit ADC)
-      // to get live signal readings until hardware trigger threshold is exceeded.
-      await this.outEcho(CMD_B5, signal);
-
+      // 0xb5 blocks until X-ray flux arrives. Bound that wait to the clinical
+      // window and forward an operator Cancel into the same abort signal.
       const wait = new AbortController();
       const forwardAbort = () => wait.abort();
       if (signal.aborted) wait.abort();
       else signal.addEventListener('abort', forwardAbort, { once: true });
       const waitTimer = setTimeout(() => wait.abort(), this.triggerWaitTimeoutMs);
-
+      // Keep the last known reading so even a gated 0xb8 poll (which returns
+      // no 0xb5 packet) emits a heartbeat the UI can display.
       let lastSignal = 0;
       let lastBad = 0;
       let peakSignal = 0;
-
       try {
         for (let poll = 0; poll < this.maxTriggerPolls; poll += 1) {
           throwIfAborted(wait.signal);
-
-          // Poll 0xb8 for 16-bit live ADC reading (2 bytes = 16-bit unsigned)
-          const adcBytes = await this.transport.vendorIn(CMD_B8, 0, 2);
-          const adcValue = (adcBytes[1] << 8) | adcBytes[0]; // little-endian 16-bit
-          lastSignal = adcValue;
-          peakSignal = Math.max(peakSignal, adcValue);
-
-          // Initialize baseline from first reading if not yet measured
-          if (!this.baselineMeasured) {
-            this.triggerBaseline = adcValue;
+          const sample = await this.sampleTrigger(wait.signal);
+          if (sample) {
+            lastSignal = sample.mean;
+            lastBad = sample.bad;
+            peakSignal = Math.max(peakSignal, sample.mean);
+          }
+          if (sample && !this.baselineMeasured) {
+            // The first returned packet is the resting sensor state. A 0xb8
+            // gate alone cannot distinguish dark from exposure, so learn this
+            // mean once and require a real rise before capturing.
+            this.triggerBaseline = sample.mean;
             this.baselineMeasured = true;
             this.baseline = {
-              baseline: adcValue,
-              signal: adcValue,
-              bad: 0,
-              cycles: Object.freeze([{ mean: adcValue, bad: 0 }]),
+              baseline: sample.mean,
+              signal: sample.mean,
+              bad: sample.bad,
+              cycles: Object.freeze([{ ...sample }]),
               calibratedAt: Date.now(),
             };
           }
-
-          // Trigger on ADC delta: (current - baseline) >= sensitivity threshold
-          const delta = adcValue - this.triggerBaseline;
-          const triggered = delta >= this.triggerMargin && adcValue > this.triggerBaseline;
-
-          // Update telemetry with live ADC readings
+          const triggered =
+            sample !== undefined &&
+            this.baselineMeasured &&
+            sample.bad <= TRIGGER_BAD_LIMIT &&
+            sample.mean > this.triggerBaseline + this.triggerMargin;
           this.notifyTriggerTelemetry({
             phase: 'armed',
             baseline: this.baselineMeasured ? this.triggerBaseline : null,
-            signal: adcValue,
+            signal: lastSignal,
             peakSignal,
-            bad: 0,
+            bad: lastBad,
             margin: this.triggerMargin,
             triggered,
             cycle: poll + 1,
           });
-
           if (triggered) {
             this.currentState = 'initialized';
             return;
           }
-
-          await this.delay(this.triggerPollDelayMs, wait.signal);
         }
         throw new Error('xray trigger timeout');
       } catch (error) {
+        // A timeout, bad echo or aborted poll can leave the sensor mid-read.
+        // Recover from every failure so the next arm/Capture Now starts clean.
         return this.recoverAfterAbort(normalizeAbort(error, wait.signal));
       } finally {
         clearTimeout(waitTimer);

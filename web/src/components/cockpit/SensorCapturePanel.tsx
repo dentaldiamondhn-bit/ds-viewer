@@ -67,6 +67,7 @@ const BUTTON_CLASSES =
 
 const PRIMARY_BUTTON_CLASSES = `${BUTTON_CLASSES} bg-sky-600/80 text-white ring-sky-300/50 hover:bg-sky-500`;
 
+// Compact variants keep every primary action above the fold on 1080p / Chromebook viewports.
 const COMPACT_BUTTON_CLASSES = BUTTON_CLASSES.replace('py-2', 'py-1.5');
 const COMPACT_PRIMARY_BUTTON_CLASSES = PRIMARY_BUTTON_CLASSES.replace('py-2', 'py-1.5');
 
@@ -306,7 +307,7 @@ export default function SensorCapturePanel({
             continue;
           }
 
-          // Arm and capture
+          // Arm and capture using the EXACT working pipeline (mode: 'auto-trigger')
           activeModeRef.current = 'auto-trigger';
           busyRef.current = true;
           setBusy(true);
@@ -582,7 +583,7 @@ export default function SensorCapturePanel({
                   <dd className="font-mono text-xs">{telemetry.bad}</dd>
                 </div>
               </dl>
-              <label className="flex items-center justify-between gap-2" htmlFor="sensor-sensitivity">
+              <label className="flex items_center justify-between gap-2" htmlFor="sensor-sensitivity">
                 <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Sensitivity</span>
                 <select
                   id="sensor-sensitivity"
@@ -650,6 +651,21 @@ export default function SensorCapturePanel({
             </div>
 
             <div className="grid gap-1.5">
+              <button
+                type="button"
+                className={COMPACT_BUTTON_CLASSES}
+                onClick={rezero}
+                disabled={
+                  busy ||
+                  rezeroing ||
+                  status === 'connecting' ||
+                  status === 'calibrating' ||
+                  status === 'capturing'
+                }
+                aria-label="Re-zero Baseline"
+              >
+                Re-zero Baseline
+              </button>
               <button
                 type="button"
                 className={COMPACT_PRIMARY_BUTTON_CLASSES}
