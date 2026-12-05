@@ -748,12 +748,14 @@ export default function EditorDrawer({
                         ? 'bg-clinical-accent/20 border border-clinical-accent/50'
                         : 'border-transparent hover:bg-white/5'
                     }`}>
-                    <img
-                      src={img.publicUrl || ''}
-                      alt={`Slot ${slotIndex + 1} thumbnail`}
-                      draggable={false}
-                      className="aspect-square w-full rounded-lg bg-black object-contain"
-                    />
+                    {img.publicUrl && (
+                      <img
+                        src={img.publicUrl}
+                        alt={`Slot ${slotIndex + 1} thumbnail`}
+                        draggable={false}
+                        className="aspect-square w-full rounded-lg bg-black object-contain"
+                      />
+                    )}
                     <span className="text-[0.6rem] font-bold text-clinical-accent">
                       {slotIndex + 1}
                     </span>
@@ -1241,9 +1243,9 @@ export default function EditorDrawer({
                 }}
                 sensorFrame={undefined}
               />
-                      ) : paneImage ? (
+                      ) : paneImage && paneImage.publicUrl ? (
                         <img
-                          src={paneImage.publicUrl || ''}
+                          src={paneImage.publicUrl}
                           alt={`Pane ${paneIndex + 1} radiograph`}
                           draggable={false}
                           className="h-full w-full object-contain"
