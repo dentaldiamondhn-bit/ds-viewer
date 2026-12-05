@@ -39,3 +39,6 @@ __pycache__/
 
 # Legacy desktop app reference (binaries, SDK, config)
 legacy-ds-viewer/
+
+# Analysis scripts
+analyze_dlls.py
