@@ -36,3 +36,6 @@ __pycache__/
 /xray.pcapng
 .vercel
 .env*
+
+# Legacy desktop app reference (binaries, SDK, config)
+legacy-ds-viewer/

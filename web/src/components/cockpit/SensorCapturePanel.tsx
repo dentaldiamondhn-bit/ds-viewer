@@ -126,6 +126,9 @@ export default function SensorCapturePanel({
   );
   const [toneOpen, setToneOpen] = useState(true);
   const [sensitivity, setSensitivity] = useState<TriggerSensitivity>('normal');
+  const [autoCaptureArmed, setAutoCaptureArmed] = useState(false);
+  const autoCaptureLoopRef = useRef<Promise<void> | null>(null);
+  const autoCaptureAbortRef = useRef<AbortController | null>(null);
 
   const handleStatus = (next: ClinicalCaptureStatus) => {
     setStatus(next);
@@ -298,6 +301,78 @@ export default function SensorCapturePanel({
     if (capturePromiseRef.current === pending) capturePromiseRef.current = null;
   }
 
+  async function runAutoCaptureLoop() {
+    if (!autoCaptureArmed) return;
+    if (autoCaptureLoopRef.current) return;
+
+    const controller = new AbortController();
+    autoCaptureAbortRef.current = controller;
+
+    const loop = (async () => {
+      try {
+        while (autoCaptureArmed && !controller.signal.aborted) {
+          // Check if we can start a new arm cycle
+          if (
+            busyRef.current ||
+            rezeroingRef.current ||
+            armPromiseRef.current ||
+            capturePromiseRef.current ||
+            savingRef.current
+          ) {
+            await controller.signal.reason
+              ? Promise.reject(new Error('Aborted'))
+              : new Promise(resolve => setTimeout(resolve, 100));
+            continue;
+          }
+
+          // Arm and capture
+          activeModeRef.current = 'auto-trigger';
+          busyRef.current = true;
+          setBusy(true);
+
+          try {
+            const captureResult = await acquireClinicalRadiograph({
+              mode: 'auto-trigger',
+              signal: controller.signal,
+              onStatus: handleStatus,
+              onTelemetry: handleTelemetry,
+            });
+            applyResult(captureResult);
+
+            // Auto-save if enabled and study exists - save() handles slot advancement
+            if (autoSave && study && result) {
+              await save();
+            }
+          } catch (error) {
+            if (!controller.signal.aborted) {
+              const failure = captureFailureState(controller.signal, error);
+              setStatus(failure.status);
+              setMessage(failure.message);
+            }
+          } finally {
+            if (autoCaptureAbortRef.current === controller) {
+              busyRef.current = false;
+              setBusy(false);
+            }
+          }
+
+          // Brief pause before re-arming to allow UI to settle
+          if (autoCaptureArmed && !controller.signal.aborted) {
+            await new Promise(resolve => setTimeout(resolve, 500));
+          }
+        }
+      } finally {
+        if (autoCaptureAbortRef.current === controller) {
+          autoCaptureAbortRef.current = null;
+        }
+        autoCaptureLoopRef.current = null;
+      }
+    })();
+
+    autoCaptureLoopRef.current = loop;
+    await loop;
+  }
+
   function cancel() {
     const controller = abortRef.current ?? rezeroAbortRef.current ?? new AbortController();
     captureGenerationRef.current += 1;
@@ -398,6 +473,25 @@ export default function SensorCapturePanel({
       });
     };
   }, []);
+
+  // Auto-capture loop: start when sensor connects and autoCaptureArmed is enabled
+  useEffect(() => {
+    if (autoCaptureArmed && status !== 'idle' && status !== 'error') {
+      // Sensor is connected and auto-capture is armed, start the loop
+      void runAutoCaptureLoop();
+    } else if (!autoCaptureArmed) {
+      // Auto-capture disarmed, abort any running loop
+      autoCaptureAbortRef.current?.abort();
+      autoCaptureLoopRef.current = null;
+    }
+  }, [autoCaptureArmed, status]);
+
+  // Also start auto-capture loop on initial sensor connection if already armed
+  useEffect(() => {
+    if (autoCaptureArmed && (status === 'ready' || status === 'armed')) {
+      void runAutoCaptureLoop();
+    }
+  }, []); // Run once on mount to catch initial connection
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -594,6 +688,17 @@ export default function SensorCapturePanel({
               >
                 Auto-Trigger (0xb5 Arm)
               </button>
+              <label className="flex items-center gap-1.5 text-xs text-clinical-ink">
+                <input
+                  type="checkbox"
+                  checked={autoCaptureArmed}
+                  onChange={event => setAutoCaptureArmed(event.target.checked)}
+                  className={`h-4 w-4 accent-sky-500 ${CONTROL_CLASSES}`}
+                  aria-label="Auto-Capture: Armed (hands-free X-ray trigger)"
+                  disabled={busy || rezeroing}
+                />
+                Auto-Capture: Armed
+              </label>
               <button
                 type="button"
                 className={COMPACT_BUTTON_CLASSES}
