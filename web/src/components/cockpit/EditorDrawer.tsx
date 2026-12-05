@@ -118,6 +118,129 @@ function DropdownIcon({ name }: { name: string }) {
   }
 }
 
+/** Draggable floating card wrapper — shared by Magnifier, Draw, Text, Length. */
+function DraggableFloatingCard({
+  isOpen,
+  onClose,
+  title,
+  children,
+  id,
+  initialPos = { x: 12, y: 12 },
+  cardPositions,
+  setCardPositions,
+  stageContainerRef,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  title: string;
+  children: React.ReactNode;
+  id: string;
+  initialPos?: { x: number; y: number };
+  cardPositions: Record<string, { x: number; y: number }>;
+  setCardPositions: React.Dispatch<React.SetStateAction<Record<string, { x: number; y: number }>>>;
+  stageContainerRef: React.RefObject<HTMLDivElement | null>;
+}): React.ReactElement | null {
+  if (!isOpen) return null;
+  const pos = cardPositions[id] ?? initialPos;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const dragOriginRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+    stageWidth: number;
+    stageHeight: number;
+    cardWidth: number;
+    cardHeight: number;
+  } | null>(null);
+
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Don't start drag if clicking the close button or other interactive elements
+    const target = e.target as HTMLElement;
+    if (target.closest('button')) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const cardEl = cardRef.current;
+    const stageEl = stageContainerRef.current;
+    if (!cardEl || !stageEl) return;
+
+    const cardRect = cardEl.getBoundingClientRect();
+    const stageRect = stageEl.getBoundingClientRect();
+
+    dragOriginRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: pos.x,
+      originY: pos.y,
+      stageWidth: stageRect.width,
+      stageHeight: stageRect.height,
+      cardWidth: cardRect.width,
+      cardHeight: cardRect.height,
+    };
+
+    const handlePointerMove = (ev: PointerEvent) => {
+      const origin = dragOriginRef.current;
+      if (!origin) return;
+
+      const nextX = Math.max(0, Math.min(
+        origin.originX + (ev.clientX - origin.startClientX),
+        Math.max(0, origin.stageWidth - origin.cardWidth)
+      ));
+      const nextY = Math.max(0, Math.min(
+        origin.originY + (ev.clientY - origin.startClientY),
+        Math.max(0, origin.stageHeight - origin.cardHeight)
+      ));
+
+      setCardPositions(prev => ({ ...prev, [id]: { x: nextX, y: nextY } }));
+    };
+
+    const handlePointerUp = () => {
+      dragOriginRef.current = null;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
+  };
+
+  const handleHeaderDoubleClick = () => {
+    setCardPositions(prev => ({ ...prev, [id]: initialPos }));
+  };
+
+  return (
+    <div
+      ref={cardRef}
+      onPointerDown={e => e.stopPropagation()}
+      className="ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl z-[60] absolute"
+      style={{ left: pos.x, top: pos.y }}>
+    <div
+      onPointerDown={handleHeaderPointerDown}
+      onDoubleClick={handleHeaderDoubleClick}
+      className="flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing select-none px-1 pb-1 touch-none"
+      data-drag-handle="true">
+      <div className="flex items-center gap-1">
+        <span className="text-clinical-muted select-none">⋮⋮</span>
+        <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">{title}</h3>
+      </div>
+      <button
+        type="button"
+        onPointerDown={e => e.stopPropagation()}
+        onClick={onClose}
+        aria-label={`Close ${title} settings`}
+        className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
+        ×
+      </button>
+    </div>
+    <div className="flex-1 min-w-0">{children}</div>
+  </div>
+  );
+}
+
 export interface EditorDrawerProps {
   image: ClinicImage;
   studyImages: ClinicImage[];
@@ -191,6 +314,7 @@ export default function EditorDrawer({
   const [selectedTextId, setSelectedTextId] = useState<string | null>(null);
   const [selectedRulerId, setSelectedRulerId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [editingTextDraft, setEditingTextDraft] = useState('');
   const [rulerHighlighter, setRulerHighlighter] = useState(false);
   // Text card direct input — "Add Text" drops the typed label at the active
   // radiograph's center through a one-shot XrayCanvas request (the drawer
@@ -235,6 +359,7 @@ export default function EditorDrawer({
     if (editorMode !== 'text') {
       setSelectedTextId(null);
       setEditingTextId(null);
+      setEditingTextDraft('');
     }
     if (editorMode !== 'ruler' && editorMode !== 'calibrate') {
       setSelectedRulerId(null);
@@ -257,29 +382,65 @@ export default function EditorDrawer({
     }
   }, [selectedRulerId]);
 
-  // Derive the active image from the study list (allows Photo List switching).
-  const activeImage = useMemo(
-    () => studyImages.find(img => img.imageId === activeImageId) ?? image,
-    [studyImages, activeImageId, image],
-  );
+  // Outside pointerdown / Escape closes the custom dropdowns (native
+  // <select>s like the Zoom preset close themselves, so only the Partition
+  // and Relocation menus need this).
+  useEffect(() => {
+    if (!partitionOpen && !relocationOpen) return;
+    function onDocumentPointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && partitionDropdownRef.current?.contains(target)) return;
+      if (target && relocationDropdownRef.current?.contains(target)) return;
+      setPartitionOpen(false);
+      setRelocationOpen(false);
+    }
+    function onDocumentKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setPartitionOpen(false);
+        setRelocationOpen(false);
+      }
+    }
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+    document.addEventListener('keydown', onDocumentKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDocumentPointerDown);
+      document.removeEventListener('keydown', onDocumentKeyDown);
+    };
+  }, [partitionOpen, relocationOpen]);
 
-  /** Photo List order = the cockpit's exact mount order: iArrayPos first (the
-   *  layout slot), then date, then legacy id, with imageId as the
-   *  deterministic tie-break — so the 1-based slot numbers match the mount
-   *  layout 1:1. */
-  const sortedImages = useMemo(
-    () =>
-      [...studyImages].sort((a, b) => {
-        const order = compareImageSlots(
-          { IArrayPos: a.iArrayPos, ImageDate: null, ImageID: a.legacyImageId },
-          { IArrayPos: b.iArrayPos, ImageDate: null, ImageID: b.legacyImageId },
-        );
-        if (order !== 0) return order;
-        return a.imageId < b.imageId ? -1 : a.imageId > b.imageId ? 1 : 0;
-      }),
-    [studyImages],
-  );
+  // Keep the active thumbnail visible as the Photo List selection moves.
+  useEffect(() => {
+    activeThumbRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeImageId]);
 
+  // The active pane owns the active radiograph: clicking a pane (or dropping
+  // an image onto it) promotes that slot's image into the editor; Photo List
+  // clicks go the other way through switchImage's slot assignment.
+  useEffect(() => {
+    const paneId = partitionSlots[activePaneIndex];
+    if (!paneId || paneId === activeImageId) return;
+    const found = studyImages.find(img => img.imageId === paneId);
+    if (found) switchImage(found);
+  }, [partitionSlots, activePaneIndex, activeImageId]);
+
+  // Keyboard shortcuts — Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo (ignored while typing).
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement;
+      if (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
+      if ((event.ctrlKey || event.metaKey) && event.key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        undo();
+      } else if ((event.ctrlKey || event.metaKey) && (event.key === 'y' || (event.key === 'z' && event.shiftKey))) {
+        event.preventDefault();
+        redo();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Persist annotations + view state to local DB / queue for sync.
   async function persist(next: ImageAnnotations) {
     if (readOnly) return;
     setAnnotations(next);
@@ -310,236 +471,59 @@ export default function EditorDrawer({
     });
   }
 
-  /** Apply a snapshot: view transforms directly, annotations through persist
-   *  when writable (read-only previews only update local state). */
-  function restore(snapshot: EditorSnapshot) {
-    setTurns(snapshot.turns);
-    setFlipH(snapshot.flipH);
-    setFlipV(snapshot.flipV);
-    if (readOnly) setAnnotations(snapshot.annotations);
-    else void persist(snapshot.annotations);
-  }
-
+  /** Undo/Redo walk the per-image history stacks. */
   function undo() {
     const entry = history[activeImageId];
-    const previous =
-      entry && entry.past.length > 0 ? entry.past[entry.past.length - 1] : undefined;
-    if (!previous) return;
-    const leaving: EditorSnapshot = { annotations, turns, flipH, flipV };
-    setHistory(state => {
-      const current = state[activeImageId];
-      if (!current) return state;
-      return {
-        ...state,
-        [activeImageId]: {
-          past: current.past.slice(0, -1),
-          future: [...current.future, leaving].slice(-100),
-        },
-      };
-    });
-    restore(previous);
+    if (!entry || entry.past.length === 0) return;
+    const previous = entry.past[entry.past.length - 1];
+    setHistory(state => ({
+      ...state,
+      [activeImageId]: {
+        past: entry.past.slice(0, -1),
+        future: [previous, ...entry.future].slice(-100),
+      },
+    }));
+    setAnnotations(previous.annotations);
+    setTurns(previous.turns);
+    setFlipH(previous.flipH);
+    setFlipV(previous.flipV);
   }
-
   function redo() {
     const entry = history[activeImageId];
-    const next =
-      entry && entry.future.length > 0 ? entry.future[entry.future.length - 1] : undefined;
-    if (!next) return;
-    const leaving: EditorSnapshot = { annotations, turns, flipH, flipV };
-    setHistory(state => {
-      const current = state[activeImageId];
-      if (!current) return state;
-      return {
-        ...state,
-        [activeImageId]: {
-          past: [...current.past, leaving].slice(-100),
-          future: current.future.slice(0, -1),
-        },
-      };
-    });
-    restore(next);
+    if (!entry || entry.future.length === 0) return;
+    const next = entry.future[0];
+    setHistory(state => ({
+      ...state,
+      [activeImageId]: {
+        past: [...entry.past, next].slice(-100),
+        future: entry.future.slice(1),
+      },
+    }));
+    setAnnotations(next.annotations);
+    setTurns(next.turns);
+    setFlipH(next.flipH);
+    setFlipV(next.flipV);
   }
 
-  // Ctrl+Z / Ctrl+Y (+ Ctrl+Shift+Z) — never while the clinician is typing
-  // into an input, textarea, select or contentEditable region.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (!(event.ctrlKey || event.metaKey)) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      if (key === 'z' && !event.shiftKey) {
-        event.preventDefault();
-        undo();
-      } else if (key === 'y' || (key === 'z' && event.shiftKey)) {
-        event.preventDefault();
-        redo();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [history, activeImageId, annotations, turns, flipH, flipV, readOnly]);
-
-  function applyPreset(preset: EnhancementPreset) {
-    setBrightness(preset.brightness);
-    setContrast(preset.contrast);
-    setGamma(preset.gamma);
-    setClahe(preset.clahe);
-    setSharpen(preset.sharpen);
-    setInvert(preset.invert);
-    onChange({ ...annotations, presets: [...annotations.presets, preset] });
-  }
-
-  function applyClinicalPresetToCanvas(preset: (typeof CLINICAL_PRESETS)[number]) {
-    setBrightness(preset.brightness);
-    setContrast(preset.contrast);
-    setGamma(preset.gamma);
-    setClahe(preset.clahe);
-    setSharpen(preset.sharpen);
-    setInvert(preset.invert);
-    onChange(applyClinicalPreset(annotations, preset));
-  }
-
+  /** Unified annotation change handler — writes to local state, pushes
+   *  history, then persists asynchronously. */
   function onChange(next: ImageAnnotations) {
-    if (readOnly) return;
     pushHistory();
-    void persist(next);
+    persist(next);
   }
 
-  function switchImage(nextImage: ClinicImage) {
-    setActiveImageId(nextImage.imageId);
-    // The clicked radiograph lands in the ACTIVE pane (every load funnels here).
-    setPartitionSlots(slots =>
-      slots.map((id, i) => (i === activePaneIndex ? nextImage.imageId : id)),
-    );
-    setAnnotations(nextImage.annotations);
-    setBrightness(0);
-    setContrast(1);
-    setGamma(1);
-    setClahe(false);
-    setSharpen(false);
-    setInvert(false);
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-    setTurns(0);
+  /** Promote a Photo List thumbnail into the active pane. */
+  function switchImage(img: ClinicImage) {
+    const pane = activePaneIndex;
+    const nextSlots = partitionSlots.map((id, i) => i === pane ? img.imageId : id);
+    setPartitionSlots(nextSlots);
+    setActiveImageId(img.imageId);
+    setActivePaneIndex(pane);
     setFlipH(false);
     setFlipV(false);
-    setEditorMode('pan');
   }
 
-  // Double-click (or selection change) swaps the `image` prop while the drawer
-  // stays mounted — resync the internal active image exactly like a Photo List
-  // click, so the canvas, header and highlight all follow the clicked tile.
-  useEffect(() => {
-    if (lastImagePropIdRef.current === image.imageId) return;
-    lastImagePropIdRef.current = image.imageId;
-    switchImage(image);
-  }, [image.imageId]);
-
-  // The active pane owns the active radiograph: clicking a pane (or dropping
-  // an image onto it) promotes that slot's image into the editor; Photo List
-  // clicks go the other way through switchImage's slot assignment.
-  useEffect(() => {
-    const paneId = partitionSlots[activePaneIndex];
-    if (!paneId || paneId === activeImageId) return;
-    const found = studyImages.find(img => img.imageId === paneId);
-    if (found) switchImage(found);
-  }, [partitionSlots, activePaneIndex, activeImageId]);
-
-  // Keep the active thumbnail visible as the Photo List selection moves.
-  useEffect(() => {
-    activeThumbRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [activeImageId]);
-
-  // Outside pointerdown / Escape closes the custom dropdowns (native
-  // <select>s like the Zoom preset close themselves, so only the Partition
-  // and Relocation menus need this).
-  useEffect(() => {
-    if (!partitionOpen && !relocationOpen) return;
-    function onDocumentPointerDown(event: PointerEvent) {
-      const target = event.target as Node | null;
-      if (target && partitionDropdownRef.current?.contains(target)) return;
-      if (target && relocationDropdownRef.current?.contains(target)) return;
-      setPartitionOpen(false);
-      setRelocationOpen(false);
-    }
-    function onDocumentKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setPartitionOpen(false);
-        setRelocationOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', onDocumentPointerDown);
-    document.addEventListener('keydown', onDocumentKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onDocumentPointerDown);
-      document.removeEventListener('keydown', onDocumentKeyDown);
-    };
-  }, [partitionOpen, relocationOpen]);
-
-  /** Select exactly one pointer tool — re-clicking the active drawing tool
-   *  deselects back to pan, and any non-pan tool drops the loupe so at most
-   *  one floating tool card is ever shown. */
-  const selectTool = (next: 'pan' | 'ruler' | 'draw' | 'calibrate' | 'diagnosis' | 'text') => {
-    const deselecting = next !== 'pan' && editorMode === next;
-    setEditorMode(deselecting ? 'pan' : next);
-    if (next !== 'diagnosis') setActiveDiagnosisTool(null);
-    if (next !== 'pan') setMagnifierActive(false);
-  };
-
-  /** Loupe toggle — re-click turns it off (back to pan); turning it on forces
-   *  pan mode and clears diagnosis placement so one tool owns the pointer. */
-  const toggleMagnifier = () => {
-    const turningOn = !magnifierActive;
-    setMagnifierActive(turningOn);
-    setEditorMode('pan');
-    if (turningOn) setActiveDiagnosisTool(null);
-  };
-
-  /** Simulation Diagnosis placement — always drops the loupe (exclusivity). */
-  const selectDiagnosisTool = (
-    tool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis',
-  ) => {
-    setEditorMode('diagnosis');
-    setActiveDiagnosisTool(tool);
-    setMagnifierActive(false);
-  };
-
-  /** Relocation menu — Mirror / Flip toggle the view flips and Rotate turns
-   *  the image; every action snapshots the view first so Undo walks it back. */
-  function runRelocation(action: 'mirror' | 'flip' | 'rotate-left' | 'rotate-right') {
-    pushHistory();
-    switch (action) {
-      case 'mirror':
-        setFlipH(value => !value);
-        setMessage('Mirrored horizontally.');
-        break;
-      case 'flip':
-        setFlipV(value => !value);
-        setMessage('Flipped vertically.');
-        break;
-      case 'rotate-left':
-        setTurns(t => (t + 3) % 4);
-        setMessage('Rotated left 90°.');
-        break;
-      case 'rotate-right':
-        setTurns(t => (t + 1) % 4);
-        setMessage('Rotated right 90°.');
-        break;
-    }
-  }
-
-  /** Text card "Add Text" / Enter: drop the typed label at the active
-   *  radiograph's center. XrayCanvas owns the decoded bitmap, so it performs
-   *  the commit (once per nonce) through the normal onChange → undo path. */
+  /** Add a centered text label via XrayCanvas's one-shot request. */
   function addCenteredText() {
     const value = textCardValue.trim();
     if (!value) {
@@ -571,6 +555,58 @@ export default function EditorDrawer({
     setMessage(`Partition view ${view}.`);
   }
 
+  /** Select exactly one pointer tool — re-clicking the active drawing tool
+   *  deselects back to pan, and any non-pan tool drops the loupe so at most
+   *  one floating tool card is ever shown. */
+  const selectTool = (next: 'pan' | 'ruler' | 'draw' | 'calibrate' | 'diagnosis' | 'text') => {
+    const deselecting = next !== 'pan' && editorMode === next;
+    setEditorMode(deselecting ? 'pan' : next);
+    if (next !== 'diagnosis') setActiveDiagnosisTool(null);
+    if (next !== 'pan') setMagnifierActive(false);
+  }
+
+  /** Loupe toggle — re-click turns it off (back to pan); turning it on forces
+   *  pan mode and clears diagnosis placement so one tool owns the pointer. */
+  const toggleMagnifier = () => {
+    const turningOn = !magnifierActive;
+    setMagnifierActive(turningOn);
+    setEditorMode('pan');
+    if (turningOn) setActiveDiagnosisTool(null);
+  }
+
+  /** Simulation Diagnosis placement — always drops the loupe (exclusivity). */
+  const selectDiagnosisTool = (
+    tool: 'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis'
+  ) => {
+    setEditorMode('diagnosis');
+    setActiveDiagnosisTool(tool);
+    setMagnifierActive(false);
+  }
+
+  /** Relocation menu — Mirror / Flip toggle the view flips and Rotate turns
+   *  the image; every action snapshots the view first so Undo walks it back. */
+  function runRelocation(action: 'mirror' | 'flip' | 'rotate-left' | 'rotate-right') {
+    pushHistory();
+    switch (action) {
+      case 'mirror':
+        setFlipH(value => !value);
+        setMessage('Mirrored horizontally.');
+        break;
+      case 'flip':
+        setFlipV(value => !value);
+        setMessage('Flipped vertically.');
+        break;
+      case 'rotate-left':
+        setTurns(t => (t + 3) % 4);
+        setMessage('Rotated left 90°.');
+        break;
+      case 'rotate-right':
+        setTurns(t => (t + 1) % 4);
+        setMessage('Rotated right 90°.');
+        break;
+    }
+  }
+
   /** CSS grid shape for the current partition view (1 cell / 2 / 4). */
   const paneGridClass =
     partitionView === '1x1'
@@ -579,122 +615,19 @@ export default function EditorDrawer({
         ? 'grid-cols-2 grid-rows-1'
         : 'grid-cols-2 grid-rows-2';
 
-  /** Draggable floating card wrapper — shared by Magnifier, Draw, Text, Length. */
-  function DraggableFloatingCard({
-    isOpen,
-    onClose,
-    title,
-    children,
-    id,
-    initialPos = { x: 12, y: 12 },
-  }: {
-    isOpen: boolean;
-    onClose: () => void;
-    title: string;
-    children: React.ReactNode;
-    id: string;
-    initialPos?: { x: number; y: number };
-  }) {
-    if (!isOpen) return null;
-    const pos = cardPositions[id] ?? initialPos;
-    const cardRef = useRef<HTMLDivElement>(null);
-    const dragOriginRef = useRef<{
-      startClientX: number;
-      startClientY: number;
-      originX: number;
-      originY: number;
-      stageWidth: number;
-      stageHeight: number;
-      cardWidth: number;
-      cardHeight: number;
-    } | null>(null);
+  /** Photo List images — sorted by cockpit mount order (IArrayPos, then date, then ID). */
+  const sortedImages = [...studyImages]
+    .map(img => ({
+      IArrayPos: img.iArrayPos ?? null,
+      ImageDate: img.tLocationRaw ?? null,
+      ImageID: img.legacyImageId ?? 0,
+      image: img,
+    }))
+    .sort(compareImageSlots)
+    .map(({ image }) => image);
 
-    const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-      // Don't start drag if clicking the close button or other interactive elements
-      const target = e.target as HTMLElement;
-      if (target.closest('button')) return;
-      
-      e.preventDefault();
-      e.stopPropagation();
-      
-      const cardEl = cardRef.current;
-      const stageEl = stageContainerRef.current;
-      if (!cardEl || !stageEl) return;
-
-      const cardRect = cardEl.getBoundingClientRect();
-      const stageRect = stageEl.getBoundingClientRect();
-      
-      dragOriginRef.current = {
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        originX: pos.x,
-        originY: pos.y,
-        stageWidth: stageRect.width,
-        stageHeight: stageRect.height,
-        cardWidth: cardRect.width,
-        cardHeight: cardRect.height,
-      };
-
-      const handlePointerMove = (ev: PointerEvent) => {
-        const origin = dragOriginRef.current;
-        if (!origin) return;
-        
-        const nextX = Math.max(0, Math.min(
-          origin.originX + (ev.clientX - origin.startClientX),
-          Math.max(0, origin.stageWidth - origin.cardWidth)
-        ));
-        const nextY = Math.max(0, Math.min(
-          origin.originY + (ev.clientY - origin.startClientY),
-          Math.max(0, origin.stageHeight - origin.cardHeight)
-        ));
-        
-        setCardPositions(prev => ({ ...prev, [id]: { x: nextX, y: nextY } }));
-      };
-
-      const handlePointerUp = () => {
-        dragOriginRef.current = null;
-        window.removeEventListener('pointermove', handlePointerMove);
-        window.removeEventListener('pointerup', handlePointerUp);
-        window.removeEventListener('pointercancel', handlePointerUp);
-      };
-
-      window.addEventListener('pointermove', handlePointerMove);
-      window.addEventListener('pointerup', handlePointerUp);
-      window.addEventListener('pointercancel', handlePointerUp);
-    };
-
-    const handleHeaderDoubleClick = () => {
-      setCardPositions(prev => ({ ...prev, [id]: initialPos }));
-    };
-
-    return (
-      <div
-        ref={cardRef}
-        onPointerDown={e => e.stopPropagation()}
-        className="ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 backdrop-blur-sm flex flex-col gap-2 w-32 p-2.5 shadow-2xl z-[60] absolute"
-        style={{ left: pos.x, top: pos.y }}>
-        <div
-          onPointerDown={handleHeaderPointerDown}
-          onDoubleClick={handleHeaderDoubleClick}
-          className="flex items-center justify-between gap-1 cursor-grab active:cursor-grabbing select-none px-1 pb-1 touch-none"
-          data-drag-handle="true">
-          <div className="flex items-center gap-1">
-            <span className="text-clinical-muted select-none">⋮⋮</span>
-            <h3 className="text-[0.7rem] font-semibold tracking-wide text-clinical-ink">{title}</h3>
-          </div>
-          <button
-            type="button"
-            onPointerDown={e => e.stopPropagation()}
-            onClick={onClose}
-            aria-label={`Close ${title} settings`}
-            className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
-            ×
-          </button>
-        </div>
-        <div className="flex-1 min-w-0">{children}</div>
-      </div>
-    );
-  }
+  /** Currently active radiograph — derived from activeImageId. */
+  const activeImage = studyImages.find(img => img.imageId === activeImageId) ?? image;
 
   return (
     <div
@@ -702,380 +635,284 @@ export default function EditorDrawer({
       role="dialog"
       aria-modal="true"
       aria-label={`X-ray editor: ${activeImage.imageId}`}>
-      <div
-        className="ds-glass ds-rim w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh] flex flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">X-ray editor</h2>
-            <p className="ds-floating-label">
-              {activeImage.imageId} · {readOnly ? 'Preview only' : mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}
-            </p>
+    <div
+      className="ds-glass ds-rim w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3">
+        <div>
+          <h2 className="text-sm font-semibold text-clinical-ink">X-ray editor</h2>
+          <p className="ds-floating-label">
+            {activeImage.imageId} · {readOnly ? 'Preview only' : mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
+          Close
+        </button>
+      </div>
+
+      <div className="flex flex-1 min-w-0 overflow-hidden">
+        {/* Left pane — Photo List */}
+        <div className="w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20 ds-rim border border-white/10 p-2">
+          <p className="text-xs font-semibold text-clinical-muted mb-2 px-2">Photo List</p>
+          <div className="space-y-1">
+            {sortedImages.map((img: ClinicImage, slotIndex: number) => {
+              const isActive = img.imageId === activeImageId;
+              return (
+                <button
+                  key={img.imageId}
+                  ref={isActive ? activeThumbRef : undefined}
+                  type="button"
+                  draggable
+                  onDragStart={event => event.dataTransfer.setData('text/plain', img.imageId)}
+                  onClick={() => switchImage(img)}
+                  aria-label={`Slot ${slotIndex + 1}`}
+                  aria-pressed={isActive}
+                  className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 outline-none transition ${
+                    isActive
+                      ? 'bg-clinical-accent/20 border border-clinical-accent/50'
+                      : 'border-transparent hover:bg-white/5'
+                  }`}>
+                  <img
+                    src={img.publicUrl || '/placeholder.png'}
+                    alt={`Radiograph ${slotIndex + 1}`}
+                    className="aspect-square w-full rounded-lg bg-black object-contain"
+                    draggable={false}
+                  />
+                  <span className="text-[0.55rem] font-medium text-clinical-ink">{slotIndex + 1}</span>
+                </button>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
-            Close
-          </button>
         </div>
 
-        <div className="flex flex-1 min-w-0 overflow-hidden">
-          {/* Left pane — Photo List */}
-          <div className="w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20 ds-rim border border-white/10 p-2">
-            <p className="text-xs font-semibold text-clinical-muted mb-2 px-2">Photo List</p>
-            <div className="space-y-1">
-              {sortedImages.map((img: ClinicImage, slotIndex: number) => {
-                const isActive = img.imageId === activeImageId;
-                return (
-                  <button
-                    key={img.imageId}
-                    ref={isActive ? activeThumbRef : undefined}
-                    type="button"
-                    draggable
-                    onDragStart={event => event.dataTransfer.setData('text/plain', img.imageId)}
-                    onClick={() => switchImage(img)}
-                    aria-label={`Slot ${slotIndex + 1}`}
-                    aria-pressed={isActive}
-                    className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 outline-none transition ${
-                      isActive
-                        ? 'bg-clinical-accent/20 border border-clinical-accent/50'
-                        : 'border-transparent hover:bg-white/5'
-                    }`}>
-                    <img
-                      src={img.publicUrl || ''}
-                      alt={`Slot ${slotIndex + 1} thumbnail`}
-                      draggable={false}
-                      className="aspect-square w-full rounded-lg bg-black object-contain"
-                    />
-                    <span className="text-[0.6rem] font-bold text-clinical-accent">
-                      {slotIndex + 1}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Center pane — canvas viewport */}
-          <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-black">
-            {/* Top action bar — compact icon + dropdown groups, zero clipping */}
-            <div
-              className="shrink-0 relative z-10 flex flex-nowrap items-center justify-between gap-1 h-9 px-3 bg-black/60 backdrop-blur-sm border-b border-white/10"
-            >
-              {/* Group A — Reload / Undo / Redo */}
-              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBrightness(0);
-                    setContrast(1);
-                    setGamma(1);
-                    setClahe(false);
-                    setSharpen(false);
-                    setInvert(false);
-                    setColorR(0);
-                    setColorG(0);
-                    setColorB(0);
-                    setZoom(1);
-                    setPan({ x: 0, y: 0 });
-                    setTurns(0);
-                    setFlipH(false);
-                    setFlipV(false);
-                    onChange({
-                      ...annotations,
-                      presets: [],
-                      rulerLines: [],
-                      drawings: [],
-                      diagnosisMarkers: [],
-                      texts: [],
-                      mmPerPixel: null,
-                    });
-                    setMessage('Reloaded.');
-                  }}
-                  aria-label="Reload"
-                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+        {/* Center pane — Viewport */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-black">
+          {/* Top toolbar */}
+          <div className="flex flex-nowrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3 h-9 shrink-0">
+            {/* Group A — Reload / Undo / Redo */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => { setMessage('Reloaded.'); setFlipH(false); setFlipV(false); }}
+                aria-label="Reload image"
+                className="ds-rim rounded-lg p-2 text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                title="Reload">
                   ↻
-                </button>
-                <button
-                  type="button"
-                  onClick={undo}
-                  disabled={(history[activeImageId]?.past.length ?? 0) === 0}
-                  aria-label="Undo"
-                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
+              </button>
+              <button
+                type="button"
+                onClick={undo}
+                disabled={(history[activeImageId]?.past.length ?? 0) === 0}
+                aria-label="Undo"
+                className="ds-rim rounded-lg p-2 text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50"
+                title="Undo (Ctrl+Z)">
                   ↶
-                </button>
-                <button
-                  type="button"
-                  onClick={redo}
-                  disabled={(history[activeImageId]?.future.length ?? 0) === 0}
-                  aria-label="Redo"
-                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
+              </button>
+              <button
+                type="button"
+                onClick={redo}
+                disabled={(history[activeImageId]?.future.length ?? 0) === 0}
+                aria-label="Redo"
+                className="ds-rim rounded-lg p-2 text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50"
+                title="Redo (Ctrl+Y / Ctrl+Shift+Z)">
                   ↷
-                </button>
-              </div>
+              </button>
+            </div>
 
-              {/* Group B — Partition view (custom dropdown: native <select>
-                  cannot render the per-view SVG icons) */}
-              <div
-                ref={partitionDropdownRef}
-                className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
-                <label className="text-[0.65rem] text-clinical-muted">Partition</label>
+            {/* Group B — Partition / Relocation dropdowns */}
+            <div className="flex items-center gap-1">
+              <div className="relative">
                 <button
                   type="button"
-                  onClick={() => {
-                    setPartitionOpen(open => !open);
-                    setRelocationOpen(false);
-                  }}
+                  onClick={() => setPartitionOpen(!partitionOpen)}
                   aria-haspopup="listbox"
                   aria-expanded={partitionOpen}
-                  aria-label="Partition view"
-                  data-icon={`partition-${partitionView}`}
-                  className="flex items-center gap-1 rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-1 focus-visible:ring-clinical-accent">
-                  <DropdownIcon name={`partition-${partitionView}`} />
-                  {partitionView === '1x1' ? '1×1' : partitionView === '2x1' ? '2×1' : '2×2'}
-                  <span aria-hidden="true">▾</span>
-                </button>
-                {partitionOpen && (
-                  <ul
-                    role="listbox"
-                    aria-label="Partition views"
-                    className="absolute left-0 top-full z-[70] mt-1 w-28 rounded-lg border border-white/20 bg-black/90 p-1 shadow-2xl backdrop-blur-sm">
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={partitionView === '1x1'}
-                        data-icon="partition-1x1"
-                        onClick={() => choosePartition('1x1')}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                        <DropdownIcon name="partition-1x1" />
-                        1×1
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={partitionView === '2x1'}
-                        data-icon="partition-2x1"
-                        onClick={() => choosePartition('2x1')}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                        <DropdownIcon name="partition-2x1" />
-                        2×1
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={partitionView === '2x2'}
-                        data-icon="partition-2x2"
-                        onClick={() => choosePartition('2x2')}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                        <DropdownIcon name="partition-2x2" />
-                        2×2
-                      </button>
-                    </li>
-                  </ul>
-                )}
+                  aria-label="Partition"
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                    <DropdownIcon name={`partition-${partitionView}`} />
+                    <span className="font-medium">{partitionView === '1x1' ? '1×1' : partitionView === '2x1' ? '2×1' : '2×2'}</span>
+                    ▾
+                  </button>
+                  {partitionOpen && (
+                    <div
+                      ref={partitionDropdownRef}
+                      className="absolute top-full left-0 mt-1 z-50 ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 p-1 min-w-[120px] shadow-xl">
+                      {(['1x1', '2x1', '2x2'] as const).map(view => (
+                        <button
+                          key={view}
+                          type="button"
+                          onClick={() => { choosePartition(view); setPartitionOpen(false); }}
+                          className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                            <DropdownIcon name={`partition-${view}`} />
+                            <span>{view === '1x1' ? '1×1 Single' : view === '2x1' ? '2×1 Side-by-side' : '2×2 Quad'}</span>
+                          </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setRelocationOpen(!relocationOpen)}
+                    aria-haspopup="listbox"
+                    aria-expanded={relocationOpen}
+                    aria-label="Relocation"
+                    className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                      <DropdownIcon name="relocation" />
+                      <span className="font-medium">Relocation</span>
+                      ▾
+                    </button>
+                    {relocationOpen && (
+                      <div
+                        ref={relocationDropdownRef}
+                        className="absolute top-full left-0 mt-1 z-50 ds-glass ds-rim rounded-lg border border-white/20 bg-black/60 p-1 min-w-[120px] shadow-xl">
+                        {(['mirror', 'flip', 'rotate-left', 'rotate-right'] as const).map(action => (
+                          <button
+                            key={action}
+                            type="button"
+                            onClick={() => { runRelocation(action); setRelocationOpen(false); }}
+                            className="w-full flex items-center gap-2 px-2 py-1.5 text-xs text-clinical-ink outline-none hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                              <DropdownIcon name={action} />
+                              <span className="font-medium">{action.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')}</span>
+                            </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              {/* Group C — Relocation (custom dropdown with action icons;
-                  Mirror / Flip drive XrayCanvas's view flips) */}
-              <div
-                ref={relocationDropdownRef}
-                className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+              {/* Group C — Magnifier */}
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    setRelocationOpen(open => !open);
-                    setPartitionOpen(false);
-                  }}
-                  aria-haspopup="listbox"
-                  aria-expanded={relocationOpen}
-                  aria-label="Relocation"
-                  data-icon="relocation"
-                  className="flex items-center gap-1 rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-1 focus-visible:ring-clinical-accent">
-                  <DropdownIcon name="relocation" />
-                  Relocation ▾
-                </button>
-                {relocationOpen && (
-                  <ul
-                    role="listbox"
-                    aria-label="Relocation actions"
-                    className="absolute left-0 top-full z-[70] mt-1 w-32 rounded-lg border border-white/20 bg-black/90 p-1 shadow-2xl backdrop-blur-sm">
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={flipH}
-                        data-icon="mirror"
-                        onClick={() => runRelocation('mirror')}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                        <DropdownIcon name="mirror" />
-                        Mirror
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={flipV}
-                        data-icon="flip"
-                        onClick={() => runRelocation('flip')}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                        <DropdownIcon name="flip" />
-                        Flip
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        data-icon="rotate-left"
-                        onClick={() => runRelocation('rotate-left')}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                        <DropdownIcon name="rotate-left" />
-                        Rotate Left
-                      </button>
-                    </li>
-                    <li>
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={false}
-                        data-icon="rotate-right"
-                        onClick={() => runRelocation('rotate-right')}
-                        className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                        <DropdownIcon name="rotate-right" />
-                        Rotate Right
-                      </button>
-                    </li>
-                  </ul>
-                )}
+                  onClick={toggleMagnifier}
+                  aria-label={magnifierActive ? 'Disable magnifier' : 'Enable magnifier'}
+                  aria-pressed={magnifierActive}
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                    <span>🔍</span>
+                    <span className="font-medium">Magnifier</span>
+                  </button>
+                <div className="relative" style={{ display: magnifierActive ? 'flex' : 'none' }}>
+                  <select
+                    value={String(magnifierRate)}
+                    onChange={e => setMagnifierRate(e.target.value === '3' ? 3 : 2)}
+                    className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent"
+                    aria-label="Magnifier rate">
+                    <option value="2">2.0×</option>
+                    <option value="3">3.0×</option>
+                  </select>
+                  <select
+                    value={magnifierArea}
+                    onChange={e => setMagnifierArea(e.target.value as 'small' | 'medium' | 'large')}
+                    className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent"
+                    aria-label="Magnifier area">
+                    <option value="small">Small</option>
+                    <option value="medium">Medium</option>
+                    <option value="large">Large</option>
+                  </select>
+                </div>
               </div>
 
-              {/* Group D — Zoom: − / preset dropdown / + wired to zoom state */}
-              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+              {/* Group D — Zoom */}
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 75) / 100))}
+                  onClick={() => setZoom(v => Math.max(0.5, Math.round(v * 75) / 100))}
                   aria-label="Zoom out"
-                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className="ds-rim rounded-lg p-2 text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   −
                 </button>
                 <select
-                  value={Math.round(zoom * 100)}
-                  onChange={event => setZoom(Number(event.target.value) / 100)}
-                  aria-label="Zoom preset"
-                  className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-                  <option value={50}>50%</option>
-                  <option value={75}>75%</option>
-                  <option value={100}>100%</option>
-                  <option value={150}>150%</option>
-                  <option value={200}>200%</option>
-                  {ZOOM_PRESETS.includes(Math.round(zoom * 100)) ? null : (
-                    <option value={Math.round(zoom * 100)}>{Math.round(zoom * 100)}%</option>
-                  )}
+                  value={String(Math.round(zoom * 100))}
+                  onChange={e => setZoom(Number(e.target.value) / 100)}
+                  className="ds-rim rounded-lg px-2 py-1 text-xs text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent"
+                  aria-label="Zoom preset">
+                  {ZOOM_PRESETS.map(p => (
+                    <option key={p} value={String(p)}>{p}%</option>
+                  ))}
                 </select>
                 <button
                   type="button"
-                  onClick={() => setZoom(value => Math.min(6, Math.round(value * 125) / 100))}
+                  onClick={() => setZoom(v => Math.min(2, Math.round(v * 125) / 100))}
                   aria-label="Zoom in"
-                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className="ds-rim rounded-lg p-2 text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   +
                 </button>
               </div>
+
               {/* Group E — Pointer tools (Pan | Loupe | Draw | Text | Ruler | Calibrate | Clear) */}
-              <div className="ds-rim inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => selectTool('pan')}
                   aria-pressed={editorMode === 'pan'}
                   aria-label="Pan mode"
-                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
-                    editorMode === 'pan'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Pan
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  title="Pan (P)">
+                    <span>✋</span>
+                    <span className="font-medium">Pan</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => toggleMagnifier()}
+                  onClick={toggleMagnifier}
                   aria-pressed={magnifierActive}
                   aria-label="Magnifier loupe"
-                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
-                    magnifierActive
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Loupe
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  title="Magnifier (M)">
+                    <span>🔍</span>
+                    <span className="font-medium">Loupe</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('draw')}
                   aria-pressed={editorMode === 'draw'}
                   aria-label="Draw mode"
-                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
-                    editorMode === 'draw'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Draw
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  title="Draw (D)">
+                    <span>✏️</span>
+                    <span className="font-medium">Draw</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('text')}
                   aria-pressed={editorMode === 'text'}
                   aria-label="Text mode"
-                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
-                    editorMode === 'text'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Text
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  title="Text (T)">
+                    <span>📝</span>
+                    <span className="font-medium">Text</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('ruler')}
                   aria-pressed={editorMode === 'ruler'}
                   aria-label="Ruler mode"
-                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
-                    editorMode === 'ruler'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Ruler
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  title="Ruler (R)">
+                    <span>📏</span>
+                    <span className="font-medium">Ruler</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('calibrate')}
                   aria-pressed={editorMode === 'calibrate'}
-                  aria-label="Calibrate"
-                  className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
-                    editorMode === 'calibrate'
-                      ? 'bg-clinical-accent/20 text-clinical-ink'
-                      : 'text-clinical-muted hover:text-clinical-ink'
-                  }`}>
-                  Calibrate
+                  aria-label="Calibrate mode"
+                  className="ds-rim flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  title="Calibrate (C)">
+                    <span>📐</span>
+                    <span className="font-medium">Calibrate</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    onChange({
-                      ...annotations,
-                      rulerLines: [],
-                      drawings: [],
-                      diagnosisMarkers: [],
-                      texts: [],
-                      mmPerPixel: null,
-                    });
-                    setMessage('Annotations cleared.');
-                  }}
-                  className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
-                  Clear
+                  onClick={() => { onChange({ ...annotations, rulerLines: [], drawings: [], diagnosisMarkers: [], texts: [], mmPerPixel: null }); setMessage('Annotations cleared.'); }}
+                  aria-label="Clear all annotations"
+                  className="ds-rim rounded-lg px-2 py-1.5 text-xs text-clinical-muted outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+                  title="Clear all">
+                    <span>🗑️</span>
+                    <span className="font-medium">Clear</span>
                 </button>
               </div>
 
@@ -1094,11 +931,9 @@ export default function EditorDrawer({
             </div>
 
             {/* Canvas stage — sits strictly below the toolbar row. `relative`
-                anchors the floating tool cards to this stage. The pane
+                anchors the floating Draw settings pill to this stage. The pane
                 grid splits it for Partition: only the active pane runs the live
-                XrayCanvas; inactive panes are static radiograph previews.
-                The stageContainerRef is on the FULL center stage so cards can
-                be dragged anywhere across the entire stage (including empty panes). */}
+                XrayCanvas; inactive panes are static radiograph previews. */}
             <div
               ref={stageContainerRef}
               className="relative flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2">
@@ -1127,113 +962,113 @@ export default function EditorDrawer({
                         isActivePane && partitionView !== '1x1' ? 'ring-2 ring-sky-400' : 'ring-1 ring-white/10'
                       }`}>
                       {isActivePane ? (
-              <XrayCanvas
-                centerTextRequest={centerTextRequest}
-                image={activeImage}
-                annotations={annotations}
-                onChange={onChange}
-                brightness={brightness}
-                contrast={contrast}
-                gamma={gamma}
-                clahe={clahe}
-                sharpen={sharpen}
-                invert={invert}
-                colorR={colorR}
-                colorG={colorG}
-                colorB={colorB}
-                onBrightnessChange={setBrightness}
-                onContrastChange={setContrast}
-                onGammaChange={setGamma}
-                onClaheChange={setClahe}
-                onSharpenChange={setSharpen}
-                onInvertChange={setInvert}
-                onColorRChange={setColorR}
-                onColorGChange={setColorG}
-                onColorBChange={setColorB}
-                f34={f34}
-                f38={f38}
-                onF34Change={setF34}
-                onF38Change={setF38}
-                zoom={zoom}
-                pan={pan}
-                turns={turns}
-                flipH={flipH}
-                flipV={flipV}
-                onZoomChange={setZoom}
-                onPanChange={setPan}
-                onTurnsChange={setTurns}
-                mode={editorMode}
-                onModeChange={setEditorMode}
-                magnifierActive={magnifierActive}
-                onMagnifierToggle={() => {
-                  setMagnifierActive(false);
-                  setEditorMode('pan');
-                }}
-                magnifierRate={magnifierRate}
-                onMagnifierRateChange={setMagnifierRate}
-                magnifierArea={magnifierArea}
-                onMagnifierAreaChange={setMagnifierArea}
-                drawShape={drawShape}
-                drawStrokeWidth={drawStrokeWidth}
-                drawColor={drawColor}
-                drawHighlighter={drawHighlighter}
-                rulerColor={rulerColor}
-                rulerStrokeWidth={rulerStrokeWidth}
-                textFontSize={textFontSize}
-                textColor={textColor}
-                selectedTextId={selectedTextId}
-                selectedRulerId={selectedRulerId}
-                onSelectText={setSelectedTextId}
-                onSelectRuler={setSelectedRulerId}
-                onRequestTextEdit={setEditingTextId}
-                rulerHighlighter={rulerHighlighter}
-                activeDiagnosisTool={activeDiagnosisTool}
-                onDiagnosisToolChange={setActiveDiagnosisTool}
-                onResetView={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                  setTurns(0);
-                  setFlipH(false);
-                  setFlipV(false);
-                }}
-                onResetFilters={() => {
-                  setBrightness(0);
-                  setContrast(1);
-                  setGamma(1);
-                  setClahe(false);
-                  setSharpen(false);
-                  setInvert(false);
-                  setColorR(0);
-                  setColorG(0);
-                  setColorB(0);
-                  onChange({ ...annotations, presets: [] });
-                }}
-                onResetSensorWindow={() => {
-                  // Sensor frame defaults handled inside XrayCanvas via sensorFrame prop
-                }}
-                onClearRulers={() => {
-                  onChange({
-                    ...annotations,
-                    rulerLines: [],
-                    drawings: [],
-                    diagnosisMarkers: [],
-                    texts: [],
-                    mmPerPixel: null,
-                  });
-                }}
-                onUndo={() => {}}
-                onRedo={() => {}}
-                onReload={() => {}}
-                onMirrorHorizontal={() => {}}
-                onFlipVertical={() => {}}
-                onRotateLeft={() => {}}
-                onRotateRight={() => {}}
-                onSave={() => {}}
-                onPartitionChange={view => {
-                  setMessage(`Partition view ${view}.`);
-                }}
-                sensorFrame={undefined}
-              />
+                        <XrayCanvas
+                          centerTextRequest={centerTextRequest}
+                          image={activeImage}
+                          annotations={annotations}
+                          onChange={onChange}
+                          brightness={brightness}
+                          contrast={contrast}
+                          gamma={gamma}
+                          clahe={clahe}
+                          sharpen={sharpen}
+                          invert={invert}
+                          colorR={colorR}
+                          colorG={colorG}
+                          colorB={colorB}
+                          onBrightnessChange={setBrightness}
+                          onContrastChange={setContrast}
+                          onGammaChange={setGamma}
+                          onClaheChange={setClahe}
+                          onSharpenChange={setSharpen}
+                          onInvertChange={setInvert}
+                          onColorRChange={setColorR}
+                          onColorGChange={setColorG}
+                          onColorBChange={setColorB}
+                          f34={f34}
+                          f38={f38}
+                          onF34Change={setF34}
+                          onF38Change={setF38}
+                          zoom={zoom}
+                          pan={pan}
+                          turns={turns}
+                          flipH={flipH}
+                          flipV={flipV}
+                          onZoomChange={setZoom}
+                          onPanChange={setPan}
+                          onTurnsChange={setTurns}
+                          mode={editorMode}
+                          onModeChange={setEditorMode}
+                          magnifierActive={magnifierActive}
+                          onMagnifierToggle={() => {
+                            setMagnifierActive(false);
+                            setEditorMode('pan');
+                          }}
+                          magnifierRate={magnifierRate}
+                          onMagnifierRateChange={setMagnifierRate}
+                          magnifierArea={magnifierArea}
+                          onMagnifierAreaChange={setMagnifierArea}
+                          drawShape={drawShape}
+                          drawStrokeWidth={drawStrokeWidth}
+                          drawColor={drawColor}
+                          drawHighlighter={drawHighlighter}
+                          rulerColor={rulerColor}
+                          rulerStrokeWidth={rulerStrokeWidth}
+                          textFontSize={textFontSize}
+                          textColor={textColor}
+                          selectedTextId={selectedTextId}
+                          selectedRulerId={selectedRulerId}
+                          onSelectText={setSelectedTextId}
+                          onSelectRuler={setSelectedRulerId}
+                          onRequestTextEdit={setEditingTextId}
+                          rulerHighlighter={rulerHighlighter}
+                          activeDiagnosisTool={activeDiagnosisTool}
+                          onDiagnosisToolChange={setActiveDiagnosisTool}
+                          onResetView={() => {
+                            setZoom(1);
+                            setPan({ x: 0, y: 0 });
+                            setTurns(0);
+                            setFlipH(false);
+                            setFlipV(false);
+                          }}
+                          onResetFilters={() => {
+                            setBrightness(0);
+                            setContrast(1);
+                            setGamma(1);
+                            setClahe(false);
+                            setSharpen(false);
+                            setInvert(false);
+                            setColorR(0);
+                            setColorG(0);
+                            setColorB(0);
+                            onChange({ ...annotations, presets: [] });
+                          }}
+                          onResetSensorWindow={() => {
+                            // Sensor frame defaults handled inside XrayCanvas via sensorFrame prop
+                          }}
+                          onClearRulers={() => {
+                            onChange({
+                              ...annotations,
+                              rulerLines: [],
+                              drawings: [],
+                              diagnosisMarkers: [],
+                              texts: [],
+                              mmPerPixel: null,
+                            });
+                          }}
+                          onUndo={() => {}}
+                          onRedo={() => {}}
+                          onReload={() => {}}
+                          onMirrorHorizontal={() => {}}
+                          onFlipVertical={() => {}}
+                          onRotateLeft={() => {}}
+                          onRotateRight={() => {}}
+                          onSave={() => {}}
+                          onPartitionChange={view => {
+                            setMessage(`Partition view ${view}.`);
+                          }}
+                          sensorFrame={undefined}
+                        />
                       ) : paneImage ? (
                         <img
                           src={paneImage.publicUrl || ''}
@@ -1260,14 +1095,17 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, magnifier: { x: 12, y: 12 } }));
                 }}
                 title="Magnifier"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div className="flex items-center gap-1">
                   <select
                     value={String(magnifierRate)}
                     onChange={e => setMagnifierRate(e.target.value === '3' ? 3 : 2)}
                     className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
                     <option value={2}>2.0×</option>
-                    <option value={3}>3.0×</option>
+                    <option value="3">3.0×</option>
                   </select>
                   <select
                     value={magnifierArea}
@@ -1289,9 +1127,11 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, draw: { x: 12, y: 12 } }));
                 }}
                 title="Draw"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div aria-label="Draw tool settings">
-
                   {/* Shape — compact 2-column grid */}
                   <div className="space-y-1">
                     <span className="text-[0.6rem] font-medium text-clinical-muted">Shape</span>
@@ -1308,9 +1148,9 @@ export default function EditorDrawer({
                               ? 'bg-clinical-accent/20 text-clinical-ink'
                               : 'text-clinical-muted hover:text-clinical-ink'
                           }`}>
-                          {shape.label}
-                        </button>
-                      ))}
+                        {shape.label}
+                      </button>
+                    ))}
                     </div>
                   </div>
 
@@ -1330,9 +1170,9 @@ export default function EditorDrawer({
                               ? 'bg-clinical-accent/20 text-clinical-ink'
                               : 'text-clinical-muted hover:text-clinical-ink'
                           }`}>
-                          {width}
-                        </button>
-                      ))}
+                        {width}
+                      </button>
+                    ))}
                     </div>
                   </div>
 
@@ -1382,9 +1222,11 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, text: { x: 12, y: 12 } }));
                 }}
                 title="Text"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div aria-label="Text tool settings">
-
                   {/* Direct input — type a label, Add Text (or Enter) drops
                       it at the radiograph center with the chosen size and
                       colour; no canvas click required. */}
@@ -1448,9 +1290,9 @@ export default function EditorDrawer({
                               ? 'bg-clinical-accent/20 text-clinical-ink'
                               : 'text-clinical-muted hover:text-clinical-ink'
                           }`}>
-                          {size}
-                        </button>
-                      ))}
+                        {size}
+                      </button>
+                    ))}
                     </div>
                   </div>
 
@@ -1532,19 +1374,26 @@ export default function EditorDrawer({
                                 <div className="space-y-1">
                                   <input
                                     type="text"
-                                    defaultValue={item.text}
+                                    value={editingTextDraft}
+                                    onChange={event => setEditingTextDraft(event.target.value)}
                                     onKeyDown={event => {
                                       if (event.key === 'Enter') {
                                         event.preventDefault();
-                                        onChange({
-                                          ...annotations,
-                                          texts: annotations.texts.map(t =>
-                                            t.id === item.id ? { ...t, text: event.currentTarget.value } : t,
-                                          ),
-                                        });
+                                        event.stopPropagation();
+                                        const value = editingTextDraft.trim();
+                                        if (value) {
+                                          onChange({
+                                            ...annotations,
+                                            texts: annotations.texts.map(t =>
+                                              t.id === item.id ? { ...t, text: value } : t,
+                                            ),
+                                          });
+                                        }
                                         setEditingTextId(null);
+                                        setEditingTextDraft('');
                                       } else if (event.key === 'Escape') {
                                         setEditingTextId(null);
+                                        setEditingTextDraft('');
                                       }
                                     }}
                                     className="w-full rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none focus:ring-1 focus:ring-clinical-accent"
@@ -1552,7 +1401,20 @@ export default function EditorDrawer({
                                   />
                                   <button
                                     type="button"
-                                    onClick={() => setEditingTextId(null)}
+                                    onMouseDown={event => event.preventDefault()}
+                                    onClick={() => {
+                                      const value = editingTextDraft.trim();
+                                      if (value) {
+                                        onChange({
+                                          ...annotations,
+                                          texts: annotations.texts.map(t =>
+                                            t.id === item.id ? { ...t, text: value } : t,
+                                          ),
+                                        });
+                                      }
+                                      setEditingTextId(null);
+                                      setEditingTextDraft('');
+                                    }}
                                     className="w-full rounded border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-0.5 text-[0.6rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
                                     Save
                                   </button>
@@ -1573,35 +1435,39 @@ export default function EditorDrawer({
                                       type="button"
                                       onClick={event => {
                                         event.stopPropagation();
+                                        setEditingTextDraft(item.text);
                                         setEditingTextId(item.id);
                                       }}
                                       aria-label={`Edit label ${item.text}`}
                                       className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink"
                                       title="Edit">
-                                      ✎
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={event => {
-                                        event.stopPropagation();
-                                        onChange({
-                                          ...annotations,
-                                          texts: annotations.texts.filter(t => t.id !== item.id),
-                                        });
-                                        if (selectedTextId === item.id) setSelectedTextId(null);
-                                        if (editingTextId === item.id) setEditingTextId(null);
-                                      }}
-                                      aria-label={`Delete label ${item.text}`}
-                                      className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400"
-                                      title="Delete">
-                                      ×
-                                    </button>
-                                  </div>
+                                    ✎
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={event => {
+                                      event.stopPropagation();
+                                      onChange({
+                                        ...annotations,
+                                        texts: annotations.texts.filter(t => t.id !== item.id),
+                                      });
+                                      if (selectedTextId === item.id) setSelectedTextId(null);
+                                      if (editingTextId === item.id) {
+                                        setEditingTextId(null);
+                                        setEditingTextDraft('');
+                                      }
+                                    }}
+                                    aria-label={`Delete label ${item.text}`}
+                                    className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400"
+                                    title="Delete">
+                                    ×
+                                  </button>
                                 </div>
-                              )}
-                            </div>
-                          );
-                        })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                       </div>
                     )}
                   </div>
@@ -1617,9 +1483,11 @@ export default function EditorDrawer({
                   setCardPositions(prev => ({ ...prev, length: { x: 12, y: 12 } }));
                 }}
                 title="Length"
-                initialPos={{ x: 12, y: 12 }}>
+                initialPos={{ x: 12, y: 12 }}
+                cardPositions={cardPositions}
+                setCardPositions={setCardPositions}
+                stageContainerRef={stageContainerRef}>
                 <div aria-label="Length ruler measurements">
-
                   {/* Calibration readout + mode-aware tip */}
                   <div className="space-y-0.5 text-[0.6rem] text-clinical-muted">
                     <div className="ds-rim rounded border border-white/10 bg-black/40 px-1.5 py-1 font-mono text-clinical-ink">
@@ -1648,9 +1516,9 @@ export default function EditorDrawer({
                               ? 'bg-clinical-accent/20 text-clinical-ink'
                               : 'text-clinical-muted hover:text-clinical-ink'
                           }`}>
-                          {width}
-                        </button>
-                      ))}
+                        {width}
+                      </button>
+                    ))}
                     </div>
                   </div>
 
@@ -1844,7 +1712,7 @@ export default function EditorDrawer({
               </label>
             </div>
 
-            {f34 !== undefined && f38 !== undefined && (
+            {f34 !== undefined && f38 !== undefined ? (
               <div className="mt-4">
                 <label className="block text-xs font-medium text-clinical-muted mb-1">
                   F34 / F38 Sensor Window
@@ -1882,7 +1750,7 @@ export default function EditorDrawer({
                   Reset Auto Window
                 </button>
               </div>
-            )}
+            ) : null}
 
             <div className="mt-4">
               <label className="block text-xs font-medium text-clinical-muted mb-1">
@@ -2038,6 +1906,5 @@ export default function EditorDrawer({
           </div>
         </div>
       </div>
-    </div>
   );
 }
