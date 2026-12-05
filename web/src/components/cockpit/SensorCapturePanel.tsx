@@ -57,6 +57,7 @@ interface UsbDebugState {
   connected: boolean;
   state: 'disconnected' | 'initializing' | 'armed' | 'triggered' | 'capturing' | 'ready' | 'error';
   lastStatusByte: number | null;
+  lastDelta: number;
   lastError: string | null;
 }
 
@@ -143,6 +144,7 @@ export default function SensorCapturePanel({
     connected: false,
     state: 'disconnected',
     lastStatusByte: null,
+    lastDelta: 0,
     lastError: null,
   });
 
@@ -165,10 +167,11 @@ export default function SensorCapturePanel({
 
   const handleTelemetry = (next: TriggerTelemetry) => {
     setTelemetry(previous => mergeTelemetry(previous, next));
+    const delta = next.baseline != null ? next.signal - next.baseline : 0;
     if (next.triggered) {
-      setUsbDebug(prev => ({ ...prev, state: 'triggered', lastStatusByte: next.signal }));
+      setUsbDebug(prev => ({ ...prev, state: 'triggered', lastStatusByte: next.signal, lastDelta: delta }));
     } else if (next.signal > 0) {
-      setUsbDebug(prev => ({ ...prev, lastStatusByte: next.signal }));
+      setUsbDebug(prev => ({ ...prev, lastStatusByte: next.signal, lastDelta: delta }));
     }
   };
 
@@ -649,30 +652,6 @@ export default function SensorCapturePanel({
             <div className="grid gap-1.5">
               <button
                 type="button"
-                className={COMPACT_BUTTON_CLASSES}
-                onClick={rezero}
-                disabled={
-                  busy ||
-                  rezeroing ||
-                  status === 'connecting' ||
-                  status === 'calibrating' ||
-                  status === 'capturing'
-                }
-                aria-label="Re-zero Baseline"
-              >
-                Re-zero Baseline
-              </button>
-              <button
-                type="button"
-                className={COMPACT_BUTTON_CLASSES}
-                onClick={cancel}
-                disabled={!busy && !rezeroing}
-                aria-label="Cancel capture"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
                 className={COMPACT_PRIMARY_BUTTON_CLASSES}
                 onClick={save}
                 disabled={!canSave || status === 'saved'}
@@ -837,8 +816,14 @@ export default function SensorCapturePanel({
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span>Last 0xb8 status:</span>
-                  <span>{usbDebug.lastStatusByte != null ? `0x${usbDebug.lastStatusByte.toString(16).padStart(2, '0')}` : '—'}</span>
+                  <span>Last 0xb8 ADC:</span>
+                  <span>{usbDebug.lastStatusByte != null ? `0x${usbDebug.lastStatusByte.toString(16).padStart(4, '0')}` : '—'}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>Delta vs Baseline:</span>
+                  <span className={usbDebug.lastDelta >= 10 ? 'text-amber-400' : 'text-slate-400'}>
+                    {usbDebug.lastDelta >= 0 ? '+' : ''}{usbDebug.lastDelta}
+                  </span>
                 </div>
                 {usbDebug.lastError && (
                   <div className="text-rose-400">Error: {usbDebug.lastError}</div>
