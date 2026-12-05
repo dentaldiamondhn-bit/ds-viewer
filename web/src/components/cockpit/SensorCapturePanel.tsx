@@ -249,7 +249,6 @@ export default function SensorCapturePanel({
       busyRef.current ||
       rezeroingRef.current ||
       abortRef.current ||
-      armPromiseRef.current ||
       capturePromiseRef.current
     ) return;
     if (
@@ -293,11 +292,10 @@ export default function SensorCapturePanel({
     const loop = (async () => {
       try {
         while (!controller.signal.aborted) {
-          // Check if we can start a new arm cycle
+          // Check if we can start a new capture cycle
           if (
             busyRef.current ||
             rezeroingRef.current ||
-            armPromiseRef.current ||
             capturePromiseRef.current ||
             savingRef.current
           ) {
@@ -307,15 +305,18 @@ export default function SensorCapturePanel({
             continue;
           }
 
-          // Arm and capture using the EXACT working pipeline (mode: 'auto-trigger')
-          activeModeRef.current = 'auto-trigger';
+          // Capture using the EXACT working pipeline (mode: 'immediate')
+          // This is the same path the old "Capture X-ray" button used:
+          // it calls captureFullFrame directly, and the sensor hardware
+          // blocks on the frame readout until X-ray flux arrives.
+          activeModeRef.current = 'immediate';
           busyRef.current = true;
           setBusy(true);
           setUsbDebug(prev => ({ ...prev, state: 'armed' }));
 
           try {
             const captureResult = await acquireClinicalRadiograph({
-              mode: 'auto-trigger',
+              mode: 'immediate',
               signal: controller.signal,
               onStatus: handleStatus,
               onTelemetry: handleTelemetry,
@@ -340,7 +341,7 @@ export default function SensorCapturePanel({
             }
           }
 
-          // Brief pause before re-arming to allow UI to settle
+          // Brief pause before next capture to allow UI to settle
           if (!controller.signal.aborted) {
             await new Promise(resolve => setTimeout(resolve, 500));
           }
