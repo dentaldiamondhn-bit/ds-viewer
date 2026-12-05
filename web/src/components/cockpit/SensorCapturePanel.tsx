@@ -53,13 +53,19 @@ interface TelemetryState {
   baseline: number | null;
 }
 
+interface UsbDebugState {
+  connected: boolean;
+  state: 'disconnected' | 'initializing' | 'armed' | 'triggered' | 'capturing' | 'ready' | 'error';
+  lastStatusByte: number | null;
+  lastError: string | null;
+}
+
 const BUTTON_CLASSES =
   'ds-rim rounded-lg px-3 py-2 text-xs font-medium text-clinical-ink outline-none transition ' +
   'hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40';
 
 const PRIMARY_BUTTON_CLASSES = `${BUTTON_CLASSES} bg-sky-600/80 text-white ring-sky-300/50 hover:bg-sky-500`;
 
-// Compact variants keep every primary action above the fold on 1080p / Chromebook viewports.
 const COMPACT_BUTTON_CLASSES = BUTTON_CLASSES.replace('py-2', 'py-1.5');
 const COMPACT_PRIMARY_BUTTON_CLASSES = PRIMARY_BUTTON_CLASSES.replace('py-2', 'py-1.5');
 
@@ -73,7 +79,11 @@ function metricText(value: number | null): string {
   return value == null ? '—' : value.toFixed(1);
 }
 
-/** Clinical capture workspace: arm, capture, re-window and save into the study. */
+/**
+ * Hands-free Intraoral X-Ray Sensor capture panel.
+ * Fully automatic: connect → initialize → arm (0xb5) → wait for hardware trigger (0xb8) →
+ * capture (0xb6) → save → advance slot → re-arm. No manual buttons required.
+ */
 export default function SensorCapturePanel({
   study,
   images,
@@ -96,8 +106,10 @@ export default function SensorCapturePanel({
   const savingRef = useRef(false);
   const busyRef = useRef(false);
   const rezeroingRef = useRef(false);
-  const activeModeRef = useRef<ClinicalCaptureMode>('immediate');
+  const activeModeRef = useRef<ClinicalCaptureMode>('auto-trigger');
   const savedResultRef = useRef<ClinicalCaptureResult | null>(null);
+  const autoCaptureLoopRef = useRef<Promise<void> | null>(null);
+  const autoCaptureAbortRef = useRef<AbortController | null>(null);
 
   const [status, setStatus] = useState<CapturePanelStatus>('idle');
   const [message, setMessage] = useState('');
@@ -126,12 +138,24 @@ export default function SensorCapturePanel({
   );
   const [toneOpen, setToneOpen] = useState(true);
   const [sensitivity, setSensitivity] = useState<TriggerSensitivity>('normal');
-  const [autoCaptureArmed, setAutoCaptureArmed] = useState(false);
-  const autoCaptureLoopRef = useRef<Promise<void> | null>(null);
-  const autoCaptureAbortRef = useRef<AbortController | null>(null);
+  const [usbDebugOpen, setUsbDebugOpen] = useState(false);
+  const [usbDebug, setUsbDebug] = useState<UsbDebugState>({
+    connected: false,
+    state: 'disconnected',
+    lastStatusByte: null,
+    lastError: null,
+  });
 
   const handleStatus = (next: ClinicalCaptureStatus) => {
     setStatus(next);
+    setUsbDebug(prev => {
+      let usbState: UsbDebugState['state'] = prev.state;
+      if (next === 'connecting') usbState = 'initializing';
+      else if (next === 'armed') usbState = 'armed';
+      else if (next === 'capturing') usbState = 'triggered';
+      else if (next === 'ready') usbState = 'ready';
+      return { ...prev, state: usbState };
+    });
     setMessage(
       next === 'ready'
         ? `Captured ${WIDTH}×${HEIGHT} radiograph.`
@@ -141,6 +165,11 @@ export default function SensorCapturePanel({
 
   const handleTelemetry = (next: TriggerTelemetry) => {
     setTelemetry(previous => mergeTelemetry(previous, next));
+    if (next.triggered) {
+      setUsbDebug(prev => ({ ...prev, state: 'triggered', lastStatusByte: next.signal }));
+    } else if (next.signal > 0) {
+      setUsbDebug(prev => ({ ...prev, lastStatusByte: next.signal }));
+    }
   };
 
   const changeSensitivity = (next: TriggerSensitivity) => {
@@ -174,11 +203,10 @@ export default function SensorCapturePanel({
     setStatus('ready');
     setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph.`);
     setWarning(null);
+    setUsbDebug(prev => ({ ...prev, state: 'ready' }));
   }
 
   async function arm() {
-    // The [] mount effect keeps this function's first-render closure, so state
-    // flags can be stale here. Stable refs are the authoritative gate.
     if (busyRef.current || rezeroingRef.current || abortRef.current || armPromiseRef.current) return;
     captureGenerationRef.current += 1;
     busyRef.current = true;
@@ -200,6 +228,7 @@ export default function SensorCapturePanel({
         const failure = captureFailureState(controller.signal, error);
         setStatus(failure.status);
         setMessage(failure.message);
+        setUsbDebug(prev => ({ ...prev, state: 'error', lastError: failure.message }));
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
         busyRef.current = false;
@@ -251,58 +280,7 @@ export default function SensorCapturePanel({
     if (rezeroPromiseRef.current === pending) rezeroPromiseRef.current = null;
   }
 
-  async function captureNow() {
-    if (
-      !canStartCaptureNow({
-        busy: busyRef.current,
-        armPending: armPromiseRef.current !== null,
-        rezeroing: rezeroingRef.current,
-        switching: handoffRef.current,
-      })
-    ) return;
-    const generation = ++captureGenerationRef.current;
-    if (armPromiseRef.current) {
-      handoffRef.current = true;
-      try {
-        abortRef.current?.abort();
-        await armPromiseRef.current.catch(() => {});
-      } finally {
-        handoffRef.current = false;
-      }
-      if (!shouldResumeCapture(generation, captureGenerationRef.current)) return;
-    }
-    busyRef.current = true;
-    setBusy(true);
-    activeModeRef.current = 'immediate';
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const pending = (async () => {
-      try {
-        applyResult(
-          await acquireClinicalRadiograph({
-            mode: 'immediate',
-            signal: controller.signal,
-            onStatus: handleStatus,
-            onTelemetry: handleTelemetry,
-          }),
-        );
-      } catch (error) {
-        const failure = captureFailureState(controller.signal, error);
-        setStatus(failure.status);
-        setMessage(failure.message);
-      } finally {
-        if (abortRef.current === controller) abortRef.current = null;
-        busyRef.current = false;
-        setBusy(false);
-      }
-    })();
-    capturePromiseRef.current = pending;
-    await pending;
-    if (capturePromiseRef.current === pending) capturePromiseRef.current = null;
-  }
-
   async function runAutoCaptureLoop() {
-    if (!autoCaptureArmed) return;
     if (autoCaptureLoopRef.current) return;
 
     const controller = new AbortController();
@@ -310,7 +288,7 @@ export default function SensorCapturePanel({
 
     const loop = (async () => {
       try {
-        while (autoCaptureArmed && !controller.signal.aborted) {
+        while (!controller.signal.aborted) {
           // Check if we can start a new arm cycle
           if (
             busyRef.current ||
@@ -329,6 +307,7 @@ export default function SensorCapturePanel({
           activeModeRef.current = 'auto-trigger';
           busyRef.current = true;
           setBusy(true);
+          setUsbDebug(prev => ({ ...prev, state: 'armed' }));
 
           try {
             const captureResult = await acquireClinicalRadiograph({
@@ -348,6 +327,7 @@ export default function SensorCapturePanel({
               const failure = captureFailureState(controller.signal, error);
               setStatus(failure.status);
               setMessage(failure.message);
+              setUsbDebug(prev => ({ ...prev, state: 'error', lastError: failure.message }));
             }
           } finally {
             if (autoCaptureAbortRef.current === controller) {
@@ -357,7 +337,7 @@ export default function SensorCapturePanel({
           }
 
           // Brief pause before re-arming to allow UI to settle
-          if (autoCaptureArmed && !controller.signal.aborted) {
+          if (!controller.signal.aborted) {
             await new Promise(resolve => setTimeout(resolve, 500));
           }
         }
@@ -378,6 +358,7 @@ export default function SensorCapturePanel({
     captureGenerationRef.current += 1;
     controller.abort();
     rezeroAbortRef.current?.abort();
+    autoCaptureAbortRef.current?.abort();
     busyRef.current = false;
     setBusy(false);
     const failure = captureFailureState(
@@ -386,6 +367,7 @@ export default function SensorCapturePanel({
     );
     setStatus(failure.status);
     setMessage(failure.message);
+    setUsbDebug(prev => ({ ...prev, state: 'error', lastError: failure.message }));
   }
 
   async function save() {
@@ -425,6 +407,7 @@ export default function SensorCapturePanel({
     } catch (error) {
       setStatus('error');
       setMessage(errorMessage(error));
+      setUsbDebug(prev => ({ ...prev, state: 'error', lastError: errorMessage(error) }));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -437,6 +420,7 @@ export default function SensorCapturePanel({
     setStatus('idle');
     setMessage('');
     setWarning(null);
+    setUsbDebug(prev => ({ ...prev, state: 'armed' }));
   }
 
   useEffect(() => {
@@ -451,6 +435,7 @@ export default function SensorCapturePanel({
       if (pendingTeardown) await pendingTeardown;
       const info = await connectExistingWebUsb();
       if (!info || generationRef.current !== generation) return;
+      setUsbDebug(prev => ({ ...prev, connected: true, state: 'initializing' }));
     })().catch(() => {
       // Silent fallback: the operator can still use either capture button.
     });
@@ -459,6 +444,7 @@ export default function SensorCapturePanel({
       generationRef.current += 1;
       abortRef.current?.abort();
       rezeroAbortRef.current?.abort();
+      autoCaptureAbortRef.current?.abort();
       const pending = [
         startupPromiseRef.current,
         armPromiseRef.current,
@@ -474,24 +460,15 @@ export default function SensorCapturePanel({
     };
   }, []);
 
-  // Auto-capture loop: start when sensor connects and autoCaptureArmed is enabled
+  // Auto-start capture loop once sensor is connected and initialized
   useEffect(() => {
-    if (autoCaptureArmed && status !== 'idle' && status !== 'error') {
-      // Sensor is connected and auto-capture is armed, start the loop
+    if (status === 'idle' && usbDebug.connected) {
       void runAutoCaptureLoop();
-    } else if (!autoCaptureArmed) {
-      // Auto-capture disarmed, abort any running loop
+    } else if (status === 'error' || !usbDebug.connected) {
       autoCaptureAbortRef.current?.abort();
       autoCaptureLoopRef.current = null;
     }
-  }, [autoCaptureArmed, status]);
-
-  // Also start auto-capture loop on initial sensor connection if already armed
-  useEffect(() => {
-    if (autoCaptureArmed && (status === 'ready' || status === 'armed')) {
-      void runAutoCaptureLoop();
-    }
-  }, []); // Run once on mount to catch initial connection
+  }, [status, usbDebug.connected]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -581,7 +558,7 @@ export default function SensorCapturePanel({
                 </span>
               </div>
               <p className="min-h-[2rem] text-xs text-clinical-muted" role="status" aria-live="polite">
-                {message || 'No sensor connection yet.'}
+                {message || 'Initializing sensor...'}
               </p>
               {warning && (
                 <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-2 text-amber-200" role="alert">
@@ -655,8 +632,8 @@ export default function SensorCapturePanel({
                         selected
                           ? 'border-sky-400 bg-sky-500/20 text-sky-100'
                           : occupied
-                            ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-100'
-                            : 'border-slate-500/40 bg-slate-950/40 text-clinical-muted'
+                          ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-100'
+                          : 'border-slate-500/40 bg-slate-950/40 text-clinical-muted'
                       }`}
                       onClick={() => setSelectedSlot(slot)}
                       aria-label={`Slot ${slot + 1}${occupied ? ', occupied' : ''}${selected ? ', selected' : ''}`}
@@ -672,33 +649,19 @@ export default function SensorCapturePanel({
             <div className="grid gap-1.5">
               <button
                 type="button"
-                className={COMPACT_PRIMARY_BUTTON_CLASSES}
-                onClick={captureNow}
-                disabled={(busy && !armPromiseRef.current) || rezeroing}
-                aria-label="Capture X-Ray"
-              >
-                Capture X-Ray
-              </button>
-              <button
-                type="button"
                 className={COMPACT_BUTTON_CLASSES}
-                onClick={arm}
-                disabled={busy || rezeroing}
-                aria-label="Auto-Trigger (0xb5 Arm)"
+                onClick={rezero}
+                disabled={
+                  busy ||
+                  rezeroing ||
+                  status === 'connecting' ||
+                  status === 'calibrating' ||
+                  status === 'capturing'
+                }
+                aria-label="Re-zero Baseline"
               >
-                Auto-Trigger (0xb5 Arm)
+                Re-zero Baseline
               </button>
-              <label className="flex items-center gap-1.5 text-xs text-clinical-ink">
-                <input
-                  type="checkbox"
-                  checked={autoCaptureArmed}
-                  onChange={event => setAutoCaptureArmed(event.target.checked)}
-                  className={`h-4 w-4 accent-sky-500 ${CONTROL_CLASSES}`}
-                  aria-label="Auto-Capture: Armed (hands-free X-ray trigger)"
-                  disabled={busy || rezeroing}
-                />
-                Auto-Capture: Armed
-              </label>
               <button
                 type="button"
                 className={COMPACT_BUTTON_CLASSES}
@@ -752,7 +715,7 @@ export default function SensorCapturePanel({
             />
             {!result && (
               <p className="absolute inset-x-3 bottom-3 text-center text-xs text-slate-300">
-                Click Capture X-Ray, then fire the X-ray exposure.
+                Waiting for X-ray exposure...
               </p>
             )}
             <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap justify-center gap-2 text-[0.7rem] text-slate-100">
@@ -840,6 +803,46 @@ export default function SensorCapturePanel({
                 >
                   Reset Auto Window
                 </button>
+              </div>
+            )}
+
+            {/* USB Debug / Status line */}
+            <button
+              type="button"
+              className={`${BUTTON_CLASSES} w-full text-left justify-start`}
+              onClick={() => setUsbDebugOpen(open => !open)}
+              aria-expanded={usbDebugOpen}
+              aria-controls="usb-debug-panel"
+            >
+              USB Debug {usbDebugOpen ? '▾' : '▸'}
+            </button>
+            {usbDebugOpen && (
+              <div id="usb-debug-panel" className="grid gap-2 text-[0.65rem] font-mono text-clinical-muted bg-slate-950/40 rounded p-2">
+                <div className="flex items-center gap-2">
+                  <span>Device:</span>
+                  <span className={usbDebug.connected ? 'text-emerald-400' : 'text-rose-400'}>
+                    {usbDebug.connected ? 'Connected (0x04b4:0x0042)' : 'Disconnected'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>State:</span>
+                  <span className={
+                    usbDebug.state === 'armed' ? 'text-green-400' :
+                    usbDebug.state === 'triggered' ? 'text-amber-400' :
+                    usbDebug.state === 'ready' ? 'text-cyan-400' :
+                    usbDebug.state === 'error' ? 'text-rose-400' :
+                    usbDebug.state === 'initializing' ? 'text-indigo-400' : 'text-slate-400'
+                  }>
+                    {usbDebug.state.toUpperCase()}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>Last 0xb8 status:</span>
+                  <span>{usbDebug.lastStatusByte != null ? `0x${usbDebug.lastStatusByte.toString(16).padStart(2, '0')}` : '—'}</span>
+                </div>
+                {usbDebug.lastError && (
+                  <div className="text-rose-400">Error: {usbDebug.lastError}</div>
+                )}
               </div>
             )}
           </aside>
