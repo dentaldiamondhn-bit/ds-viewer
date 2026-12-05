@@ -21,6 +21,7 @@ import {
   type TriggerSensitivity,
   type TriggerTelemetry,
 } from '../../lib/ds-viewer/sensorAdapter.ts';
+import { TransferTimeoutError } from '../../../../packages/handy-sensor/src/errors.ts';
 import { saveCapturedRadiograph } from '../../lib/ds-viewer/localCapture.ts';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
@@ -141,6 +142,8 @@ export default function SensorCapturePanel({
   const [toneOpen, setToneOpen] = useState(true);
   const [sensitivity, setSensitivity] = useState<TriggerSensitivity>('normal');
   const [usbDebugOpen, setUsbDebugOpen] = useState(false);
+  const [baseline, setBaseline] = useState<number | null>(null);
+  const [peakSignal, setPeakSignal] = useState<number | null>(null);
   const [usbDebug, setUsbDebug] = useState<UsbDebugState>({
     connected: false,
     state: 'disconnected',
@@ -205,9 +208,24 @@ export default function SensorCapturePanel({
     setSliders(next.sliders);
     setInvert(false);
     setStatus('ready');
-    setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph.`);
+    setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph — saved to slot ${selectedSlot + 1}.`);
     setWarning(null);
     setUsbDebug(prev => ({ ...prev, state: 'ready' }));
+    // Update baseline and peak signal from the captured frame
+    if (next.decoded && next.decoded.corrected) {
+      const corrected = next.decoded.corrected;
+      let peak = 0;
+      for (let i = 0; i < corrected.length; i++) {
+        if (corrected[i] > peak) peak = corrected[i];
+      }
+      setPeakSignal(peak);
+      // Use first frame's median as baseline if not set
+      if (baseline === null) {
+        const sorted = [...corrected].sort((a, b) => a - b);
+        const median = sorted[Math.floor(sorted.length / 2)];
+        setBaseline(median);
+      }
+    }
   }
 
   async function arm() {
@@ -329,6 +347,12 @@ export default function SensorCapturePanel({
             }
           } catch (error) {
             if (!controller.signal.aborted) {
+              // Silently ignore TransferTimeoutError (120s bulk timeout) —
+              // just re-enter the wait loop without showing an error
+              if (error instanceof TransferTimeoutError) {
+                setUsbDebug(prev => ({ ...prev, state: 'armed' }));
+                continue;
+              }
               const failure = captureFailureState(controller.signal, error);
               setStatus(failure.status);
               setMessage(failure.message);
@@ -654,21 +678,6 @@ export default function SensorCapturePanel({
             <div className="grid gap-1.5">
               <button
                 type="button"
-                className={COMPACT_BUTTON_CLASSES}
-                onClick={rezero}
-                disabled={
-                  busy ||
-                  rezeroing ||
-                  status === 'connecting' ||
-                  status === 'calibrating' ||
-                  status === 'capturing'
-                }
-                aria-label="Re-zero Baseline"
-              >
-                Re-zero Baseline
-              </button>
-              <button
-                type="button"
                 className={COMPACT_PRIMARY_BUTTON_CLASSES}
                 onClick={save}
                 disabled={!canSave || status === 'saved'}
@@ -829,7 +838,7 @@ export default function SensorCapturePanel({
                     usbDebug.state === 'error' ? 'text-rose-400' :
                     usbDebug.state === 'initializing' ? 'text-indigo-400' : 'text-slate-400'
                   }>
-                    {usbDebug.state.toUpperCase()}
+                    {usbDebug.state === 'armed' ? 'ARMED (Waiting for X-Ray)' : usbDebug.state.toUpperCase()}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -840,6 +849,18 @@ export default function SensorCapturePanel({
                   <span>Delta vs Baseline:</span>
                   <span className={usbDebug.lastDelta >= 10 ? 'text-amber-400' : 'text-slate-400'}>
                     {usbDebug.lastDelta >= 0 ? '+' : ''}{usbDebug.lastDelta}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>BASELINE:</span>
+                  <span className={baseline != null ? 'text-emerald-400' : 'text-slate-400'}>
+                    {baseline != null ? baseline : '—'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span>PEAK SIGNAL:</span>
+                  <span className={peakSignal != null ? 'text-emerald-400' : 'text-slate-400'}>
+                    {peakSignal != null ? peakSignal : '—'}
                   </span>
                 </div>
                 {usbDebug.lastError && (

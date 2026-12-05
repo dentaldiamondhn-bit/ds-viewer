@@ -61,7 +61,7 @@ const STATUS_PROMPTS: Record<CapturePanelStatus, string> = {
   idle: 'No sensor connection yet.',
   connecting: 'Connecting to sensor...',
   calibrating: 'Measuring dark baseline. Keep the sensor unexposed.',
-  armed: 'Armed — Waiting for X-Ray trigger...',
+  armed: 'Ready — Fire X-Ray',
   capturing: 'Capturing...',
   ready: 'Radiograph ready',
   saved: 'Saved to study',
