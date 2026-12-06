@@ -391,6 +391,10 @@ async function handleStudyRealtimeChange(
   if (!record) return;
 
   const studyId = record.id;
+  if (!studyId || typeof studyId !== 'string') {
+    console.warn('[realtime] Received study change without valid id:', record);
+    return;
+  }
   const existing = await db.studies.get(studyId);
   if (existing?.pendingSync) return; // Protect un-synced local edits
 
@@ -434,6 +438,10 @@ async function handleImageRealtimeChange(
   if (!record) return;
 
   const imageId = record.id;
+  if (!imageId || typeof imageId !== 'string') {
+    console.warn('[realtime] Received image change without valid id:', record);
+    return;
+  }
   const existing = await db.images.get(imageId);
   if (existing?.pendingSync) return; // Protect un-synced local edits
 
