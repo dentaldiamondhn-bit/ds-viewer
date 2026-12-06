@@ -32,3 +32,6 @@ __pycache__/
 /test.pcapng
 /usb.pcapng
 /xray.pcapng
+
+# timestamped Supabase row backups (may contain clinical metadata)
+scripts/backups/
