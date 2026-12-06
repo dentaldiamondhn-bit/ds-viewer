@@ -17,17 +17,9 @@ export interface ToolbarProps {
   mode: CockpitMode;
   hasImage: boolean;
   searchQuery: string;
-  syncMessage?: string;
   searchRef: RefObject<HTMLInputElement | null>;
   onSearchChange: (value: string) => void;
   onAction: (id: string) => void;
-  /** Capture outbox badge, docked into the top-right status cluster. */
-  outbox?: {
-    pending: number;
-    failed: number;
-    syncing: boolean;
-    onRetry: () => void;
-  };
 }
 
 const GROUPS: readonly Exclude<ToolbarActionGroup, 'menu-only'>[] = [
@@ -46,11 +38,9 @@ export default function Toolbar({
   mode,
   hasImage,
   searchQuery,
-  syncMessage,
   searchRef,
   onSearchChange,
   onAction,
-  outbox,
 }: ToolbarProps) {
   const actions = toolbarActions(mode, hasImage);
 
@@ -107,33 +97,6 @@ export default function Toolbar({
         aria-label="Search studies"
         className="ml-auto hidden h-8 w-36 shrink-0 rounded-lg bg-white/10 px-3 text-xs text-white outline-none ring-1 ring-inset ring-white/20 placeholder:text-white/60 focus:bg-white/20 focus:ring-white/50 sm:block xl:w-52"
       />
-
-      {syncMessage && (
-        <p className="hidden min-w-0 max-w-[18rem] break-words text-[0.7rem] text-sky-100/90 lg:block" aria-live="polite">
-          {syncMessage}
-        </p>
-      )}
-
-      {outbox && (
-        <div
-          className="ds-glass ds-rim flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-clinical-ink"
-          aria-label="Capture outbox"
-        >
-          <span data-testid="capture-outbox-status">
-            {outbox.syncing ? 'Uploading captures…' : `${outbox.pending} queued · ${outbox.failed} failed`}
-          </span>
-          {outbox.pending + outbox.failed > 0 && (
-            <button
-              type="button"
-              onClick={outbox.onRetry}
-              disabled={outbox.syncing}
-              className="rounded border border-current px-2 py-1 disabled:opacity-40"
-            >
-              Retry sync
-            </button>
-          )}
-        </div>
-      )}
 
       <ThemeToggle />
     </header>

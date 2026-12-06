@@ -9,6 +9,7 @@ function source(relativeUrl: string): string {
 const hook = () => source('../../components/cockpit/useCaptureOutbox.ts');
 const cockpit = () => source('../../components/cockpit/AuthenticatedCockpit.tsx');
 const toolbar = () => source('../../components/cockpit/Toolbar.tsx');
+const syncStorageCard = () => source('../../components/cockpit/SyncStorageCard.tsx');
 
 test('capture outbox hook wires every worker API and cleans up listeners', () => {
   const text = hook();
@@ -39,10 +40,9 @@ test('authenticated cockpit threads the capture outbox into the cockpit', () => 
   assert.match(text, /syncing/);
 });
 
-test('toolbar docks the outbox badge with a manual retry button', () => {
-  const text = toolbar();
-  assert.match(text, /data-testid="capture-outbox-status"/);
-  assert.match(text, /Retry sync/);
+test('SyncStorageCard docks the outbox badge with a manual retry button', () => {
+  const text = syncStorageCard();
+  assert.match(text, /Retry Sync/);
   assert.match(text, /pending/);
   assert.match(text, /failed/);
   assert.match(text, /syncing/);

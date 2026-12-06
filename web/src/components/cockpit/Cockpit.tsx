@@ -10,6 +10,7 @@ import {
   restoreStudy,
   permanentDeleteImages,
   permanentDeleteStudy,
+  softDeleteImages,
 } from '../../lib/ds-viewer/db.ts';
 import Drawer from './Drawer.tsx';
 import EditorDrawer from './EditorDrawer.tsx';
@@ -291,6 +292,10 @@ export default function Cockpit({
       setStatusMessage(tiled ? 'Tile grid restored.' : 'Dense tile grid enabled.');
       return;
     }
+    if (id === 'recycle-bin') {
+      setRecycleBinOpen(true);
+      return;
+    }
     if (id === 'toggle-left') {
       setLeftVisible(value => !value);
       return;
@@ -402,14 +407,18 @@ export default function Cockpit({
     };
   }, [selectedImageIds, activeImage, images]);
 
-  function handleDeleteConfirm() {
+  async function handleDeleteConfirm() {
     const idsToDelete = selectedImageIds.size > 0 ? Array.from(selectedImageIds) : (activeImage ? [activeImage.imageId] : []);
     if (idsToDelete.length === 0) {
       setStatusMessage('Select one or more radiographs to delete.');
       setDeleteConfirmOpen(false);
       return;
     }
-    // Soft-delete the selected images
+    // Soft-delete the selected images in the database
+    const db = await import('../../lib/ds-viewer/db.ts').then(m => m.openViewerDb());
+    await softDeleteImages(db, idsToDelete);
+
+    // Clear local React state
     setAnnotationOverrides(current => {
       const next = { ...current };
       for (const id of idsToDelete) {
@@ -499,11 +508,9 @@ export default function Cockpit({
           mode={mode}
           hasImage={activeImage !== null}
           searchQuery={searchQuery}
-          syncMessage={statusMessage}
           searchRef={searchRef}
           onSearchChange={setSearchQuery}
           onAction={handleAction}
-          outbox={outbox}
         />
       </div>
 
@@ -563,7 +570,7 @@ export default function Cockpit({
 
             {rightVisible && (
               <div className="hidden min-h-0 lg:block flex flex-col">
-                {inspectorPanel}
+                <div className="flex-1 min-h-0">{inspectorPanel}</div>
                 <SyncStorageCard
                   studies={studies}
                   images={images}
