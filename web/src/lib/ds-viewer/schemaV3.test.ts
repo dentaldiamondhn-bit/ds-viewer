@@ -32,9 +32,9 @@ function image(overrides: Partial<ClinicImage> = {}): ClinicImage {
   };
 }
 
-test('ViewerDatabase is v3 and keeps every earlier store plus the outbox stores', () => {
+test('ViewerDatabase is v4 and keeps every earlier store plus the outbox stores', () => {
   const db = new ViewerDatabase();
-  assert.equal(db.verno, 3);
+  assert.equal(db.verno, 4);
   assert.deepEqual(
     db.tables.map(table => table.name).sort(),
     [

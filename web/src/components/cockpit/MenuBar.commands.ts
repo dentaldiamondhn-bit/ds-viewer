@@ -19,6 +19,7 @@ export const MENUS: readonly MenuDefinition[] = [
       { label: 'Search Patient', actionId: 'search' },
       { label: 'Edit Patient', actionId: 'edit-patient' },
       { label: 'Delete Study', actionId: 'delete' },
+      { label: 'Recycle Bin', actionId: 'recycle-bin' },
     ],
   },
   {
@@ -27,7 +28,7 @@ export const MENUS: readonly MenuDefinition[] = [
       { label: 'Tile Grid', actionId: 'tile-grid' },
       { label: 'Play Slideshow', actionId: 'slideshow' },
       { label: 'Edit Image', actionId: 'edit-image' },
-      { label: 'Delete Image', actionId: 'delete-image' },
+      { label: 'Delete Image', actionId: 'delete-selected' },
       { label: 'Import', actionId: 'import' },
       { label: 'Export', actionId: 'export' },
       { label: 'Pretreatment', actionId: 'pretreatment' },

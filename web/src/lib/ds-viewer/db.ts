@@ -97,6 +97,16 @@ export class ViewerDatabase extends Dexie {
       syncOutbox: 'id, imageId, status, createdAt, nextAttemptAt',
       captureBlobs: 'imageId, updatedAt',
     });
+    this.version(4).stores({
+      patients: 'legacyPatientId',
+      studies: 'studyId, legacyPatientId, patientNo, isDeleted, deletedAt',
+      images: 'imageId, studyId, [studyId+iArrayPos], isDeleted, deletedAt',
+      jpegs: 'imageId, lastUsed',
+      pendingSync: 'id, updatedAt',
+      sensorFrames: 'imageId, updatedAt',
+      syncOutbox: 'id, imageId, status, createdAt, nextAttemptAt',
+      captureBlobs: 'imageId, updatedAt',
+    });
   }
 }
 
@@ -303,4 +313,152 @@ export async function softDeleteRecordsInSupabase(
       .eq('legacy_image_id', String(legacyImageId));
     if (error) throw error;
   }
+}
+
+/**
+ * Soft-delete images by setting `isDeleted = true` and `deletedAt` timestamp.
+ */
+export async function softDeleteImages(
+  db: ViewerDatabase,
+  imageIds: readonly string[],
+): Promise<number> {
+  let count = 0;
+  await db.transaction('rw', db.images, async () => {
+    for (const imageId of imageIds) {
+      const image = await db.images.get(imageId);
+      if (image && !image.isDeleted) {
+        await db.images.update(imageId, { isDeleted: true, deletedAt: new Date().toISOString() });
+        count++;
+      }
+    }
+  });
+  return count;
+}
+
+/**
+ * Restore soft-deleted images by setting `isDeleted = false` and clearing `deletedAt`.
+ */
+export async function restoreImages(
+  db: ViewerDatabase,
+  imageIds: readonly string[],
+): Promise<number> {
+  let count = 0;
+  await db.transaction('rw', db.images, async () => {
+    for (const imageId of imageIds) {
+      const image = await db.images.get(imageId);
+      if (image && image.isDeleted) {
+        await db.images.update(imageId, { isDeleted: false, deletedAt: undefined });
+        count++;
+      }
+    }
+  });
+  return count;
+}
+
+/**
+ * Restore a soft-deleted study and all its images.
+ */
+export async function restoreStudy(
+  db: ViewerDatabase,
+  studyId: string,
+): Promise<{ study: ClinicStudy | null; imageCount: number }> {
+  const study = await db.studies.get(studyId);
+  if (!study) return { study: null, imageCount: 0 };
+  const images = await db.images.where('studyId').equals(studyId).toArray();
+  await db.transaction('rw', db.studies, db.images, async () => {
+    await db.studies.update(studyId, { isDeleted: false, deletedAt: undefined });
+    for (const image of images) {
+      await db.images.update(image.imageId, { isDeleted: false, deletedAt: undefined });
+    }
+  });
+  return { study: { ...study, isDeleted: false, deletedAt: undefined }, imageCount: images.length };
+}
+
+/**
+ * Permanently delete images (hard delete) from local Dexie.
+ * Also removes associated blobs and sensor frames.
+ */
+export async function permanentDeleteImages(
+  db: ViewerDatabase,
+  imageIds: readonly string[],
+): Promise<number> {
+  let count = 0;
+  await db.transaction('rw', db.images, db.captureBlobs, db.sensorFrames, async () => {
+    for (const imageId of imageIds) {
+      const image = await db.images.get(imageId);
+      if (image) {
+        await db.images.delete(imageId);
+        await db.captureBlobs.delete(imageId);
+        await db.sensorFrames.delete(imageId);
+        count++;
+      }
+    }
+  });
+  return count;
+}
+
+/**
+ * Permanently delete a study and all its images (hard delete).
+ */
+export async function permanentDeleteStudy(
+  db: ViewerDatabase,
+  studyId: string,
+): Promise<{ imageCount: number }> {
+  const images = await db.images.where('studyId').equals(studyId).toArray();
+  const imageIds = images.map(i => i.imageId);
+  await db.transaction('rw', db.studies, db.images, db.captureBlobs, db.sensorFrames, async () => {
+    await db.studies.delete(studyId);
+    for (const imageId of imageIds) {
+      await db.images.delete(imageId);
+      await db.captureBlobs.delete(imageId);
+      await db.sensorFrames.delete(imageId);
+    }
+  });
+  return { imageCount: imageIds.length };
+}
+
+/**
+ * Get all soft-deleted images.
+ */
+export async function getDeletedImages(db: ViewerDatabase): Promise<ClinicImage[]> {
+  return db.images.filter(img => img.isDeleted).toArray();
+}
+
+/**
+ * Get all soft-deleted studies.
+ */
+export async function getDeletedStudies(db: ViewerDatabase): Promise<ClinicStudy[]> {
+  return db.studies.filter(study => study.isDeleted).toArray();
+}
+
+/**
+ * Permanently delete all soft-deleted items (empty recycle bin).
+ */
+export async function emptyRecycleBin(db: ViewerDatabase): Promise<{ studies: number; images: number }> {
+  const deletedStudies = await getDeletedStudies(db);
+  const deletedImages = await getDeletedImages(db);
+  const studyIds = deletedStudies.map(s => s.studyId);
+  const imageIds = deletedImages.map(i => i.imageId);
+  await db.transaction('rw', db.studies, db.images, db.captureBlobs, db.sensorFrames, async () => {
+    if (studyIds.length > 0) {
+      await db.studies.bulkDelete(studyIds);
+    }
+    if (imageIds.length > 0) {
+      await db.images.bulkDelete(imageIds);
+      await db.captureBlobs.bulkDelete(imageIds);
+      await db.sensorFrames.bulkDelete(imageIds);
+    }
+  });
+  return { studies: studyIds.length, images: imageIds.length };
+}
+
+/**
+ * Get count of soft-deleted items.
+ */
+export async function getDeletedCounts(db: ViewerDatabase): Promise<{ studies: number; images: number }> {
+  const [studies, images] = await Promise.all([
+    db.studies.filter(study => study.isDeleted).count(),
+    db.images.filter(img => img.isDeleted).count(),
+  ]);
+  return { studies, images };
 }

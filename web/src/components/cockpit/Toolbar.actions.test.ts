@@ -4,11 +4,11 @@ import { allCommands, statusMessageFor, toolbarActions } from './Toolbar.actions
 
 const TOOLBAR_IDS = [
   'new-study', 'delete', 'edit-patient', 'flip-order',
-  'tile-grid', 'slideshow', 'edit-image', 'delete-image', 'import', 'export', 'refresh',
+  'tile-grid', 'slideshow', 'edit-image', 'delete-selected', 'import', 'export', 'refresh',
   'capture-camera', 'capture-sensor', 'capture-twain', 'capture-panorama', 'print',
 ];
 const LOCAL_DISABLED = [
-  'delete-image',
+  'delete-selected',
   'capture-twain',
 ];
 
@@ -56,9 +56,9 @@ test('edit-image is enabled once a radiograph is selected', () => {
   assert.equal(toolbarActions('remote', true).find(a => a.id === 'edit-image')?.disabled, false);
 });
 
-test('delete-image needs a selection in remote mode', () => {
-  assert.equal(toolbarActions('remote', false).find(a => a.id === 'delete-image')?.disabled, true);
-  assert.equal(toolbarActions('remote', true).find(a => a.id === 'delete-image')?.disabled, false);
+test('delete-selected needs a selection in remote mode', () => {
+  assert.equal(toolbarActions('remote', false).find(a => a.id === 'delete-selected')?.disabled, true);
+  assert.equal(toolbarActions('remote', true).find(a => a.id === 'delete-selected')?.disabled, false);
 });
 
 test('all commands include the menu-only clinical workflows', () => {

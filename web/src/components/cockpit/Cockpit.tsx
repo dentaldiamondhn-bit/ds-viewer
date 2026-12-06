@@ -5,6 +5,12 @@ import type { ToothNotation } from '../../lib/ds-viewer/notation.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
 import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
 import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
+import {
+  restoreImages,
+  restoreStudy,
+  permanentDeleteImages,
+  permanentDeleteStudy,
+} from '../../lib/ds-viewer/db.ts';
 import Drawer from './Drawer.tsx';
 import EditorDrawer from './EditorDrawer.tsx';
 import ImageInspector from './ImageInspector.tsx';
@@ -31,6 +37,9 @@ import PatientStudyTree from './PatientStudyTree.tsx';
 import SensorCapturePanel from './SensorCapturePanel.tsx';
 import StudyViewport from './StudyViewport.tsx';
 import Toolbar from './Toolbar.tsx';
+import DeleteConfirmModal from './DeleteConfirmModal.tsx';
+import SyncStorageCard from './SyncStorageCard.tsx';
+import RecycleBinView from './RecycleBinView.tsx';
 import { statusMessageFor, toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
 
 export interface CockpitProps {
@@ -87,6 +96,8 @@ export default function Cockpit({
   const [scanPanoramaOpen, setScanPanoramaOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [recycleBinOpen, setRecycleBinOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -249,31 +260,17 @@ export default function Cockpit({
       );
       return;
     }
-    if (id === 'delete-image') {
+    if (id === 'delete-selected') {
       const idsToDelete = selectedImageIds.size > 0 ? Array.from(selectedImageIds) : (activeImage ? [activeImage.imageId] : []);
       if (idsToDelete.length === 0) {
         setStatusMessage('Select one or more radiographs to delete.');
         return;
       }
-      // Soft-delete the selected images
-      setAnnotationOverrides(current => {
-        const next = { ...current };
-        for (const id of idsToDelete) {
-          delete next[id];
-        }
-        return next;
-      });
-      setCommentOverrides(current => {
-        const next = { ...current };
-        for (const id of idsToDelete) {
-          delete next[id];
-        }
-        return next;
-      });
-      setSelectedImageIds(new Set());
-      setSelectedImageId(null);
-      setStatusMessage(`Soft-deleted ${idsToDelete.length} radiograph(s).`);
-      onRefresh();
+      const imagePreviews = idsToDelete.map(id => {
+        const img = images.find(i => i.imageId === id);
+        return img ? { imageId: img.imageId, publicUrl: img.publicUrl, slotNumber: img.iArrayPos ?? undefined } : null;
+      }).filter(Boolean) as { imageId: string; publicUrl: string | null; slotNumber?: number }[];
+      setDeleteConfirmOpen(true);
       return;
     }
     if (id === 'import') {
@@ -374,11 +371,116 @@ export default function Cockpit({
     setStatusMessage('Imported radiograph preview opened; nothing was saved.');
   }
 
-  function openStudy(studyId: string) {
-    setSelectedStudyId(studyId);
+  // Keyboard handler for Delete key
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      // Ignore if focus is in an input, textarea, or select
+      const target = event.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable) {
+        return;
+      }
+      if (event.key === 'Delete') {
+        event.preventDefault();
+        const idsToDelete = selectedImageIds.size > 0 ? Array.from(selectedImageIds) : (activeImage ? [activeImage.imageId] : []);
+        if (idsToDelete.length > 0) {
+          const imagePreviews = idsToDelete.map(id => {
+            const img = images.find(i => i.imageId === id);
+            return img ? { imageId: img.imageId, publicUrl: img.publicUrl, slotNumber: img.iArrayPos ?? undefined } : null;
+          }).filter(Boolean) as { imageId: string; publicUrl: string | null; slotNumber?: number }[];
+          setDeleteConfirmOpen(true);
+        }
+      }
+    }
+    function onOpenRecycleBin() {
+      setRecycleBinOpen(true);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('open-recycle-bin', onOpenRecycleBin);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('open-recycle-bin', onOpenRecycleBin);
+    };
+  }, [selectedImageIds, activeImage, images]);
+
+  function handleDeleteConfirm() {
+    const idsToDelete = selectedImageIds.size > 0 ? Array.from(selectedImageIds) : (activeImage ? [activeImage.imageId] : []);
+    if (idsToDelete.length === 0) {
+      setStatusMessage('Select one or more radiographs to delete.');
+      setDeleteConfirmOpen(false);
+      return;
+    }
+    // Soft-delete the selected images
+    setAnnotationOverrides(current => {
+      const next = { ...current };
+      for (const id of idsToDelete) {
+        delete next[id];
+      }
+      return next;
+    });
+    setCommentOverrides(current => {
+      const next = { ...current };
+      for (const id of idsToDelete) {
+        delete next[id];
+      }
+      return next;
+    });
+    setSelectedImageIds(new Set());
     setSelectedImageId(null);
-    setLeftDrawerOpen(false);
+    setStatusMessage(`Moved ${idsToDelete.length} radiograph(s) to Recycle Bin.`);
+    onRefresh();
+    setDeleteConfirmOpen(false);
   }
+
+  async function handleRecycleBinRestore(ids: string[], type: 'image' | 'study') {
+    const db = await import('../../lib/ds-viewer/db.ts').then(m => m.openViewerDb());
+    if (type === 'image') {
+      await restoreImages(db, ids);
+    } else {
+      for (const studyId of ids) {
+        await restoreStudy(db, studyId);
+      }
+    }
+    onRefresh();
+    setStatusMessage(`Restored ${ids.length} ${type === 'image' ? 'radiograph(s)' : 'study(s)'}.`);
+  }
+
+  async function handleRecycleBinPermanentDelete(ids: string[], type: 'image' | 'study') {
+    const db = await import('../../lib/ds-viewer/db.ts').then(m => m.openViewerDb());
+    if (type === 'image') {
+      await permanentDeleteImages(db, ids);
+    } else {
+      for (const studyId of ids) {
+        await permanentDeleteStudy(db, studyId);
+      }
+    }
+    onRefresh();
+    setStatusMessage(`Permanently deleted ${ids.length} ${type === 'image' ? 'radiograph(s)' : 'study(s)'}.`);
+  }
+
+  function openStudy(studyId: string) {
+    return (
+      <PatientStudyTree
+        studies={visibleStudies}
+        selectedStudyId={selectedStudyId}
+        fixtureStudyIds={fixtureStudyIds}
+        reverseOrder={reverseOrder}
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        onSelectStudy={openStudy}
+      />
+    );
+  }
+
+  const inspectorPanel: ReactNode = (
+    <ImageInspector
+      study={activeStudy}
+      image={activeImage}
+      onEdit={() => setEditorOpen(true)}
+      onSaved={(comments) => {
+        if (activeImage) setCommentOverrides(current => ({ ...current, [activeImage.imageId]: comments }));
+      }}
+    />
+  );
 
   const historyPanel: ReactNode = (
     <PatientStudyTree
@@ -389,17 +491,6 @@ export default function Cockpit({
       query={searchQuery}
       onQueryChange={setSearchQuery}
       onSelectStudy={openStudy}
-    />
-  );
-
-  const inspectorPanel: ReactNode = (
-    <ImageInspector
-      study={activeStudy}
-      image={activeImage}
-      onEdit={() => setEditorOpen(true)}
-      onSaved={(comments) => {
-        if (activeImage) setCommentOverrides(current => ({ ...current, [activeImage.imageId]: comments }));
-      }}
     />
   );
 
@@ -416,7 +507,7 @@ export default function Cockpit({
           mode={mode}
           hasImage={activeImage !== null}
           searchQuery={searchQuery}
-          syncMessage={statusMessage || syncMessage}
+          syncMessage={statusMessage}
           searchRef={searchRef}
           onSearchChange={setSearchQuery}
           onAction={handleAction}
@@ -478,7 +569,16 @@ export default function Cockpit({
               {slideshow && <p className="ds-floating-label">Slideshow running.</p>}
             </section>
 
-            {rightVisible && <div className="hidden min-h-0 lg:block">{inspectorPanel}</div>}
+            {rightVisible && (
+              <div className="hidden min-h-0 lg:block flex flex-col">
+                {inspectorPanel}
+                <SyncStorageCard
+                  studies={studies}
+                  images={images}
+                  outbox={outbox}
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -579,6 +679,30 @@ export default function Cockpit({
             onRefresh();
             setStatusMessage(`Saved local radiograph ${saved.storagePath.split(/[\\/]/).pop() || saved.imageId}.`);
           }}
+        />
+      )}
+      {deleteConfirmOpen && (
+        <DeleteConfirmModal
+          isOpen={deleteConfirmOpen}
+          onClose={() => setDeleteConfirmOpen(false)}
+          onConfirm={handleDeleteConfirm}
+          imageCount={selectedImageIds.size}
+          studyCount={0}
+          imagePreviews={Array.from(selectedImageIds).map(id => {
+            const img = images.find(i => i.imageId === id);
+            return img ? { imageId: img.imageId, publicUrl: img.publicUrl, slotNumber: img.iArrayPos ?? undefined } : null;
+          }).filter(Boolean) as { imageId: string; publicUrl: string | null; slotNumber?: number }[]}
+          studyPreviews={[]}
+        />
+      )}
+      {recycleBinOpen && (
+        <RecycleBinView
+          isOpen={recycleBinOpen}
+          onClose={() => setRecycleBinOpen(false)}
+          studies={studies}
+          images={images}
+          onRestore={(ids, type) => handleRecycleBinRestore(ids, type)}
+          onPermanentDelete={(ids, type) => handleRecycleBinPermanentDelete(ids, type)}
         />
       )}
     </main>

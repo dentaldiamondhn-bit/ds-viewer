@@ -14,13 +14,13 @@ export interface ToolbarAction {
 type CommandDefinition = Omit<ToolbarAction, 'disabled'>;
 
 const LOCAL_DISABLED = new Set([
-  'delete-image',
+  'delete-selected',
   'capture-twain',
 ]);
 
 const SELECTION_REQUIRED = new Set([
   'edit-image',
-  'delete-image',
+  'delete-selected',
   'import',
   'export',
 ]);
@@ -31,7 +31,8 @@ const IMPLEMENTED = new Set([
   'tile-grid',
   'slideshow',
   'edit-image',
-  'delete-image',
+  'delete-selected',
+  'recycle-bin',
   'import',
   'export',
   'refresh',
@@ -66,7 +67,8 @@ const ACTIONS: readonly CommandDefinition[] = [
   { id: 'tile-grid', label: 'Tile Grid', title: 'Toggle dense tile grid', glyph: '⊞', group: 'viewing' },
   { id: 'slideshow', label: 'Slideshow', title: 'Play slideshow', glyph: '▶', group: 'viewing' },
   { id: 'edit-image', label: 'Edit Image', title: 'Edit selected image', glyph: '◈', group: 'viewing' },
-  { id: 'delete-image', label: 'Delete Image', title: 'Delete selected image', glyph: '⊖', group: 'viewing' },
+  { id: 'delete-selected', label: 'Recycle Bin', title: 'Move selected radiographs to Recycle Bin', glyph: '🗑', group: 'viewing' },
+  { id: 'recycle-bin', label: 'Recycle Bin', title: 'Open Recycle Bin', glyph: '🗑', group: 'menu-only' },
   { id: 'import', label: 'Import', title: 'Import radiograph preview', glyph: '⇧', group: 'viewing' },
   { id: 'export', label: 'Export', title: 'Download selected radiograph', glyph: '⇩', group: 'viewing' },
   { id: 'refresh', label: 'Refresh', title: 'Refresh studies', glyph: '↻', group: 'viewing' },
@@ -91,7 +93,7 @@ const ACTIONS: readonly CommandDefinition[] = [
 
 function isDisabled(id: string, mode: CockpitMode, hasImage: boolean): boolean {
   if (LOCAL_DISABLED.has(id) && mode === 'local') return true;
-  if ((id === 'edit-image' || id === 'delete-image') && !hasImage) return true;
+  if ((id === 'edit-image' || id === 'delete-selected') && !hasImage) return true;
   return false;
 }
 
@@ -104,7 +106,7 @@ function resolveAction(
   const localReason = disabled && LOCAL_DISABLED.has(action.id) && mode === 'local'
     ? ' (disabled in local fixture mode)'
     : '';
-  const selectionReason = disabled && !hasImage && (action.id === 'edit-image' || action.id === 'delete-image')
+  const selectionReason = disabled && !hasImage && (action.id === 'edit-image' || action.id === 'delete-selected')
     ? ' (select a radiograph first)'
     : '';
   return { ...action, title: `${action.title}${localReason}${selectionReason}`, disabled };

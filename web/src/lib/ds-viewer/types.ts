@@ -4,6 +4,7 @@ export interface ClinicPatient {
   firstName: string;
   lastName: string;
   isDeleted: boolean;
+  deletedAt?: string;
 }
 
 export type SyncStatus = 'pending' | 'in-flight' | 'synced' | 'failed';
@@ -20,6 +21,7 @@ export interface ClinicStudy {
   sDescription: string;
   sComments: string;
   isDeleted: boolean;
+  deletedAt?: string;
   /** Supabase UUID; the stable `studyId` Dexie key never changes. */
   remoteId?: string;
   /** Set on studies that exist only locally until their first upsert to Supabase. */
@@ -128,6 +130,7 @@ export interface ClinicImage {
   iComments: string;
   acquireMode: number | null;
   isDeleted: boolean;
+  deletedAt?: string;
   annotations: ImageAnnotations;
   storagePath: string;
   publicUrl: string | null;

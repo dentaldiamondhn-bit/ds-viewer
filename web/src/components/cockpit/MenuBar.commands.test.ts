@@ -4,7 +4,7 @@ import { allCommands } from './Toolbar.actions.ts';
 import { MENUS } from './MenuBar.commands.ts';
 
 const REQUIRED_LABELS = [
-  'New Patient / Study', 'Search Patient', 'Edit Patient', 'Delete Study',
+  'New Patient / Study', 'Search Patient', 'Edit Patient', 'Delete Study', 'Recycle Bin',
   'Pretreatment', 'Filter Presets',
   'Intraoral X-Ray Sensor', 'Video Camera', 'SCAN', 'Panorama',
   'Toggle Left Tree', 'Toggle ImageInfo', 'Toggle Odontogram', 'Reset View',
@@ -46,7 +46,7 @@ test('Operation and Image Source keep their exact item order', () => {
   const operation = MENUS.find(menu => menu.label === 'Operation');
   const source = MENUS.find(menu => menu.label === 'Image Source');
   assert.deepEqual(operation?.items.map(item => item.label), [
-    'New Patient / Study', 'Search Patient', 'Edit Patient', 'Delete Study',
+    'New Patient / Study', 'Search Patient', 'Edit Patient', 'Delete Study', 'Recycle Bin',
   ]);
   assert.deepEqual(source?.items.map(item => item.label), [
     'Intraoral X-Ray Sensor', 'Video Camera', 'SCAN', 'Panorama',
