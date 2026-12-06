@@ -30,6 +30,7 @@ export default function RecycleBinView({
     type: 'image' | 'study';
   } | null>(null);
   const [emptyConfirm, setEmptyConfirm] = useState(false);
+  const [failedImageIds, setFailedImageIds] = useState<Set<string>>(new Set());
 
   const deletedImages = images.filter(i => i.isDeleted);
   const deletedStudies = studies.filter(s => s.isDeleted);
@@ -92,6 +93,10 @@ export default function RecycleBinView({
     setEmptyConfirm(false);
   };
 
+  const handleImageError = (imageId: string) => {
+    setFailedImageIds(prev => new Set(prev).add(imageId));
+  };
+
   if (!isOpen) return null;
 
   // Build patient lookup for legacy deleted items
@@ -122,6 +127,8 @@ export default function RecycleBinView({
 
   const renderImageCard = (img: ClinicImage, idx: number) => {
     const hasPreview = img.publicUrl || img.remoteId || img.legacyImageId;
+    const previewUrl = img.publicUrl;
+    const imageFailed = failedImageIds.has(img.imageId);
     const patientName = img.legacyImageId ? getPatientName(studies.find(s => s.studyId === img.studyId)?.legacyPatientId ?? null) : '';
 
     return (
@@ -145,11 +152,12 @@ export default function RecycleBinView({
           }}
           className="absolute top-1 right-1 z-10 h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
         />
-        {hasPreview && img.publicUrl ? (
+        {hasPreview && previewUrl && !imageFailed ? (
           <img
-            src={img.publicUrl}
+            src={previewUrl}
             alt={`Deleted radiograph: ${img.imageId}`}
             className="w-full h-40 object-contain bg-black"
+            onError={() => handleImageError(img.imageId)}
           />
         ) : (
           <div className="w-full h-40 flex flex-col items-center justify-center bg-neutral-900 text-white/50 gap-1">
@@ -242,9 +250,9 @@ export default function RecycleBinView({
           </div>
         </header>
 
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          {/* Unified Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-white/10 bg-white/5">
+        <div className="flex flex-col flex-1 min-h-0 gap-3">
+          {/* Unified Toolbar - full width */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-white/10 bg-white/5 shrink-0">
             {/* Tabs on the left */}
             <div className="flex items-center gap-1">
               <button
@@ -291,7 +299,7 @@ export default function RecycleBinView({
             </div>
           </div>
 
-          {/* Content */}
+          {/* Content - full width grid */}
           <div className="flex-1 min-h-0 overflow-y-auto p-4">
             {activeTab === 'images' ? (
               deletedImages.length === 0 ? (
@@ -299,7 +307,7 @@ export default function RecycleBinView({
                   No deleted radiographs.
                 </div>
               ) : (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
                   {images.filter(i => i.isDeleted).map((img, idx) => renderImageCard(img, idx))}
                 </div>
               )
@@ -309,7 +317,7 @@ export default function RecycleBinView({
                   No deleted studies.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
                   {studies.filter(s => s.isDeleted).map(study => renderStudyCard(study))}
                 </div>
               )
