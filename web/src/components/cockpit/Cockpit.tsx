@@ -458,17 +458,9 @@ export default function Cockpit({
   }
 
   function openStudy(studyId: string) {
-    return (
-      <PatientStudyTree
-        studies={visibleStudies}
-        selectedStudyId={selectedStudyId}
-        fixtureStudyIds={fixtureStudyIds}
-        reverseOrder={reverseOrder}
-        query={searchQuery}
-        onQueryChange={setSearchQuery}
-        onSelectStudy={openStudy}
-      />
-    );
+    setSelectedStudyId(studyId);
+    setSelectedImageId(null);
+    setLeftDrawerOpen(false);
   }
 
   const inspectorPanel: ReactNode = (
