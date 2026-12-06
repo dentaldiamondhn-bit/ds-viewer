@@ -4,7 +4,7 @@ import { allCommands, statusMessageFor, toolbarActions } from './Toolbar.actions
 
 const TOOLBAR_IDS = [
   'new-study', 'delete', 'edit-patient', 'flip-order',
-  'tile-grid', 'slideshow', 'edit-image', 'delete-selected', 'recycle-bin', 'import', 'export', 'refresh',
+  'tile-grid', 'slideshow', 'edit-image', 'delete-selected', 'import', 'export', 'refresh',
   'capture-camera', 'capture-sensor', 'capture-twain', 'capture-panorama', 'print',
 ];
 const LOCAL_DISABLED = [
@@ -12,7 +12,7 @@ const LOCAL_DISABLED = [
   'capture-twain',
 ];
 
-test('toolbar exposes the eighteen grouped clinical actions in order', () => {
+test('toolbar exposes the seventeen grouped clinical actions in order', () => {
   assert.deepEqual(toolbarActions('local', false).map(action => action.id), TOOLBAR_IDS);
 });
 

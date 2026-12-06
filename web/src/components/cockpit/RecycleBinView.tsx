@@ -94,204 +94,121 @@ export default function RecycleBinView({
 
   if (!isOpen) return null;
 
-  const renderImagesTab = () => {
-    if (deletedImages.length === 0) {
-      return (
-        <div className="ds-rim flex h-64 items-center justify-center rounded-xl bg-white/5 text-clinical-muted">
-          No deleted radiographs.
-        </div>
-      );
+  // Build patient lookup for legacy deleted items
+  const patientByLegacyId = new Map<number, { patientNo: string; firstName: string; lastName: string }>();
+  for (const study of studies) {
+    if (study.legacyPatientId && !patientByLegacyId.has(study.legacyPatientId)) {
+      patientByLegacyId.set(study.legacyPatientId, {
+        patientNo: study.patientNo,
+        firstName: study.patientName.split(',')[1]?.trim() || '',
+        lastName: study.patientName.split(',')[0]?.trim() || study.patientName,
+      });
     }
+  }
+
+  const getPatientName = (legacyPatientId: number | null): string => {
+    if (!legacyPatientId) return 'Unknown Patient';
+    const patient = patientByLegacyId.get(legacyPatientId);
+    if (!patient) return `Patient ${legacyPatientId}`;
+    return `${patient.lastName}, ${patient.firstName} (${patient.patientNo})`;
+  };
+
+  const getDeletedDate = (deletedAt: string | undefined): string => {
+    if (!deletedAt) return 'Legacy deleted';
+    const date = new Date(deletedAt);
+    if (isNaN(date.getTime())) return 'Legacy deleted';
+    return date.toLocaleDateString();
+  };
+
+  const renderImageCard = (img: ClinicImage, idx: number) => {
+    const hasPreview = img.publicUrl || img.remoteId || img.legacyImageId;
+    const patientName = img.legacyImageId ? getPatientName(studies.find(s => s.studyId === img.studyId)?.legacyPatientId ?? null) : '';
 
     return (
-      <div className="space-y-3">
-        <div className="flex items-center justify-between mb-3">
-          <span className="text-xs text-clinical-muted">
-            {selectedIds.size > 0 ? `${selectedIds.size} selected` : ''}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const allIds = images.filter(i => i.isDeleted).map(i => i.imageId);
-                if (selectedIds.size === images.filter(i => i.isDeleted).length) {
-                  setSelectedIds(new Set());
-                } else {
-                  setSelectedIds(new Set(allIds));
-                }
-              }}
-              className="ds-rim rounded-lg px-2 py-1 text-[0.65rem] text-clinical-muted outline-none transition hover:bg-white/10"
-            >
-              {selectedIds.size === images.filter(i => i.isDeleted).length ? 'Deselect All' : 'Select All'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedIds.size === 0) return;
-                const ids = Array.from(selectedIds);
-                onRestore(ids, 'image');
-                setSelectedIds(new Set());
-              }}
-              disabled={selectedIds.size === 0}
-              className="ds-rim rounded-lg px-2 py-1 text-[0.65rem] font-medium text-clinical-ink outline-none transition hover:bg-white/10 disabled:opacity-40"
-            >
-              Restore ({selectedIds.size})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedIds.size === 0) return;
-                setConfirmPermanentDelete({ ids: Array.from(selectedIds), type: 'image' });
-              }}
-              disabled={selectedIds.size === 0}
-              className="rounded-lg bg-rose-500/80 text-white px-2 py-1 text-[0.65rem] font-medium outline-none transition hover:bg-rose-500 disabled:opacity-40"
-            >
-              Delete Permanently ({selectedIds.size})
-            </button>
+      <div
+        key={img.imageId}
+        className={`ds-rim relative overflow-hidden rounded-xl bg-neutral-950/90 border border-white/10 ${
+          selectedIds.has(img.imageId) ? 'ring-2 ring-sky-400 bg-sky-500/10' : 'border-white/10'
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={selectedIds.has(img.imageId)}
+          onChange={(e) => {
+            const newSelection = new Set(selectedIds);
+            if (e.target.checked) {
+              newSelection.add(img.imageId);
+            } else {
+              newSelection.delete(img.imageId);
+            }
+            setSelectedIds(newSelection);
+          }}
+          className="absolute top-1 right-1 z-10 h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
+        />
+        {hasPreview && img.publicUrl ? (
+          <img
+            src={img.publicUrl}
+            alt={`Deleted radiograph: ${img.imageId}`}
+            className="w-full h-40 object-contain bg-black"
+          />
+        ) : (
+          <div className="w-full h-40 flex flex-col items-center justify-center bg-neutral-900 text-white/50 gap-1">
+            <svg className="w-8 h-8 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span className="text-xs">No preview image</span>
           </div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {images.filter(i => i.isDeleted).map((img, idx) => (
-            <div
-              key={img.imageId}
-              className={`ds-rim relative overflow-hidden rounded-xl bg-neutral-950/90 border border-white/10 ${
-                selectedIds.has(img.imageId) ? 'ring-2 ring-sky-400 bg-sky-500/10' : 'border-white/10'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={selectedIds.has(img.imageId)}
-                onChange={(e) => {
-                  const newSelection = new Set(selectedIds);
-                  if (e.target.checked) {
-                    newSelection.add(img.imageId);
-                  } else {
-                    newSelection.delete(img.imageId);
-                  }
-                  setSelectedIds(newSelection);
-                }}
-                className="absolute top-1 right-1 z-10 h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
-              />
-              {img.publicUrl ? (
-                <img
-                  src={img.publicUrl}
-                  alt={`Deleted radiograph: ${img.imageId}`}
-                  className="w-full h-40 object-cover"
-                />
-              ) : (
-                <div className="w-full h-40 flex items-center justify-center bg-neutral-900">
-                  <span className="text-xs text-white/50">No preview</span>
-                </div>
-              )}
-              <div className="p-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-clinical-ink truncate">
-                    {img.iArrayPos !== null ? `Slot ${img.iArrayPos + 1}` : `Image ${idx + 1}`}
-                  </span>
-                </div>
-                <p className="text-clinical-muted truncate">
-                  {new Date(img.tLocationRaw || Date.now()).toLocaleDateString()}
-                </p>
-              </div>
-            </div>
-          ))}
+        )}
+        <div className="p-2 text-xs">
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="font-medium text-clinical-ink truncate">
+              {img.iArrayPos !== null ? `Slot ${img.iArrayPos + 1}` : `Image ${idx + 1}`}
+            </span>
+            {(img.remoteId || img.legacyImageId) && (
+              <span className="text-[0.55rem] text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded">Legacy</span>
+            )}
+          </div>
+          <p className="text-clinical-muted truncate">{patientName}</p>
+          <p className="text-clinical-muted truncate">Deleted: {getDeletedDate(img.deletedAt)}</p>
         </div>
       </div>
     );
   };
 
-  const renderStudiesTab = () => {
-    if (deletedStudies.length === 0) {
-      return (
-        <div className="ds-rim flex h-64 items-center justify-center rounded-xl bg-white/5 text-clinical-muted">
-          No deleted studies.
-        </div>
-      );
-    }
+  const renderStudyCard = (study: ClinicStudy) => {
+    const patientName = getPatientName(study.legacyPatientId);
 
     return (
-      <div className="space-y-3">
-        <div className="flex items-center justify-between mb-3">
-          <span className="text-xs text-clinical-muted">
-            {selectedIds.size > 0 ? `${selectedIds.size} selected` : ''}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const allIds = studies.filter(s => s.isDeleted).map(s => s.studyId);
-                if (selectedIds.size === studies.filter(s => s.isDeleted).length) {
-                  setSelectedIds(new Set());
-                } else {
-                  setSelectedIds(new Set(allIds));
-                }
-              }}
-              className="ds-rim rounded-lg px-2 py-1 text-[0.65rem] text-clinical-muted outline-none transition hover:bg-white/10"
-            >
-              {selectedIds.size === studies.filter(s => s.isDeleted).length ? 'Deselect All' : 'Select All'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedIds.size === 0) return;
-                const ids = Array.from(selectedIds);
-                onRestore(ids, 'study');
-                setSelectedIds(new Set());
-              }}
-              disabled={selectedIds.size === 0}
-              className="ds-rim rounded-lg px-2 py-1 text-[0.65rem] font-medium text-clinical-ink outline-none transition hover:bg-white/10 disabled:opacity-40"
-            >
-              Restore ({selectedIds.size})
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedIds.size === 0) return;
-                setConfirmPermanentDelete({ ids: Array.from(selectedIds), type: 'study' });
-              }}
-              disabled={selectedIds.size === 0}
-              className="rounded-lg bg-rose-500/80 text-white px-2 py-1 text-[0.65rem] font-medium outline-none transition hover:bg-rose-500 disabled:opacity-40"
-            >
-              Delete Permanently ({selectedIds.size})
-            </button>
-          </div>
+      <div
+        key={study.studyId}
+        className={`ds-rim rounded-xl border border-white/10 bg-white/5 p-3 ${
+          selectedIds.has(study.studyId) ? 'ring-2 ring-sky-400 bg-sky-500/10' : ''
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={selectedIds.has(study.studyId)}
+          onChange={(e) => {
+            const newSelection = new Set(selectedIds);
+            if (e.target.checked) {
+              newSelection.add(study.studyId);
+            } else {
+              newSelection.delete(study.studyId);
+            }
+            setSelectedIds(newSelection);
+          }}
+          className="h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
+        />
+        <div className="flex-1 min-w-0">
+          <p className="font-medium text-clinical-ink truncate">{study.sDescription || 'No description'}</p>
+          <p className="text-xs text-clinical-muted">
+            {patientName} · {new Date(study.studyDate).toLocaleDateString()} · {study.sAlignment || 'Unknown'} layout
+          </p>
+          <p className="text-xs text-clinical-muted">Deleted: {getDeletedDate(study.deletedAt)}</p>
         </div>
-        <div className="space-y-2">
-          {studies.filter(s => s.isDeleted).map(study => (
-            <div
-              key={study.studyId}
-              className={`ds-rim rounded-xl border border-white/10 bg-white/5 p-3 ${
-                selectedIds.has(study.studyId) ? 'ring-2 ring-sky-400 bg-sky-500/10' : ''
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={selectedIds.has(study.studyId)}
-                onChange={(e) => {
-                  const newSelection = new Set(selectedIds);
-                  if (e.target.checked) {
-                    newSelection.add(study.studyId);
-                  } else {
-                    newSelection.delete(study.studyId);
-                  }
-                  setSelectedIds(newSelection);
-                }}
-                className="h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
-              />
-              <div className="flex-1 min-w-0">
-                <p className="font-medium text-clinical-ink truncate">
-                  {study.patientName} · {study.sDescription || 'No description'}
-                </p>
-                <p className="text-xs text-clinical-muted">
-                  {new Date(study.studyDate).toLocaleDateString()} · {study.sAlignment || 'Unknown'} layout
-                </p>
-              </div>
-              {study.remoteId && (
-                <span className="text-[0.55rem] text-amber-400">Legacy</span>
-              )}
-            </div>
-          ))}
-        </div>
+        {study.remoteId && (
+          <span className="text-[0.55rem] text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded">Legacy</span>
+        )}
       </div>
     );
   };
@@ -300,7 +217,7 @@ export default function RecycleBinView({
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
       <div className="ds-glass ds-rim w-full max-w-5xl h-[90vh] max-h-[90vh] flex flex-col overflow-hidden rounded-2xl">
         <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
-          <div>
+          <div className="flex-1">
             <h2 className="text-base font-semibold text-clinical-ink">Recycle Bin</h2>
             <p className="text-xs text-clinical-muted">
               Deleted items can be restored or permanently deleted.
@@ -326,27 +243,77 @@ export default function RecycleBinView({
         </header>
 
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          {/* Tabs */}
-          <div className="flex items-center gap-1 px-4 py-2 border-b border-white/10">
-            <button
-              type="button"
-              onClick={() => { setActiveTab('images'); setSelectedIds(new Set()); }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition ${activeTab === 'images' ? 'bg-white/20 text-white' : 'text-clinical-muted hover:text-white'}`}
-            >
-              Deleted Radiographs ({images.filter(i => i.isDeleted).length})
-            </button>
-            <button
-              type="button"
-              onClick={() => { setActiveTab('studies'); setSelectedIds(new Set()); }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition ${activeTab === 'studies' ? 'bg-white/20 text-white' : 'text-clinical-muted hover:text-white'}`}
-            >
-              Deleted Studies ({studies.filter(s => s.isDeleted).length})
-            </button>
+          {/* Unified Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-white/10 bg-white/5">
+            {/* Tabs on the left */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('images'); setSelectedIds(new Set()); }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition ${activeTab === 'images' ? 'bg-white/20 text-white' : 'text-clinical-muted hover:text-white'}`}
+              >
+                Deleted Radiographs ({deletedImages.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('studies'); setSelectedIds(new Set()); }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition ${activeTab === 'studies' ? 'bg-white/20 text-white' : 'text-clinical-muted hover:text-white'}`}
+              >
+                Deleted Studies ({deletedStudies.length})
+              </button>
+            </div>
+
+            {/* Actions on the right */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSelectAll}
+                className="ds-rim rounded-lg px-2 py-1 text-[0.65rem] text-clinical-muted outline-none transition hover:bg-white/10"
+              >
+                {selectedIds.size > 0 ? 'Deselect All' : 'Select All'}
+              </button>
+              <button
+                type="button"
+                onClick={handleRestore}
+                disabled={selectedIds.size === 0}
+                className="rounded-lg bg-emerald-500/80 text-white px-2 py-1 text-[0.65rem] font-medium outline-none transition hover:bg-emerald-500 disabled:opacity-40"
+              >
+                Restore ({selectedIds.size})
+              </button>
+              <button
+                type="button"
+                onClick={handlePermanentDelete}
+                disabled={selectedIds.size === 0}
+                className="rounded-lg bg-rose-500/80 text-white px-2 py-1 text-[0.65rem] font-medium outline-none transition hover:bg-rose-500 disabled:opacity-40"
+              >
+                Delete Permanently ({selectedIds.size})
+              </button>
+            </div>
           </div>
 
           {/* Content */}
           <div className="flex-1 min-h-0 overflow-y-auto p-4">
-            {activeTab === 'images' ? renderImagesTab() : renderStudiesTab()}
+            {activeTab === 'images' ? (
+              deletedImages.length === 0 ? (
+                <div className="ds-rim flex h-64 items-center justify-center rounded-xl bg-white/5 text-clinical-muted">
+                  No deleted radiographs.
+                </div>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {images.filter(i => i.isDeleted).map((img, idx) => renderImageCard(img, idx))}
+                </div>
+              )
+            ) : (
+              deletedStudies.length === 0 ? (
+                <div className="ds-rim flex h-64 items-center justify-center rounded-xl bg-white/5 text-clinical-muted">
+                  No deleted studies.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {studies.filter(s => s.isDeleted).map(study => renderStudyCard(study))}
+                </div>
+              )
+            )}
           </div>
         </div>
 

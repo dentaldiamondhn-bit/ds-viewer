@@ -569,8 +569,8 @@ export default function Cockpit({
             </section>
 
             {rightVisible && (
-              <div className="hidden min-h-0 lg:block flex flex-col">
-                <div className="flex-1 min-h-0">{inspectorPanel}</div>
+              <div className="hidden min-h-0 lg:block lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden">
+                <div className="flex-1 min-h-0 overflow-y-auto">{inspectorPanel}</div>
                 <SyncStorageCard
                   studies={studies}
                   images={images}

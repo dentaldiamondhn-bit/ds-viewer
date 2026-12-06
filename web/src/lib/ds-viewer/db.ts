@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Window } from '../../../../packages/handy-sensor/src/index.ts';
 import { IMAGE_CACHE_MAX_BYTES, pruneImageCache, type CacheEntry } from './imageCache.ts';
 import { isProtectedLocalCapture } from './localCaptureGuard.ts';
+import { createDentalClient } from './supabase.ts';
 import type {
   ClinicImage,
   ClinicPatient,
@@ -317,46 +318,109 @@ export async function softDeleteRecordsInSupabase(
 
 /**
  * Soft-delete images by setting `isDeleted = true` and `deletedAt` timestamp.
+ * Also persists the change to Supabase `dental_images`.
  */
 export async function softDeleteImages(
   db: ViewerDatabase,
   imageIds: readonly string[],
 ): Promise<number> {
-  let count = 0;
+  const imagesToDelete: ClinicImage[] = [];
+  for (const imageId of imageIds) {
+    const image = await db.images.get(imageId);
+    if (image && !image.isDeleted) {
+      imagesToDelete.push(image);
+    }
+  }
+
+  if (imagesToDelete.length === 0) return 0;
+
+  const deletedAt = new Date().toISOString();
+
+  // Update local Dexie
   await db.transaction('rw', db.images, async () => {
-    for (const imageId of imageIds) {
-      const image = await db.images.get(imageId);
-      if (image && !image.isDeleted) {
-        await db.images.update(imageId, { isDeleted: true, deletedAt: new Date().toISOString() });
-        count++;
-      }
+    for (const image of imagesToDelete) {
+      await db.images.update(image.imageId, { isDeleted: true, deletedAt });
     }
   });
-  return count;
+
+  // Persist to Supabase
+  const client = createDentalClient();
+  if (client) {
+    const remoteIds = imagesToDelete.filter(img => img.remoteId).map(img => img.remoteId!);
+    const legacyIds = imagesToDelete.filter(img => img.legacyImageId).map(img => String(img.legacyImageId));
+
+    if (remoteIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .update({ is_deleted: true, deleted_at: deletedAt })
+        .in('id', remoteIds);
+      if (error) throw new Error(`Supabase soft-delete failed: ${error.message}`);
+    }
+    if (legacyIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .update({ is_deleted: true, deleted_at: deletedAt })
+        .in('legacy_image_id', legacyIds);
+      if (error) throw new Error(`Supabase soft-delete (legacy) failed: ${error.message}`);
+    }
+  }
+
+  return imagesToDelete.length;
 }
 
 /**
  * Restore soft-deleted images by setting `isDeleted = false` and clearing `deletedAt`.
+ * Also persists the change to Supabase `dental_images`.
  */
 export async function restoreImages(
   db: ViewerDatabase,
   imageIds: readonly string[],
 ): Promise<number> {
-  let count = 0;
+  const imagesToRestore: ClinicImage[] = [];
+  for (const imageId of imageIds) {
+    const image = await db.images.get(imageId);
+    if (image && image.isDeleted) {
+      imagesToRestore.push(image);
+    }
+  }
+
+  if (imagesToRestore.length === 0) return 0;
+
+  // Update local Dexie
   await db.transaction('rw', db.images, async () => {
-    for (const imageId of imageIds) {
-      const image = await db.images.get(imageId);
-      if (image && image.isDeleted) {
-        await db.images.update(imageId, { isDeleted: false, deletedAt: undefined });
-        count++;
-      }
+    for (const image of imagesToRestore) {
+      await db.images.update(image.imageId, { isDeleted: false, deletedAt: undefined });
     }
   });
-  return count;
+
+  // Persist to Supabase
+  const client = createDentalClient();
+  if (client) {
+    const remoteIds = imagesToRestore.filter(img => img.remoteId).map(img => img.remoteId!);
+    const legacyIds = imagesToRestore.filter(img => img.legacyImageId).map(img => String(img.legacyImageId));
+
+    if (remoteIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .update({ is_deleted: false, deleted_at: null })
+        .in('id', remoteIds);
+      if (error) throw new Error(`Supabase restore failed: ${error.message}`);
+    }
+    if (legacyIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .update({ is_deleted: false, deleted_at: null })
+        .in('legacy_image_id', legacyIds);
+      if (error) throw new Error(`Supabase restore (legacy) failed: ${error.message}`);
+    }
+  }
+
+  return imagesToRestore.length;
 }
 
 /**
  * Restore a soft-deleted study and all its images.
+ * Also persists the change to Supabase `dental_studies` and `dental_images`.
  */
 export async function restoreStudy(
   db: ViewerDatabase,
@@ -365,46 +429,122 @@ export async function restoreStudy(
   const study = await db.studies.get(studyId);
   if (!study) return { study: null, imageCount: 0 };
   const images = await db.images.where('studyId').equals(studyId).toArray();
+
+  // Update local Dexie
   await db.transaction('rw', db.studies, db.images, async () => {
     await db.studies.update(studyId, { isDeleted: false, deletedAt: undefined });
     for (const image of images) {
       await db.images.update(image.imageId, { isDeleted: false, deletedAt: undefined });
     }
   });
+
+  // Persist to Supabase
+  const client = createDentalClient();
+  if (client) {
+    // Restore study
+    if (study.remoteId) {
+      const { error } = await client
+        .from('dental_studies')
+        .update({ is_deleted: false, deleted_at: null })
+        .eq('id', study.remoteId);
+      if (error) throw new Error(`Supabase study restore failed: ${error.message}`);
+    } else if (study.legacyStudyId) {
+      const { error } = await client
+        .from('dental_studies')
+        .update({ is_deleted: false, deleted_at: null })
+        .eq('legacy_patient_id', String(study.legacyPatientId))
+        .eq('legacy_study_id', String(study.legacyStudyId));
+      if (error) throw new Error(`Supabase study restore (legacy) failed: ${error.message}`);
+    }
+
+    // Restore images
+    const remoteIds = images.filter(img => img.remoteId).map(img => img.remoteId!);
+    const legacyIds = images.filter(img => img.legacyImageId).map(img => String(img.legacyImageId));
+
+    if (remoteIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .update({ is_deleted: false, deleted_at: null })
+        .in('id', remoteIds);
+      if (error) throw new Error(`Supabase image restore failed: ${error.message}`);
+    }
+    if (legacyIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .update({ is_deleted: false, deleted_at: null })
+        .in('legacy_image_id', legacyIds);
+      if (error) throw new Error(`Supabase image restore (legacy) failed: ${error.message}`);
+    }
+  }
+
   return { study: { ...study, isDeleted: false, deletedAt: undefined }, imageCount: images.length };
 }
 
 /**
  * Permanently delete images (hard delete) from local Dexie.
  * Also removes associated blobs and sensor frames.
+ * Also deletes from Supabase `dental_images`.
  */
 export async function permanentDeleteImages(
   db: ViewerDatabase,
   imageIds: readonly string[],
 ): Promise<number> {
-  let count = 0;
+  const imagesToDelete: ClinicImage[] = [];
+  for (const imageId of imageIds) {
+    const image = await db.images.get(imageId);
+    if (image) {
+      imagesToDelete.push(image);
+    }
+  }
+
+  if (imagesToDelete.length === 0) return 0;
+
+  // Delete from local Dexie
   await db.transaction('rw', db.images, db.captureBlobs, db.sensorFrames, async () => {
-    for (const imageId of imageIds) {
-      const image = await db.images.get(imageId);
-      if (image) {
-        await db.images.delete(imageId);
-        await db.captureBlobs.delete(imageId);
-        await db.sensorFrames.delete(imageId);
-        count++;
-      }
+    for (const image of imagesToDelete) {
+      await db.images.delete(image.imageId);
+      await db.captureBlobs.delete(image.imageId);
+      await db.sensorFrames.delete(image.imageId);
     }
   });
-  return count;
+
+  // Delete from Supabase
+  const client = createDentalClient();
+  if (client) {
+    const remoteIds = imagesToDelete.filter(img => img.remoteId).map(img => img.remoteId!);
+    const legacyIds = imagesToDelete.filter(img => img.legacyImageId).map(img => String(img.legacyImageId));
+
+    if (remoteIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .delete()
+        .in('id', remoteIds);
+      if (error) throw new Error(`Supabase permanent delete failed: ${error.message}`);
+    }
+    if (legacyIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .delete()
+        .in('legacy_image_id', legacyIds);
+      if (error) throw new Error(`Supabase permanent delete (legacy) failed: ${error.message}`);
+    }
+  }
+
+  return imagesToDelete.length;
 }
 
 /**
  * Permanently delete a study and all its images (hard delete).
+ * Also deletes from Supabase `dental_studies` and `dental_images`.
  */
 export async function permanentDeleteStudy(
   db: ViewerDatabase,
   studyId: string,
 ): Promise<{ imageCount: number }> {
   const images = await db.images.where('studyId').equals(studyId).toArray();
+  const study = await db.studies.get(studyId);
+
+  // Delete from local Dexie
   const imageIds = images.map(i => i.imageId);
   await db.transaction('rw', db.studies, db.images, db.captureBlobs, db.sensorFrames, async () => {
     await db.studies.delete(studyId);
@@ -414,6 +554,46 @@ export async function permanentDeleteStudy(
       await db.sensorFrames.delete(imageId);
     }
   });
+
+  // Delete from Supabase
+  const client = createDentalClient();
+  if (client && study) {
+    // Delete study
+    if (study.remoteId) {
+      const { error } = await client
+        .from('dental_studies')
+        .delete()
+        .eq('id', study.remoteId);
+      if (error) throw new Error(`Supabase study permanent delete failed: ${error.message}`);
+    } else if (study.legacyStudyId) {
+      const { error } = await client
+        .from('dental_studies')
+        .delete()
+        .eq('legacy_patient_id', String(study.legacyPatientId))
+        .eq('legacy_study_id', String(study.legacyStudyId));
+      if (error) throw new Error(`Supabase study permanent delete (legacy) failed: ${error.message}`);
+    }
+
+    // Delete images
+    const remoteIds = images.filter(img => img.remoteId).map(img => img.remoteId!);
+    const legacyIds = images.filter(img => img.legacyImageId).map(img => String(img.legacyImageId));
+
+    if (remoteIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .delete()
+        .in('id', remoteIds);
+      if (error) throw new Error(`Supabase image permanent delete failed: ${error.message}`);
+    }
+    if (legacyIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .delete()
+        .in('legacy_image_id', legacyIds);
+      if (error) throw new Error(`Supabase image permanent delete (legacy) failed: ${error.message}`);
+    }
+  }
+
   return { imageCount: imageIds.length };
 }
 
@@ -433,12 +613,15 @@ export async function getDeletedStudies(db: ViewerDatabase): Promise<ClinicStudy
 
 /**
  * Permanently delete all soft-deleted items (empty recycle bin).
+ * Also deletes from Supabase `dental_studies` and `dental_images`.
  */
 export async function emptyRecycleBin(db: ViewerDatabase): Promise<{ studies: number; images: number }> {
   const deletedStudies = await getDeletedStudies(db);
   const deletedImages = await getDeletedImages(db);
   const studyIds = deletedStudies.map(s => s.studyId);
   const imageIds = deletedImages.map(i => i.imageId);
+
+  // Delete from local Dexie
   await db.transaction('rw', db.studies, db.images, db.captureBlobs, db.sensorFrames, async () => {
     if (studyIds.length > 0) {
       await db.studies.bulkDelete(studyIds);
@@ -449,6 +632,50 @@ export async function emptyRecycleBin(db: ViewerDatabase): Promise<{ studies: nu
       await db.sensorFrames.bulkDelete(imageIds);
     }
   });
+
+  // Delete from Supabase
+  const client = createDentalClient();
+  if (client) {
+    // Delete studies
+    const studyRemoteIds = deletedStudies.filter(s => s.remoteId).map(s => s.remoteId!);
+    const studyLegacyIds = deletedStudies.filter(s => s.legacyStudyId).map(s => ({ legacy_patient_id: String(s.legacyPatientId), legacy_study_id: String(s.legacyStudyId) }));
+
+    if (studyRemoteIds.length > 0) {
+      const { error } = await client
+        .from('dental_studies')
+        .delete()
+        .in('id', studyRemoteIds);
+      if (error) throw new Error(`Supabase study empty recycle bin failed: ${error.message}`);
+    }
+    for (const legacy of studyLegacyIds) {
+      const { error } = await client
+        .from('dental_studies')
+        .delete()
+        .eq('legacy_patient_id', legacy.legacy_patient_id)
+        .eq('legacy_study_id', legacy.legacy_study_id);
+      if (error) throw new Error(`Supabase study empty recycle bin (legacy) failed: ${error.message}`);
+    }
+
+    // Delete images
+    const imageRemoteIds = deletedImages.filter(img => img.remoteId).map(img => img.remoteId!);
+    const imageLegacyIds = deletedImages.filter(img => img.legacyImageId).map(img => String(img.legacyImageId));
+
+    if (imageRemoteIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .delete()
+        .in('id', imageRemoteIds);
+      if (error) throw new Error(`Supabase image empty recycle bin failed: ${error.message}`);
+    }
+    if (imageLegacyIds.length > 0) {
+      const { error } = await client
+        .from('dental_images')
+        .delete()
+        .in('legacy_image_id', imageLegacyIds);
+      if (error) throw new Error(`Supabase image empty recycle bin (legacy) failed: ${error.message}`);
+    }
+  }
+
   return { studies: studyIds.length, images: imageIds.length };
 }
 

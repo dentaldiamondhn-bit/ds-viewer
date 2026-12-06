@@ -68,7 +68,7 @@ const ACTIONS: readonly CommandDefinition[] = [
   { id: 'slideshow', label: 'Slideshow', title: 'Play slideshow', glyph: '▶', group: 'viewing' },
   { id: 'edit-image', label: 'Edit Image', title: 'Edit selected image', glyph: '◈', group: 'viewing' },
   { id: 'delete-selected', label: 'Recycle Bin', title: 'Move selected radiographs to Recycle Bin', glyph: '🗑', group: 'viewing' },
-  { id: 'recycle-bin', label: 'Recycle Bin', title: 'Open Recycle Bin', glyph: '🗑', group: 'viewing' },
+  { id: 'recycle-bin', label: 'Recycle Bin', title: 'Open Recycle Bin', glyph: '🗑', group: 'menu-only' },
   { id: 'import', label: 'Import', title: 'Import radiograph preview', glyph: '⇧', group: 'viewing' },
   { id: 'export', label: 'Export', title: 'Download selected radiograph', glyph: '⇩', group: 'viewing' },
   { id: 'refresh', label: 'Refresh', title: 'Refresh studies', glyph: '↻', group: 'viewing' },

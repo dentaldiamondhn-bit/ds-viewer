@@ -28,6 +28,7 @@ const STUDY_COLUMNS = [
   's_description',
   's_comments',
   'is_deleted',
+  'deleted_at',
 ].join(', ');
 
 const IMAGE_COLUMNS = [
@@ -44,6 +45,7 @@ const IMAGE_COLUMNS = [
   'i_comments',
   'acquire_mode',
   'is_deleted',
+  'deleted_at',
   'annotations_json',
 ].join(', ');
 
@@ -61,6 +63,7 @@ interface StudyRow {
   s_description: string | null;
   s_comments: string | null;
   is_deleted: boolean | null;
+  deleted_at: string | null;
 }
 
 interface ImageRow {
@@ -77,6 +80,7 @@ interface ImageRow {
   i_comments: string | null;
   acquire_mode: number | null;
   is_deleted: boolean | null;
+  deleted_at: string | null;
   annotations_json: unknown;
 }
 
@@ -113,6 +117,7 @@ function mapStudy(row: StudyRow): ClinicStudy | null {
     sDescription: asText(row.s_description),
     sComments: asText(row.s_comments),
     isDeleted: row.is_deleted === true,
+    deletedAt: row.deleted_at ?? undefined,
   };
 }
 
@@ -130,6 +135,7 @@ function mapImage(row: ImageRow): ClinicImage | null {
     iComments: asText(row.i_comments),
     acquireMode: asNullableNumber(row.acquire_mode),
     isDeleted: row.is_deleted === true,
+    deletedAt: row.deleted_at ?? undefined,
     annotations: normaliseAnnotations(row.annotations_json),
     storagePath: asText(row.image_path),
     publicUrl: typeof row.public_url === 'string' ? row.public_url : null,
@@ -400,6 +406,7 @@ async function handleStudyRealtimeChange(
     sDescription: record.s_description ?? '',
     sComments: record.s_comments ?? '',
     isDeleted: record.is_deleted ?? false,
+    deletedAt: record.deleted_at ?? undefined,
     remoteId: record.id,
     pendingSync: false,
     syncStatus: 'synced',
@@ -408,6 +415,7 @@ async function handleStudyRealtimeChange(
   if (payload.event === 'DELETE') {
     await db.studies.update(studyId, {
       isDeleted: true,
+      deletedAt: new Date().toISOString(),
       syncStatus: 'synced',
       pendingSync: false,
     });
@@ -443,6 +451,7 @@ async function handleImageRealtimeChange(
     iComments: record.i_comments ?? '',
     acquireMode: record.acquire_mode ?? null,
     isDeleted: record.is_deleted ?? false,
+    deletedAt: record.deleted_at ?? undefined,
     annotations: record.annotations_json
       ? record.annotations_json
       : {
@@ -464,6 +473,7 @@ async function handleImageRealtimeChange(
   if (payload.event === 'DELETE') {
     await db.images.update(imageId, {
       isDeleted: true,
+      deletedAt: new Date().toISOString(),
       syncStatus: 'synced',
       pendingSync: false,
     });
