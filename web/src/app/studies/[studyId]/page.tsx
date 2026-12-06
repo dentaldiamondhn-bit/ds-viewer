@@ -22,6 +22,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [study, setStudy] = useState<ClinicStudy | null>(null);
   const [images, setImages] = useState<ClinicImage[]>([]);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const [selectedImageIds, setSelectedImageIds] = useState<Set<string>>(new Set());
   const [state, setState] = useState<LoadState>('loading');
   const [commentDraft, setCommentDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -197,10 +198,12 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
               study={study}
               images={images}
               selectedImageId={selectedImageId}
+              selectedImageIds={selectedImageIds}
               onSelect={imageId => {
                 setSelectedImageId(imageId);
                 setCommentDraft(images.find(image => image.imageId === imageId)?.iComments ?? '');
               }}
+              onSelectMultiple={setSelectedImageIds}
             />
 
             {selectedImage ? (

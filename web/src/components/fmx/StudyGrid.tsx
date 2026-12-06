@@ -10,7 +10,9 @@ export interface StudyGridProps {
   study: ClinicStudy;
   images: readonly ClinicImage[];
   selectedImageId: string | null;
+  selectedImageIds: Set<string>;
   onSelect: (imageId: string) => void;
+  onSelectMultiple: (ids: Set<string>) => void;
   /** Opens the editor for EXACTLY the double-clicked tile's radiograph — the
    *  section-level handler used the stale `selectedImageId` selection. */
   onEdit?: (imageId: string) => void;
@@ -22,7 +24,9 @@ export default function StudyGrid({
   study,
   images,
   selectedImageId,
+  selectedImageIds,
   onSelect,
+  onSelectMultiple,
   onEdit,
   className = 'ds-glass rounded-2xl p-5 sm:p-6',
   tileLayout = false,
@@ -75,40 +79,59 @@ export default function StudyGrid({
                       <span className="text-xs text-white/70">Empty slot</span>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => onSelect(active.imageId)}
-                      onDoubleClick={() => onEdit?.(active.imageId)}
-                      aria-label={`Select radiograph: ${label}`}
-                      aria-pressed={active.imageId === selectedImageId}
-                      className="flex items-center justify-center w-full h-full outline-none"
-                    >
-                      {active.publicUrl === null ? (
-                        <div
-                          role="img"
-                          aria-label={`Image unavailable: ${label}`}
-                          className={`${tileBase} flex-col gap-1`}
+                    <>
+                      <div className="relative w-full h-full">
+                        <button
+                          type="button"
+                          onClick={() => onSelect(active.imageId)}
+                          onDoubleClick={() => onEdit?.(active.imageId)}
+                          aria-label={`Select radiograph: ${label}`}
+                          aria-pressed={active.imageId === selectedImageId}
+                          className="flex items-center justify-center w-full h-full outline-none"
                         >
-                          <span className="text-sm font-medium">Image unavailable</span>
-                          <span className="text-xs text-white/70">No JPEG synced for this row</span>
-                        </div>
-                      ) : (
-                        <img
-                          src={active.publicUrl}
-                          alt={`Radiograph: ${label}`}
-                          loading="lazy"
-                          className="max-h-full max-w-full w-auto h-auto object-contain"
+                          {active.publicUrl === null ? (
+                            <div
+                              role="img"
+                              aria-label={`Image unavailable: ${label}`}
+                              className={`${tileBase} flex-col gap-1`}
+                            >
+                              <span className="text-sm font-medium">Image unavailable</span>
+                              <span className="text-xs text-white/70">No JPEG synced for this row</span>
+                            </div>
+                          ) : (
+                            <img
+                              src={active.publicUrl}
+                              alt={`Radiograph: ${label}`}
+                              loading="lazy"
+                              className="max-h-full max-w-full w-auto h-auto object-contain"
+                            />
+                          )}
+                        </button>
+                        <input
+                          type="checkbox"
+                          checked={selectedImageIds.has(active.imageId)}
+                          onChange={(e) => {
+                            const newSelection = new Set(selectedImageIds);
+                            if (e.target.checked) {
+                              newSelection.add(active.imageId);
+                            } else {
+                              newSelection.delete(active.imageId);
+                            }
+                            onSelectMultiple(newSelection);
+                          }}
+                          aria-label={`Select ${label} for batch actions`}
+                          className="absolute top-1 right-1 z-10 h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
+                        />
+                      </div>
+                      {total > 1 && active && (
+                        <RetakeBadge
+                          index={activeIndex + 1}
+                          total={total}
+                          onPrevious={() => onSelect(slot.images[(activeIndex - 1 + total) % total]!.imageId)}
+                          onNext={() => onSelect(slot.images[(activeIndex + 1) % total]!.imageId)}
                         />
                       )}
-                    </button>
-                  )}
-                  {total > 1 && active && (
-                    <RetakeBadge
-                      index={activeIndex + 1}
-                      total={total}
-                      onPrevious={() => onSelect(slot.images[(activeIndex - 1 + total) % total]!.imageId)}
-                      onNext={() => onSelect(slot.images[(activeIndex + 1) % total]!.imageId)}
-                    />
+                    </>
                   )}
                 </div>
               </div>

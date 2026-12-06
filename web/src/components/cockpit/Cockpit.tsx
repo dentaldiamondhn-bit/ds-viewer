@@ -60,6 +60,7 @@ export default function Cockpit({
 }: CockpitProps) {
   const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const [selectedImageIds, setSelectedImageIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [notation, setNotation] = useState<ToothNotation>('fdi');
   const [dentition, setDentition] = useState<Dentition>('permanent');
@@ -246,6 +247,33 @@ export default function Cockpit({
           ? `Downloaded ${activeImage.storagePath.split(/[\\/]/).pop() || activeImage.imageId}.`
           : statusMessageFor('export', mode, activeImage !== null),
       );
+      return;
+    }
+    if (id === 'delete-image') {
+      const idsToDelete = selectedImageIds.size > 0 ? Array.from(selectedImageIds) : (activeImage ? [activeImage.imageId] : []);
+      if (idsToDelete.length === 0) {
+        setStatusMessage('Select one or more radiographs to delete.');
+        return;
+      }
+      // Soft-delete the selected images
+      setAnnotationOverrides(current => {
+        const next = { ...current };
+        for (const id of idsToDelete) {
+          delete next[id];
+        }
+        return next;
+      });
+      setCommentOverrides(current => {
+        const next = { ...current };
+        for (const id of idsToDelete) {
+          delete next[id];
+        }
+        return next;
+      });
+      setSelectedImageIds(new Set());
+      setSelectedImageId(null);
+      setStatusMessage(`Soft-deleted ${idsToDelete.length} radiograph(s).`);
+      onRefresh();
       return;
     }
     if (id === 'import') {
@@ -436,8 +464,10 @@ export default function Cockpit({
                 study={activeStudy}
                 images={studyImages}
                 selectedImageId={selectedImageId}
-                pinnedStudies={pinnedStudies}
+                selectedImageIds={selectedImageIds}
                 onSelect={setSelectedImageId}
+                onSelectMultiple={setSelectedImageIds}
+                pinnedStudies={pinnedStudies}
                 onEdit={(imageId) => {
                   setSelectedImageId(imageId);
                   setEditorOpen(true);
