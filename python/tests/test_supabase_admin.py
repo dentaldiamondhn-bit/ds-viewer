@@ -1,4 +1,6 @@
+import importlib.util
 import json
+import os
 import re
 import urllib.parse
 import uuid
@@ -1284,3 +1286,423 @@ def test_load_local_verification_inputs_reads_readonly_local_db(tmp_path):
 
 def test_load_local_verification_inputs_empty_when_db_missing(tmp_path):
     assert admin._load_local_verification_inputs(tmp_path / "missing.db") == (set(), set(), {})
+
+
+# ---------------------------------------------------------------------------
+# Task 5: require_env + scripts/dedupe_feb15_import.py CLI
+# ---------------------------------------------------------------------------
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+CLI_SUMMARY = {
+    "feb_studies_total": 0,
+    "feb_images_total": 0,
+    "verified_studies": 0,
+    "unverified_studies": 0,
+    "study_deletes": 0,
+    "image_deletes": 0,
+    "image_copies": 0,
+    "study_copies": 0,
+    "image_repoints": 0,
+    "backup_path": None,
+    "post_counts": {},
+}
+
+
+def _load_dedupe_cli():
+    """Load scripts/dedupe_feb15_import.py as a module (not pip-installed)."""
+    script_path = REPO_ROOT / "scripts" / "dedupe_feb15_import.py"
+    spec = importlib.util.spec_from_file_location("dedupe_feb15_import_under_test", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _set_valid_supabase_env(monkeypatch, *, secret: str = "dummy-service-role-key"):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.invalid")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", secret)
+    monkeypatch.setenv("SUPABASE_BUCKET", admin.REQUIRED_BUCKET)
+    monkeypatch.delenv("SUPABASE_KEY", raising=False)
+
+
+# ---------------------------------------------------------------------------
+# require_env
+# ---------------------------------------------------------------------------
+
+def test_require_env_validates_required_keys_and_bucket(monkeypatch):
+    _set_valid_supabase_env(monkeypatch)
+
+    admin.require_env()  # no error
+
+
+def test_require_env_missing_keys_name_key_only(monkeypatch):
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin.require_env()
+
+    message = str(excinfo.value)
+    assert "SUPABASE_URL" in message
+    assert secret not in message
+    assert os.environ.get("SUPABASE_SERVICE_ROLE_KEY") != ""  # untouched
+
+
+def test_require_env_missing_service_role_key_names_key_only(monkeypatch):
+    _set_valid_supabase_env(monkeypatch)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin.require_env()
+
+    message = str(excinfo.value)
+    assert "SUPABASE_SERVICE_ROLE_KEY" in message
+
+
+def test_require_env_rejects_wrong_bucket_without_printing_value(monkeypatch):
+    _set_valid_supabase_env(monkeypatch)
+    monkeypatch.setenv("SUPABASE_BUCKET", "wrong-bucket-value")
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin.require_env()
+
+    message = str(excinfo.value)
+    assert "SUPABASE_BUCKET" in message
+    assert "wrong-bucket-value" not in message
+
+
+def test_require_env_rejects_missing_bucket(monkeypatch):
+    _set_valid_supabase_env(monkeypatch)
+    monkeypatch.delenv("SUPABASE_BUCKET", raising=False)
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin.require_env()
+
+    assert "SUPABASE_BUCKET" in str(excinfo.value)
+
+
+def test_require_env_reads_env_file_in_memory_only(tmp_path, monkeypatch):
+    for key in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_BUCKET", "SUPABASE_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    env_file = tmp_path / ".env.local"
+    original = (
+        "# a comment\n"
+        "\n"
+        "   \n"
+        "   # an indented comment\n"
+        "SUPABASE_URL=https://example.invalid\n"
+        "SUPABASE_SERVICE_ROLE_KEY=file-secret-key\n"
+        "SUPABASE_BUCKET=diamond_xrays\n"
+        "SUPABASE_KEY=rest-key\n"
+    )
+    env_file.write_text(original, encoding="utf-8")
+
+    admin.require_env(env_file)
+
+    assert os.environ["SUPABASE_URL"] == "https://example.invalid"
+    assert os.environ["SUPABASE_SERVICE_ROLE_KEY"] == "file-secret-key"
+    assert os.environ["SUPABASE_BUCKET"] == "diamond_xrays"
+    assert os.environ["SUPABASE_KEY"] == "rest-key"
+    # in memory only: the file itself is untouched
+    assert env_file.read_text(encoding="utf-8") == original
+
+
+def test_require_env_env_file_value_with_equals_sign(tmp_path, monkeypatch):
+    for key in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_BUCKET"):
+        monkeypatch.delenv(key, raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "SUPABASE_URL=https://example.invalid\n"
+        "SUPABASE_SERVICE_ROLE_KEY=abc=def==\n"
+        "SUPABASE_BUCKET=diamond_xrays\n",
+        encoding="utf-8",
+    )
+
+    admin.require_env(env_file)
+
+    assert os.environ["SUPABASE_SERVICE_ROLE_KEY"] == "abc=def=="
+
+
+def test_require_env_missing_env_file_raises_admin_error(tmp_path, monkeypatch):
+    _set_valid_supabase_env(monkeypatch)
+
+    with pytest.raises(admin.AdminError):
+        admin.require_env(tmp_path / "does-not-exist.env")
+
+
+def test_require_env_malformed_line_raises_admin_error_without_echoing_content(tmp_path, monkeypatch):
+    _set_valid_supabase_env(monkeypatch)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "SUPABASE_URL=https://example.invalid\nthis line is not KEY=VALUE and hides secret-value\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin.require_env(env_file)
+
+    message = str(excinfo.value)
+    assert "secret-value" not in message
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def test_dedupe_cli_defaults_to_dry_run(monkeypatch):
+    module = _load_dedupe_cli()
+    _set_valid_supabase_env(monkeypatch)
+
+    constructed = []
+    calls = []
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            constructed.append((args, kwargs))
+
+    def fake_run_dedupe(client, **kwargs):
+        calls.append(kwargs)
+        return dict(CLI_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main([]) == 0
+    assert len(calls) == 1
+    assert calls[-1]["apply"] is False
+    assert calls[-1]["backup_dir"] == Path("scripts/backups/")
+
+    assert module.main(["--apply"]) == 0
+    assert len(calls) == 2
+    assert calls[-1]["apply"] is True
+
+    # constructed client receives base url + service key + optional rest key
+    first_args, first_kwargs = constructed[0]
+    assert first_args[0] == "https://example.invalid"
+    assert first_args[1] == "dummy-service-role-key"
+    assert first_kwargs.get("rest_key", os.environ.get("SUPABASE_KEY", "")) == ""
+
+
+def test_dedupe_cli_dry_run_flag_is_dry_run(monkeypatch):
+    module = _load_dedupe_cli()
+    _set_valid_supabase_env(monkeypatch)
+    calls = []
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_run_dedupe(client, **kwargs):
+        calls.append(kwargs)
+        return dict(CLI_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main(["--dry-run"]) == 0
+    assert calls[-1]["apply"] is False
+
+
+def test_dedupe_cli_rejects_dry_run_plus_apply(monkeypatch):
+    module = _load_dedupe_cli()
+    _set_valid_supabase_env(monkeypatch)
+
+    called = []
+    constructed = []
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            constructed.append((args, kwargs))
+
+    def fake_run_dedupe(client, **kwargs):
+        called.append(kwargs)
+        return dict(CLI_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main(["--dry-run", "--apply"]) == 2
+    assert called == []
+    assert constructed == []
+
+
+def test_dedupe_cli_missing_credentials_exits_2_without_constructing_client(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    monkeypatch.setenv("SUPABASE_BUCKET", admin.REQUIRED_BUCKET)
+
+    called = []
+    constructed = []
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            constructed.append((args, kwargs))
+
+    def fake_run_dedupe(client, **kwargs):
+        called.append(kwargs)
+        return dict(CLI_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main([]) == 2
+    assert called == []
+    assert constructed == []
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert "SUPABASE_URL" in output or "SUPABASE_SERVICE_ROLE_KEY" in output
+
+
+def test_dedupe_cli_never_prints_env_values(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+    monkeypatch.setenv("SUPABASE_URL", "https://user:hunter2@example.invalid")
+    monkeypatch.setenv("SUPABASE_KEY", "rest-secret-value")
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_run_dedupe(client, **kwargs):
+        return dict(CLI_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main(["--apply"]) == 0
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    for leaked in (secret, "hunter2", "rest-secret-value", "https://user:hunter2@example.invalid"):
+        assert leaked not in output
+
+
+def test_dedupe_cli_admin_error_from_run_dedupe_exits_1(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    _set_valid_supabase_env(monkeypatch)
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_run_dedupe(client, **kwargs):
+        raise admin.AdminError("aborting: 1 unverified Feb study row(s); nothing was changed.\nUnverified rows: ...")
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main([]) == 1
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert "unverified" in output
+
+
+def test_dedupe_cli_admin_error_never_prints_env_values(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_run_dedupe(client, **kwargs):
+        raise admin.AdminError(f"aborting {secret}\nUnverified rows: {secret}")
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main([]) == 1
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output
+
+
+def test_dedupe_cli_flag_passthrough(monkeypatch, tmp_path):
+    module = _load_dedupe_cli()
+    _set_valid_supabase_env(monkeypatch)
+
+    constructed = []
+    calls = []
+    env_files = []
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            constructed.append((args, kwargs))
+
+    def fake_run_dedupe(client, **kwargs):
+        calls.append(kwargs)
+        return dict(CLI_SUMMARY)
+
+    def fake_require_env(env_file=None):
+        env_files.append(env_file)
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+    monkeypatch.setattr(admin, "require_env", fake_require_env)
+
+    env_file = tmp_path / ".env.local"
+    backup_dir = tmp_path / "backups"
+
+    assert (
+        module.main(
+            [
+                "--apply",
+                "--env-file", str(env_file),
+                "--backup-dir", str(backup_dir),
+                "--max-retries", "7",
+            ]
+        )
+        == 0
+    )
+
+    assert env_files == [env_file]
+    assert calls[-1]["apply"] is True
+    assert calls[-1]["backup_dir"] == backup_dir
+    _constructed_args, constructed_kwargs = constructed[-1]
+    assert constructed_kwargs["max_retries"] == 7
+
+
+def test_dedupe_cli_prints_human_readable_counts(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    _set_valid_supabase_env(monkeypatch)
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    summary = dict(CLI_SUMMARY)
+    summary.update(
+        {
+            "feb_studies_total": 238,
+            "feb_images_total": 1761,
+            "verified_studies": 238,
+            "study_deletes": 238,
+            "image_deletes": 1761,
+            "backup_path": Path("scripts/backups/dedupe-x.json"),
+            "post_counts": {"dental_studies": 350, "dental_images": 2245},
+        }
+    )
+
+    def fake_run_dedupe(client, **kwargs):
+        return summary
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main(["--apply"]) == 0
+
+    out = capsys.readouterr().out
+    assert "verified_studies=238" in out
+    assert "unverified_studies=0" in out
+    assert "study_deletes=238" in out
+    assert "image_deletes=1,761" in out or "image_deletes=1761" in out
+    assert "dental_studies=350" in out
+    assert "dental_images=2,245" in out or "dental_images=2245" in out

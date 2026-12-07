@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Remove verified Feb 15 duplicate rows from Supabase.
+
+Dry-run is the default; nothing is changed unless `--apply` is passed.
+Credentials come from the process environment, optionally seeded in memory
+from `--env-file KEY=VALUE` lines; values are never printed or logged.
+
+Exit codes: 0 success; 1 `AdminError` (e.g. unverified Feb rows); 2 config.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python" / "src"))
+
+from handy_decoder import supabase_admin
+
+# Human-readable count keys printed on success (never env values).
+COUNT_KEYS = (
+    "feb_studies_total",
+    "feb_images_total",
+    "verified_studies",
+    "unverified_studies",
+    "study_deletes",
+    "image_deletes",
+    "image_copies",
+    "study_copies",
+    "image_repoints",
+)
+
+DEFAULT_BACKUP_DIR = Path("scripts/backups/")
+DEFAULT_MAX_RETRIES = 3
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_argument_group("mode")
+    mode.add_argument("--apply", action="store_true", help="write changes; default is dry-run")
+    mode.add_argument("--dry-run", action="store_true", help="read-only check; mutually exclusive with --apply")
+    parser.add_argument("--env-file", type=Path, default=None, help="file of KEY=VALUE lines loaded in memory")
+    parser.add_argument("--backup-dir", type=Path, default=DEFAULT_BACKUP_DIR, help="backup directory (apply only)")
+    parser.add_argument("--max-retries", type=int, default=DEFAULT_MAX_RETRIES, help="HTTP retries per request")
+    return parser
+
+
+def _format_count(value: Any) -> str:
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return f"{value:,}"
+    return str(value)
+
+
+def _print_summary(summary: Mapping[str, Any], *, apply: bool) -> None:
+    """Human-readable summary of counts only; never environment values."""
+    print(f"mode={'apply' if apply else 'dry-run'}")
+    for key in COUNT_KEYS:
+        print(f"{key}={_format_count(summary.get(key, 0))}")
+
+    backup_path = summary.get("backup_path")
+    print(f"backup_path={backup_path if backup_path is not None else 'None'}")
+
+    post_counts = summary.get("post_counts") or {}
+    if isinstance(post_counts, Mapping) and post_counts:
+        for key in sorted(post_counts):
+            print(f"post_counts.{key}={_format_count(post_counts[key])}")
+    else:
+        print("post_counts={}")
+
+    if apply:
+        print(
+            "deleted "
+            f"{_format_count(summary.get('image_deletes', 0))} image rows, "
+            f"{_format_count(summary.get('study_deletes', 0))} study rows"
+        )
+
+
+# Env keys whose values must never reach output; only KEY names may be named.
+SENSITIVE_ENV_KEYS = (
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "SUPABASE_KEY",
+    "SUPABASE_BUCKET",
+)
+
+_REDACTED = "[redacted]"
+
+
+def _scrub_env_values(message: str) -> str:
+    """Replace any occurrences of set sensitive env values with `[redacted]`."""
+    values = sorted(
+        (
+            value
+            for key in SENSITIVE_ENV_KEYS
+            if (value := os.environ.get(key, ""))
+        ),
+        key=len,
+        reverse=True,
+    )
+    scrubbed = message
+    for value in values:
+        scrubbed = scrubbed.replace(value, _REDACTED)
+    return scrubbed
+
+
+def _error_headline(exc: supabase_admin.AdminError) -> str:
+    """First line only; never dump full rows or anything secret."""
+    message = _scrub_env_values(str(exc).strip())
+    if not message:
+        return exc.__class__.__name__
+    return message.splitlines()[0]
+
+
+def _fail(message: str, *, code: int) -> int:
+    print(f"error: {_scrub_env_values(message)}", file=sys.stderr)
+    return code
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+
+    if args.dry_run and args.apply:
+        return _fail("--dry-run and --apply are mutually exclusive", code=2)
+
+    apply = bool(args.apply)
+
+    # Config: env file + required credentials (errors name keys, never values).
+    try:
+        supabase_admin.require_env(args.env_file)
+    except supabase_admin.AdminError as exc:
+        return _fail(str(exc), code=2)
+
+    try:
+        client = supabase_admin.AdminClient(
+            os.environ["SUPABASE_URL"],
+            os.environ["SUPABASE_SERVICE_ROLE_KEY"],
+            rest_key=os.environ.get("SUPABASE_KEY", ""),
+            max_retries=args.max_retries,
+        )
+    except supabase_admin.AdminError as exc:
+        return _fail(_error_headline(exc), code=2)
+
+    try:
+        summary = supabase_admin.run_dedupe(
+            client,
+            apply=apply,
+            backup_dir=args.backup_dir,
+        )
+    except supabase_admin.AdminError as exc:
+        return _fail(_error_headline(exc), code=1)
+
+    _print_summary(summary, apply=apply)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

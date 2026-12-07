@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import sqlite3
 import urllib.parse
@@ -49,6 +50,7 @@ __all__ = [
     "build_dedupe_plan",
     "write_backup",
     "run_dedupe",
+    "require_env",
 ]
 
 # Tables this admin client may read, patch, or delete rows on. Never `patients`.
@@ -938,3 +940,56 @@ def run_dedupe(client: AdminClient, *, apply: bool, backup_dir: Path) -> dict[st
         "dental_images": len(post_images),
     }
     return summary
+
+
+# ---------------------------------------------------------------------------
+# environment
+# ---------------------------------------------------------------------------
+
+_REQUIRED_URL_KEY = "SUPABASE_URL"
+_REQUIRED_SERVICE_KEY = "SUPABASE_SERVICE_ROLE_KEY"
+_REQUIRED_BUCKET_KEY = "SUPABASE_BUCKET"
+
+_ENV_KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _load_env_file(env_file: Path) -> None:
+    """Parse `KEY=VALUE` lines into `os.environ` (memory only; never echo values)."""
+    path = Path(env_file)
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise AdminError(f"cannot read env file: {path}") from exc
+
+    for line_number, raw_line in enumerate(lines, start=1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, separator, value = raw_line.partition("=")
+        key = key.strip()
+        if not separator or not key or _ENV_KEY_RE.fullmatch(key) is None:
+            raise AdminError(f"invalid env file line {line_number} in {path}")
+        try:
+            os.environ[key] = value.strip()
+        except ValueError as exc:
+            raise AdminError(f"invalid env file line {line_number} in {path}") from exc
+
+
+def require_env(env_file: Path | None = None) -> None:
+    """Load `KEY=VALUE` lines from `env_file`, then validate required Supabase env.
+
+    Validates `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
+    `SUPABASE_BUCKET == "diamond_xrays"`. Raises `AdminError`. Errors name
+    missing/invalid KEY names only; environment values are never printed.
+    """
+    if env_file is not None:
+        _load_env_file(Path(env_file))
+
+    for key in (_REQUIRED_URL_KEY, _REQUIRED_SERVICE_KEY):
+        if not os.environ.get(key, "").strip():
+            raise AdminError(f"missing required environment variable: {key}")
+
+    if not os.environ.get(_REQUIRED_BUCKET_KEY, "").strip():
+        raise AdminError(f"missing required environment variable: {_REQUIRED_BUCKET_KEY}")
+    if os.environ.get(_REQUIRED_BUCKET_KEY) != REQUIRED_BUCKET:
+        raise AdminError(f"{_REQUIRED_BUCKET_KEY} must be {REQUIRED_BUCKET}")
