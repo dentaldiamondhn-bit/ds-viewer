@@ -1,5 +1,6 @@
 /** Pure Recent History grouping, ordering and search for the cockpit tree. */
 
+import { formatClinicalDateTime } from '../../lib/ds-viewer/format.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
 
 export interface PatientGroup {
@@ -13,11 +14,7 @@ export interface PatientGroup {
 
 /** Render legacy and ISO study timestamps identically in the clinical tree. */
 export function formatStudyTimestamp(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed === '') return '';
-  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(trimmed);
-  if (match) return `${match[1]} ${match[2]}`;
-  return trimmed.replace('T', ' ');
+  return formatClinicalDateTime(value);
 }
 
 function compareStudies(pinned: ReadonlySet<string>, reverseOrder: boolean) {

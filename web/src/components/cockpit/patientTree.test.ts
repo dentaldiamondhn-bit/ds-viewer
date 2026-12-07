@@ -51,8 +51,9 @@ test('reverseOrder flips patient and study order without changing grouping', () 
   assert.deepEqual(reversed[0]?.studies.map(study => study.studyId), ['legacy-10-1', 'legacy-10-2']);
 });
 
-test('ISO timestamps are rendered in a stable clinical format', () => {
-  assert.equal(formatStudyTimestamp('2026-01-02T03:04:05'), '2026-01-02 03:04:05');
+test('ISO timestamps are rendered in a stable clinical 12-hour format', () => {
+  assert.equal(formatStudyTimestamp('2026-01-02T03:04:05'), '2026-01-02 03:04:05 AM');
+  assert.equal(formatStudyTimestamp('2026-01-02 15:04:05'), '2026-01-02 03:04:05 PM');
 });
 
 test('search matches patient ID, last name and first name case-insensitively', () => {
@@ -68,6 +69,6 @@ test('search matches patient ID, last name and first name case-insensitively', (
 });
 
 test('legacy timestamps and empty values stay readable', () => {
-  assert.equal(formatStudyTimestamp('2021-09-11 09:34:46'), '2021-09-11 09:34:46');
+  assert.equal(formatStudyTimestamp('2021-09-11 09:34:46'), '2021-09-11 09:34:46 AM');
   assert.equal(formatStudyTimestamp(''), '');
 });
