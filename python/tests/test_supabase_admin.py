@@ -1,11 +1,15 @@
 import json
+import re
 import urllib.parse
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
 from handy_decoder import supabase_admin as admin
 from handy_decoder import supabase_migrate as migrate
+from test_supabase_migrate import create_staging
 
 BASE = "https://example.invalid"
 KEY = "dummy-key"
@@ -14,6 +18,8 @@ STORAGE_PREFIX = f"{BASE}/storage/v1/object/diamond_xrays"
 U1 = "11111111-1111-1111-1111-111111111111"
 U2 = "22222222-2222-2222-2222-222222222222"
 U3 = "33333333-3333-3333-3333-333333333333"
+U4 = "44444444-4444-4444-4444-444444444444"
+U5 = "55555555-5555-5555-5555-555555555555"
 
 MINIMAL_BODY = b""
 
@@ -594,3 +600,211 @@ def test_no_request_reaches_urlopen_when_blocked(monkeypatch):
             client._request(verb, url, KEY, payload=payload)
 
     assert attempts == []
+
+
+# ---------------------------------------------------------------------------
+# Task 3: row builders, Feb verification, plan builder, backup writer
+# ---------------------------------------------------------------------------
+
+
+def _uuid_n(n: int) -> str:
+    return str(uuid.UUID(int=n))
+
+
+def _manifest(staging) -> dict:
+    return json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
+
+
+def test_study_row_builder_matches_build_plan(tmp_path):
+    staging = create_staging(tmp_path)
+    manifest = _manifest(staging)
+    plan = migrate.build_plan(staging, manifest)
+    patients, studies, _images = migrate.read_staged_rows(staging, manifest)
+    patients_by_id = {int(row["PatientID"]): row for row in patients}
+
+    assert len(plan.study_rows) == len(studies) == 1
+    for plan_row in plan.study_rows:
+        local_row = next(
+            row for row in studies if int(row["StudyID"]) == int(plan_row["legacy_study_id"])
+        )
+        patient = patients_by_id.get(int(local_row["PatientID"]), {})
+        assert admin.build_study_row(local_row, patient) == plan_row
+
+
+def test_image_row_builder_matches_build_plan(tmp_path):
+    staging = create_staging(tmp_path)
+    manifest = _manifest(staging)
+    plan = migrate.build_plan(staging, manifest)  # base_url="" -> public_url None
+    _patients, _studies, images = migrate.read_staged_rows(staging, manifest)
+
+    plan_image = next(image for image in plan.images if image.legacy_image_id == "10")
+    local_row = next(row for row in images if int(row["ImageID"]) == 10)
+    manifest_entry = next(
+        entry for entry in manifest["files"] if int(entry["legacyImageId"]) == 10
+    )
+    manifest_bytes = int(manifest_entry["bytes"])
+
+    assert admin.build_image_row(local_row, study_uuid="uuid", file_size=manifest_bytes) == {
+        **plan_image.mapped,
+        "study_id": "uuid",
+    }
+
+
+def test_verify_feb_study_path_primary():
+    result = admin.verify_feb_study(
+        {"id": U1, "paciente_id": "no-match", "study_number": "no-match"},
+        paths_by_uuid={U1: ["1/2/1-2-3.jpg"]},
+        legacy_keys={("1", "2")},
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+    assert result == "path"
+
+
+def test_verify_feb_study_paciente_fallback():
+    result = admin.verify_feb_study(
+        {"id": U1, "paciente_id": "P-1", "study_number": "73"},
+        paths_by_uuid={U1: []},
+        legacy_keys={("1", "73")},
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={"P-1": 1},
+    )
+    assert result == "paciente"
+
+
+def test_verify_feb_study_study_number_fallback():
+    result = admin.verify_feb_study(
+        {"id": U1, "paciente_id": "no-match", "study_number": "213"},
+        paths_by_uuid={U1: []},
+        legacy_keys={("144", "213")},
+        local_keys=set(),
+        local_study_ids={213},
+        patients_no_to_id={},
+    )
+    assert result == "study_number"
+
+
+def test_verify_feb_study_unverified_when_no_match():
+    result = admin.verify_feb_study(
+        {"id": U1, "paciente_id": "no-match", "study_number": "9999"},
+        paths_by_uuid={U1: ["999/888/999-888-1.jpg"]},
+        legacy_keys={("1", "2")},
+        local_keys={("3", "4")},
+        local_study_ids={213},
+        patients_no_to_id={"P-1": 1},
+    )
+    assert result == "unverified"
+
+
+def test_build_dedupe_plan_excludes_unverified_studies_and_their_images():
+    c1, c2, f1, f2, f3 = (_uuid_n(n) for n in range(1, 6))
+    fi1, fi2a, fi2b, fi3 = (_uuid_n(n) for n in range(11, 15))
+
+    remote_studies = [
+        {"id": c1, "legacy_patient_id": "1", "legacy_study_id": "10", "study_number": "legacy-10"},
+        {"id": c2, "legacy_patient_id": "144", "legacy_study_id": "213", "study_number": "legacy-213"},
+        {"id": f1, "legacy_study_id": None, "study_number": "x", "paciente_id": "nope"},
+        {"id": f2, "legacy_study_id": None, "study_number": "213", "paciente_id": "nope"},
+        {"id": f3, "legacy_study_id": None, "study_number": "nope", "paciente_id": "nope"},
+    ]
+    remote_images = [
+        {"id": fi1, "legacy_image_id": None, "study_id": f1, "image_path": "1/10/1-10-1.jpg"},
+        {"id": fi2a, "legacy_image_id": None, "study_id": f2, "image_path": "999/999/999-999-1.jpg"},
+        {"id": fi2b, "legacy_image_id": None, "study_id": f2, "image_path": "999/999/999-999-2.jpg"},
+        {"id": fi3, "legacy_image_id": None, "study_id": f3, "image_path": "555/555/555-555-1.jpg"},
+    ]
+
+    plan = admin.build_dedupe_plan(
+        remote_studies,
+        remote_images,
+        local_keys=set(),
+        local_study_ids={10, 213},
+        patients_no_to_id={},
+    )
+
+    assert sorted(plan.study_delete_ids) == sorted([f1, f2])
+    assert len(plan.image_delete_ids) == 3
+    assert fi3 not in plan.image_delete_ids
+    assert sorted(plan.image_delete_ids) == sorted([fi1, fi2a, fi2b])
+    assert len(plan.unverified) == 1
+    assert plan.unverified[0]["id"] == f3
+
+
+def test_build_dedupe_plan_computes_copies_and_repoints():
+    canonical_study = _uuid_n(1)
+    canonical_image = _uuid_n(2)
+    feb_study = _uuid_n(3)
+    feb_image = _uuid_n(4)
+
+    remote_studies = [
+        {"id": canonical_study, "legacy_patient_id": "1", "legacy_study_id": "10", "study_number": "legacy-10", "s_comments": ""},
+        {"id": feb_study, "legacy_study_id": None, "study_number": "x", "paciente_id": "nope", "s_comments": None},
+    ]
+    remote_images = [
+        {
+            "id": feb_image,
+            "legacy_image_id": None,
+            "study_id": feb_study,
+            "image_path": "1/10/1-10-1.jpg",
+            "annotations_json": {"marks": [{"tooth": 3}]},
+            "i_comments": None,
+        },
+        {
+            "id": canonical_image,
+            "legacy_image_id": "55",
+            "study_id": feb_study,  # canonical image row pointing at a Feb uuid
+            "image_path": "1/10/1-10-1.jpg",
+            "annotations_json": None,
+            "i_comments": "",
+        },
+    ]
+
+    plan = admin.build_dedupe_plan(
+        remote_studies,
+        remote_images,
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+
+    assert plan.unverified == ()
+    assert plan.study_delete_ids == (feb_study,)
+    assert plan.image_delete_ids == (feb_image,)
+    assert len(plan.image_patches) == 1
+    patched_id, patch = plan.image_patches[0]
+    assert patched_id == canonical_image
+    assert patch == {"annotations_json": {"marks": [{"tooth": 3}]}}
+    assert plan.image_repoints == ((canonical_image, canonical_study),)
+
+
+def test_write_backup_creates_timestamped_json(tmp_path):
+    backup_dir = tmp_path / "backups"
+    now = datetime(2026, 2, 15, 12, 30, 45, tzinfo=timezone.utc)
+    tables = {
+        "dental_studies": [{"id": U1, "s_comments": "note", "extra": None}],
+        "dental_images": [{"id": U2, "i_comments": "x", "annotations_json": {"a": 1}}],
+    }
+
+    path = admin.write_backup(backup_dir, label="dedupe", tables=tables, now=now)
+
+    assert isinstance(path, Path)
+    assert path.parent == backup_dir
+    assert path.name == "dedupe-20260215T123045Z.json"
+    assert re.fullmatch(r"dedupe-\d{8}T\d{6}Z\.json", path.name)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["createdAt"]
+    assert payload["tables"] == {
+        "dental_studies": [{"id": U1, "s_comments": "note", "extra": None}],
+        "dental_images": [{"id": U2, "i_comments": "x", "annotations_json": {"a": 1}}],
+    }
+    assert payload["tables"].keys() == tables.keys()
+
+
+def test_write_backup_defaults_now_and_creates_dir(tmp_path):
+    backup_dir = tmp_path / "nested" / "backups"
+    path = admin.write_backup(backup_dir, label="dedupe", tables={"t": []})
+    assert path.parent == backup_dir
+    assert re.fullmatch(r"dedupe-\d{8}T\d{6}Z\.json", path.name)
+    assert json.loads(path.read_text(encoding="utf-8"))["tables"] == {"t": []}

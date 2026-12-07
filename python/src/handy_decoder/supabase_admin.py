@@ -12,13 +12,27 @@ this module prints or logs credential values.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+import sqlite3
 import urllib.parse
 import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .supabase_migrate import HttpSupabaseClient, RemoteError, REQUIRED_BUCKET
+from .supabase_migrate import (
+    HttpSupabaseClient,
+    RemoteError,
+    REQUIRED_BUCKET,
+    _as_bool,
+    _as_int,
+    _as_text,
+    decode_t_location,
+    read_only_uri,
+)
 
 __all__ = [
     "ADMIN_TABLES",
@@ -27,6 +41,13 @@ __all__ = [
     "REQUIRED_BUCKET",
     "AdminError",
     "AdminClient",
+    "DedupePlan",
+    "read_live_rows",
+    "build_study_row",
+    "build_image_row",
+    "verify_feb_study",
+    "build_dedupe_plan",
+    "write_backup",
 ]
 
 # Tables this admin client may read, patch, or delete rows on. Never `patients`.
@@ -326,3 +347,430 @@ def _nonneg_int(value: Any, name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise AdminError(f"{name} must be a non-negative integer")
     return value
+
+
+# ---------------------------------------------------------------------------
+# live-DB readers + row builders (field-for-field mirrors of build_plan)
+# ---------------------------------------------------------------------------
+
+
+def read_live_rows(db_path: Path) -> tuple[list[dict], list[dict], list[dict]]:
+    """(patients, studies, images) from a live HData.db, opened read-only.
+
+    Images are joined with `SDeleted`/`PDeleted` exactly as `read_staged_rows`.
+    """
+    with contextlib.closing(sqlite3.connect(read_only_uri(Path(db_path)), uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        patients = [dict(row) for row in connection.execute("SELECT * FROM Patient ORDER BY PatientID")]
+        studies = [
+            dict(row)
+            for row in connection.execute("SELECT * FROM Study ORDER BY PatientID, StudyID")
+        ]
+        images = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT i.*, s.SDeleted AS SDeleted, p.PDeleted AS PDeleted "
+                "FROM Image i JOIN Study s ON s.StudyID = i.StudyID "
+                "JOIN Patient p ON p.PatientID = i.PatientID ORDER BY i.ImageID"
+            )
+        ]
+    return patients, studies, images
+
+
+def build_study_row(row: Mapping[str, Any], patient: Mapping[str, Any]) -> dict[str, Any]:
+    """Field-for-field identical to `build_plan`'s study rows."""
+    patient_id = _as_int(row.get("PatientID"))
+    study_id = _as_int(row.get("StudyID"))
+    first = _as_text(patient.get("FirstName"))
+    last = _as_text(patient.get("LastName"))
+    name = " ".join(part for part in (first, last) if part) or None
+    patient_no = _as_text(patient.get("PatientNo"))
+    return {
+        "legacy_patient_id": str(patient_id),
+        "legacy_study_id": str(study_id),
+        "paciente_id": patient_no or str(patient_id),
+        "patient_no": patient_no,
+        "patient_name": name,
+        "patient_first_name": first,
+        "patient_last_name": last,
+        "study_number": f"legacy-{study_id}",
+        "directory_name": str(patient_id),
+        "study_date": _as_text(row.get("StudyDate")),
+        "actual_study_date": _as_text(row.get("StudyDate")),
+        "s_alignment": _as_text(row.get("SAlignment")),
+        "s_description": _as_text(row.get("SDescription")),
+        "s_comments": _as_text(row.get("SComments")),
+        "is_deleted": _as_bool(row.get("SDeleted")) or _as_bool(patient.get("PDeleted")),
+    }
+
+
+def build_image_row(
+    row: Mapping[str, Any],
+    *,
+    study_uuid: str,
+    file_size: int,
+    base_url: str = "",
+) -> dict[str, Any]:
+    """`build_plan`'s `mapped` dict plus `study_id`, with `file_size` from disk."""
+    patient_id = _as_int(row.get("PatientID"))
+    study_id = _as_int(row.get("StudyID"))
+    image_id = _as_int(row.get("ImageID"))
+    file_name = f"{patient_id}-{study_id}-{image_id}.jpg"
+    object_path = f"{patient_id}/{study_id}/{file_name}"
+    teeth, dentition = decode_t_location(row.get("TLocation"))
+    deleted = (
+        _as_bool(row.get("IDeleted"))
+        or _as_bool(row.get("SDeleted"))
+        or _as_bool(row.get("PDeleted"))
+    )
+    public_url = None
+    if base_url:
+        public_url = (
+            f"{base_url.rstrip('/')}/storage/v1/object/public/{REQUIRED_BUCKET}/{object_path}"
+        )
+    return {
+        "legacy_image_id": str(image_id),
+        "image_name": file_name,
+        "image_path": object_path,
+        "public_url": public_url,
+        "file_size": int(file_size),
+        "mime_type": "image/jpeg",
+        "i_array_pos": _as_int(row.get("IArrayPos")),
+        "t_location_raw": _as_text(row.get("TLocation")) or "",
+        "teeth_universal": teeth,
+        "dentition": dentition,
+        "i_comments": _as_text(row.get("IComments")),
+        "acquire_mode": _as_int(row.get("AcquireMode")),
+        "is_deleted": deleted,
+        "image_date": _as_text(row.get("ImageDate")),
+        "i_modify_date": _as_text(row.get("IModifyDate")),
+        "study_id": study_uuid,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Feb 15 verification
+# ---------------------------------------------------------------------------
+
+_IMAGE_PATH_RE = re.compile(r"^(\d+)/(\d+)/(\d+)-(\d+)-(\d+)\.jpg$", re.IGNORECASE)
+_LEGACY_PREFIX = "legacy-"
+
+
+def _norm_component(value: Any) -> str:
+    if value is None:
+        return ""
+    text = str(value).strip()
+    try:
+        return str(int(text))
+    except ValueError:
+        return text
+
+
+def _key_set(keys: Any) -> set[tuple[str, str]]:
+    result: set[tuple[str, str]] = set()
+    for key in keys or ():
+        left, right = key
+        result.add((_norm_component(left), _norm_component(right)))
+    return result
+
+
+def _parse_image_path(raw: Any) -> tuple[str, str] | None:
+    if not isinstance(raw, str):
+        return None
+    match = _IMAGE_PATH_RE.fullmatch(raw.strip())
+    if not match:
+        return None
+    patient_id = str(int(match.group(1)))
+    study_id = str(int(match.group(2)))
+    return patient_id, study_id
+
+
+def _sid_candidates(study_number: Any) -> list[str]:
+    text = "" if study_number is None else str(study_number).strip()
+    if not text:
+        return []
+    out = [text]
+    if text.lower().startswith(_LEGACY_PREFIX):
+        stripped = text[len(_LEGACY_PREFIX) :].strip()
+        if stripped and stripped not in out:
+            out.append(stripped)
+    return out
+
+
+def _sid_as_int(study_number: Any) -> int | None:
+    for candidate in _sid_candidates(study_number):
+        value = _as_int(candidate)
+        if value is not None:
+            return value
+    return None
+
+
+def verify_feb_study(
+    row: Mapping[str, Any],
+    *,
+    paths_by_uuid: Mapping[str, list[str]],
+    legacy_keys: set[tuple[str, str]],
+    local_keys: set[tuple[str, str]],
+    local_study_ids: set[int],
+    patients_no_to_id: Mapping[str, int],
+) -> str:
+    """One of `"path"`, `"paciente"`, `"study_number"`, `"unverified"`."""
+    keys_available = _key_set(legacy_keys) | _key_set(local_keys)
+    sid_keys = {key[1] for key in keys_available}
+    row_id = str(row.get("id") or "")
+
+    # 1. image paths parse to exactly one (PatientID, StudyID) key in legacy_keys
+    image_paths = list(paths_by_uuid.get(row_id, []) or [])
+    parsed_keys = {key for key in (_parse_image_path(p) for p in image_paths) if key is not None}
+    if len(parsed_keys) == 1:
+        key = next(iter(parsed_keys))
+        if key in keys_available:
+            return "path"
+
+    study_number_raw = row.get("study_number")
+    sid_candidates = _sid_candidates(study_number_raw)
+    sid_candidates_norm = {_norm_component(candidate) for candidate in sid_candidates}
+
+    # 2. paciente_id -> PatientNo -> local PatientID + (pid, study_number) in legacy_keys
+    paciente_id = "" if row.get("paciente_id") is None else str(row.get("paciente_id")).strip()
+    patient_id = patients_no_to_id.get(paciente_id) if paciente_id else None
+    if patient_id is not None:
+        pid_component = _norm_component(patient_id)
+        for sid in sid_candidates_norm:
+            if (pid_component, sid) in keys_available:
+                return "paciente"
+
+    # 3. study_number -> local StudyID + some legacy row carries that legacy_study_id
+    numeric_sid = _sid_as_int(study_number_raw)
+    local_ints = {value for value in (_as_int(v) for v in local_study_ids) if value is not None}
+    local_match = numeric_sid is not None and numeric_sid in local_ints
+    if local_match and (sid_candidates_norm & sid_keys):
+        return "study_number"
+
+    return "unverified"
+
+
+# ---------------------------------------------------------------------------
+# dedupe plan
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DedupePlan:
+    study_delete_ids: tuple[str, ...] = ()
+    image_delete_ids: tuple[str, ...] = ()
+    study_patches: tuple[tuple[str, dict], ...] = ()
+    image_patches: tuple[tuple[str, dict], ...] = ()
+    image_repoints: tuple[tuple[str, str], ...] = ()
+    unverified: tuple[dict[str, Any], ...] = ()
+
+
+_COPY_STUDY_FIELDS = ("s_comments",)
+_COPY_IMAGE_FIELDS = ("annotations_json", "i_comments")
+
+
+def _has_content(value: Any) -> bool:
+    return bool(value)
+
+
+def _find_canonical_study(
+    feb_row: Mapping[str, Any],
+    verification: str,
+    *,
+    remote_legacy_studies: list[dict],
+    paths_by_uuid: Mapping[str, list[str]],
+    patients_no_to_id: Mapping[str, int],
+) -> dict | None:
+    """Locate the canonical (Gate 4) remote study a verified Feb row duplicates."""
+    by_full_key: dict[tuple[str, str], dict] = {}
+    by_sid: dict[str, dict] = {}
+    for study in remote_legacy_studies:
+        sid_component = _norm_component(study.get("legacy_study_id"))
+        pid_component = _norm_component(study.get("legacy_patient_id"))
+        if not sid_component:
+            continue
+        by_full_key.setdefault((pid_component, sid_component), study)
+        by_sid.setdefault(sid_component, study)
+
+    if verification == "path":
+        row_id = str(feb_row.get("id") or "")
+        image_paths = list(paths_by_uuid.get(row_id, []) or [])
+        parsed_keys = {key for key in (_parse_image_path(p) for p in image_paths) if key is not None}
+        if len(parsed_keys) != 1:
+            return None
+        key = next(iter(parsed_keys))
+        return by_full_key.get(key) or by_sid.get(key[1])
+
+    sid_candidates = [_norm_component(c) for c in _sid_candidates(feb_row.get("study_number"))]
+
+    if verification == "paciente":
+        paciente_id = "" if feb_row.get("paciente_id") is None else str(feb_row.get("paciente_id")).strip()
+        patient_id = patients_no_to_id.get(paciente_id) if paciente_id else None
+        pid_component = _norm_component(patient_id) if patient_id is not None else ""
+        for sid in sid_candidates:
+            if pid_component and (pid_component, sid) in by_full_key:
+                return by_full_key[(pid_component, sid)]
+            if sid in by_sid:
+                return by_sid[sid]
+        return None
+
+    if verification == "study_number":
+        for sid in sid_candidates:
+            if sid in by_sid:
+                return by_sid[sid]
+        return None
+
+    return None
+
+
+def build_dedupe_plan(
+    remote_studies: list[dict],
+    remote_images: list[dict],
+    *,
+    local_keys: set[tuple[str, str]],
+    local_study_ids: set[int],
+    patients_no_to_id: Mapping[str, int],
+) -> DedupePlan:
+    """Compute verified Feb 15 duplicate deletions, content copies, repoints."""
+    remote_studies = list(remote_studies)
+    remote_images = list(remote_images)
+
+    local_keys_normalized = _key_set(local_keys)
+    remote_legacy_studies = [row for row in remote_studies if row.get("legacy_study_id") is not None]
+    remote_legacy_keys = {
+        (_norm_component(row.get("legacy_patient_id")), _norm_component(row.get("legacy_study_id")))
+        for row in remote_legacy_studies
+        if _norm_component(row.get("legacy_study_id"))
+    }
+    keys_available = local_keys_normalized | remote_legacy_keys
+
+    # image paths per study uuid
+    paths_by_uuid: dict[str, list[str]] = {}
+    for image in remote_images:
+        image_path = image.get("image_path")
+        if isinstance(image_path, str) and image_path:
+            study_key = str(image.get("study_id") or "")
+            paths_by_uuid.setdefault(study_key, []).append(image_path)
+
+    canonical_images_by_path: dict[str, dict] = {}
+    for image in remote_images:
+        if image.get("legacy_image_id") is None:
+            continue
+        image_path = image.get("image_path")
+        if isinstance(image_path, str) and image_path:
+            canonical_images_by_path.setdefault(image_path, image)
+
+    feb_studies = [row for row in remote_studies if row.get("legacy_study_id") is None]
+    feb_images = [row for row in remote_images if row.get("legacy_image_id") is None]
+
+    study_delete_ids: list[str] = []
+    image_delete_ids: list[str] = []
+    study_patches_accum: dict[str, dict] = {}
+    image_patches_accum: dict[str, dict] = {}
+    image_repoints: list[tuple[str, str]] = []
+    unverified: list[dict[str, Any]] = []
+
+    verified_feb_ids: set[str] = set()
+    feb_to_canonical_study: dict[str, str] = {}
+
+    for feb in feb_studies:
+        verification = verify_feb_study(
+            feb,
+            paths_by_uuid=paths_by_uuid,
+            legacy_keys=keys_available,
+            local_keys=local_keys_normalized,
+            local_study_ids=local_study_ids,
+            patients_no_to_id=patients_no_to_id,
+        )
+        if verification == "unverified":
+            unverified.append(dict(feb))
+            continue
+
+        feb_id = str(feb.get("id") or "")
+        verified_feb_ids.add(feb_id)
+        study_delete_ids.append(feb_id)
+
+        canonical = _find_canonical_study(
+            feb,
+            verification,
+            remote_legacy_studies=remote_legacy_studies,
+            paths_by_uuid=paths_by_uuid,
+            patients_no_to_id=patients_no_to_id,
+        )
+        if canonical is None:
+            continue
+        canonical_id = str(canonical.get("id") or "")
+        if not canonical_id:
+            continue
+        feb_to_canonical_study[feb_id] = canonical_id
+
+        # content copy: Feb value fills a canonical field that currently lacks it
+        for field in _COPY_STUDY_FIELDS:
+            if _has_content(feb.get(field)) and not _has_content(canonical.get(field)):
+                study_patches_accum.setdefault(canonical_id, {})[field] = feb.get(field)
+
+    for feb_image in feb_images:
+        image_study_id = str(feb_image.get("study_id") or "")
+        if image_study_id not in verified_feb_ids:
+            continue
+        image_delete_ids.append(str(feb_image.get("id") or ""))
+
+        image_path = feb_image.get("image_path")
+        canonical_image = canonical_images_by_path.get(image_path) if isinstance(image_path, str) else None
+        if canonical_image is None:
+            continue
+        canonical_image_id = str(canonical_image.get("id") or "")
+        if not canonical_image_id:
+            continue
+        for field in _COPY_IMAGE_FIELDS:
+            if _has_content(feb_image.get(field)) and not _has_content(canonical_image.get(field)):
+                image_patches_accum.setdefault(canonical_image_id, {})[field] = feb_image.get(field)
+
+    # repoint canonical images that point at a verified Feb study
+    for image in remote_images:
+        if image.get("legacy_image_id") is None:
+            continue
+        image_study_id = str(image.get("study_id") or "")
+        canonical_study_id = feb_to_canonical_study.get(image_study_id)
+        if canonical_study_id:
+            image_repoints.append((str(image.get("id") or ""), canonical_study_id))
+
+    return DedupePlan(
+        study_delete_ids=tuple(study_delete_ids),
+        image_delete_ids=tuple(image_delete_ids),
+        study_patches=tuple(study_patches_accum.items()),
+        image_patches=tuple(
+            (key, value) for key, value in image_patches_accum.items() if value
+        ),
+        image_repoints=tuple(image_repoints),
+        unverified=tuple(unverified),
+    )
+
+
+# ---------------------------------------------------------------------------
+# backup writer
+# ---------------------------------------------------------------------------
+
+
+def write_backup(
+    backup_dir: Path,
+    *,
+    label: str,
+    tables: Mapping[str, Sequence[Mapping[str, Any]]],
+    now: datetime | None = None,
+) -> Path:
+    """Write a timestamped JSON backup `<label>-YYYYMMDDTHHMMSSZ.json`; returns path."""
+    backup_dir = Path(backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    created = now if now is not None else datetime.now(timezone.utc)
+    stamp = created.strftime("%Y%m%dT%H%M%SZ")
+    path = backup_dir / f"{label}-{stamp}.json"
+    payload = {
+        "createdAt": created.isoformat(),
+        "tables": {
+            str(name): [dict(row) for row in rows]
+            for name, rows in tables.items()
+        },
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
