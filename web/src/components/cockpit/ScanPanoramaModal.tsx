@@ -29,12 +29,12 @@ const DEFAULT_WINDOW: Window = {
 };
 
 const ALIGNMENT_TEMPLATES = [
-  { code: 2, label: '1 row, 2 columns' },
-  { code: 4, label: '2 rows, 2 columns' },
-  { code: 5, label: '1 upper, 4 below' },
-  { code: 6, label: '1 row, 4 columns' },
-  { code: 18, label: '18 pictures (FMX)' },
-  { code: 20, label: '4 rows, 5 columns' },
+  { code: 2, label: '1 fila, 2 columnas' },
+  { code: 4, label: '2 filas, 2 columnas' },
+  { code: 5, label: '1 superior, 4 inferiores' },
+  { code: 6, label: '1 fila, 4 columnas' },
+  { code: 18, label: '18 imágenes (FMX)' },
+  { code: 20, label: '4 filas, 5 columnas' },
 ];
 
 const BUTTON_CLASSES =
@@ -75,7 +75,7 @@ async function imageToLuma(file: File): Promise<Uint8ClampedArray> {
   canvas.width = bitmap.width;
   canvas.height = bitmap.height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas context unavailable');
+  if (!ctx) throw new Error('Contexto de canvas no disponible');
   ctx.drawImage(bitmap, 0, 0);
   const imageData = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
   const gray = new Uint8ClampedArray(bitmap.width * bitmap.height);
@@ -89,7 +89,7 @@ async function imageToLuma(file: File): Promise<Uint8ClampedArray> {
   fitCanvas.width = WIDTH;
   fitCanvas.height = HEIGHT;
   const fitCtx = fitCanvas.getContext('2d');
-  if (!fitCtx) throw new Error('Fit canvas context unavailable');
+  if (!fitCtx) throw new Error('Contexto de canvas de ajuste no disponible');
   fitCtx.drawImage(canvas, 0, 0, WIDTH, HEIGHT);
   const fitGray = new Uint8ClampedArray(WIDTH * HEIGHT);
   const fitData = fitCtx.getImageData(0, 0, WIDTH, HEIGHT).data;
@@ -154,7 +154,7 @@ export default function ScanPanoramaModal({
           });
           // Tag panoramic/scan alignment and tooth location on the image.
           await db.images.update(saved.imageId, {
-            iComments: `SCAN/Panorama · sAlignment ${sAlignment}${tLocationRaw ? ` · teeth ${tLocationRaw}` : ''}`,
+            iComments: `SCAN/Panorama · sAlignment ${sAlignment}${tLocationRaw ? ` · dientes ${tLocationRaw}` : ''}`,
             tLocationRaw,
           });
           count++;
@@ -162,19 +162,19 @@ export default function ScanPanoramaModal({
         } catch (cause) {
           setMessage(prev =>
             prev
-              ? `${prev}\n${file.name}: ${cause instanceof Error ? cause.message : 'failed'}`
-              : `${file.name}: ${cause instanceof Error ? cause.message : 'failed'}`,
+              ? `${prev}\n${file.name}: ${cause instanceof Error ? cause.message : 'falló'}`
+              : `${file.name}: ${cause instanceof Error ? cause.message : 'falló'}`,
           );
         }
       }
       setMessage(
         count === files.length
-          ? `Imported ${count} radiograph(s) into the study.`
-          : `Imported ${count} of ${files.length} radiograph(s).`,
+          ? `Se importaron ${count} ${count === 1 ? 'radiografía' : 'radiografías'} al estudio.`
+          : `Se importaron ${count} de ${files.length} radiografías.`,
       );
       onSaved?.(count);
     } catch (cause) {
-      setMessage(`Import failed — ${cause instanceof Error ? cause.message : 'unknown error'}.`);
+      setMessage(`Falló la importación — ${cause instanceof Error ? cause.message : 'error desconocido'}.`);
     } finally {
       setImporting(false);
     }
@@ -185,14 +185,14 @@ export default function ScanPanoramaModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="SCAN / Panorama import"
+      aria-label="Importación SCAN / Panorámica"
     >
       <div className="ds-glass ds-rim flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
           <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">SCAN / Panorama</h2>
+            <h2 className="text-sm font-semibold text-clinical-ink">SCAN / Panorámica</h2>
             <p className="ds-floating-label">
-              Multi-file radiograph import · {mode === 'local' ? 'Local fixture mode' : 'Clinical mode'}
+              Importación de varias radiografías · {mode === 'local' ? 'Modo local de prueba' : 'Modo clínico'}
             </p>
           </div>
           <button
@@ -200,20 +200,20 @@ export default function ScanPanoramaModal({
             onClick={onClose}
             className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
           >
-            Close
+            Cerrar
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
           {!study && (
             <p className="text-xs text-clinical-ink">
-              Select a patient study before importing so images have a study to save into.
+              Seleccione un estudio de paciente antes de importar, para que las imágenes tengan un estudio donde guardarse.
             </p>
           )}
 
           <fieldset className="ds-rim rounded-lg p-3 border border-clinical-rim/30">
             <legend className="px-2 text-[0.65rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Source files
+              Archivos de origen
             </legend>
             <div className="mt-3">
               <button
@@ -222,7 +222,7 @@ export default function ScanPanoramaModal({
                 disabled={!study || importing}
                 className={PRIMARY_CLASSES}
               >
-                {importing ? 'Importing…' : 'Choose radiographs…'}
+                {importing ? 'Importando…' : 'Elegir radiografías…'}
               </button>
               <input
                 ref={fileInputRef}
@@ -231,10 +231,10 @@ export default function ScanPanoramaModal({
                 multiple
                 onChange={handleFiles}
                 className="hidden"
-                aria-label="Select radiographs"
+                aria-label="Seleccionar radiografías"
               />
               <p className="ds-floating-label mt-1 text-[0.6rem] text-clinical-muted">
-                JPEG, PNG, BMP, TIFF or DICOM-converted images. {files.length} selected.
+                Imágenes JPEG, PNG, BMP, TIFF o convertidas de DICOM. {files.length} seleccionadas.
               </p>
               {files.length > 0 && (
                 <div className="mt-2 max-h-40 overflow-y-auto space-y-1">
@@ -251,7 +251,7 @@ export default function ScanPanoramaModal({
                         type="button"
                         onClick={() => removeFile(index)}
                         className="rounded px-1 text-xs text-clinical-muted hover:text-clinical-ink"
-                        aria-label={`Remove ${file.name}`}
+                        aria-label={`Quitar ${file.name}`}
                       >
                         ×
                       </button>
@@ -262,7 +262,7 @@ export default function ScanPanoramaModal({
                     onClick={clear}
                     className="text-[0.6rem] text-clinical-muted underline hover:text-clinical-ink mt-1"
                   >
-                    Clear all
+                    Quitar todo
                   </button>
                 </div>
               )}
@@ -271,12 +271,12 @@ export default function ScanPanoramaModal({
 
           <fieldset className="ds-rim rounded-lg p-3 border border-clinical-rim/30">
             <legend className="px-2 text-[0.65rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Tagging
+              Etiquetado
             </legend>
             <div className="mt-3 space-y-3">
               <div>
                 <label className="ds-floating-label text-[0.65rem] text-clinical-muted block mb-1">
-                  Layout template (sAlignment)
+                  Plantilla de diseño (sAlignment)
                 </label>
                 <select
                   value={sAlignment}
@@ -293,18 +293,18 @@ export default function ScanPanoramaModal({
               </div>
               <div>
                 <label className="ds-floating-label text-[0.65rem] text-clinical-muted block mb-1">
-                  Tooth location bitstring (TLocation)
+                  Cadena de bits de ubicación dental (TLocation)
                 </label>
                 <input
                   type="text"
                   value={tLocationRaw}
                   onChange={event => setTLocationRaw(event.target.value)}
-                  placeholder="e.g. 000000000100000000000000000000000"
+                  placeholder="p. ej. 000000000100000000000000000000000"
                   disabled={importing}
                   className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                 />
                 <p className="ds-floating-label mt-1 text-[0.6rem] text-clinical-muted">
-                  0/1 flags per Universal tooth position; optional.
+                  Marcas 0/1 por posición dental Universal; opcional.
                 </p>
               </div>
             </div>
@@ -317,12 +317,12 @@ export default function ScanPanoramaModal({
               disabled={importing || files.length === 0 || !study}
               className={PRIMARY_CLASSES}
             >
-              {importing ? 'Importing…' : 'Import into study'}
+              {importing ? 'Importando…' : 'Importar al estudio'}
             </button>
           </div>
           {imported > 0 && (
             <p className="ds-floating-label text-xs text-clinical-ink">
-              Imported {imported} of {files.length} image(s); queued in the local outbox.
+              Se importaron {imported} de {files.length} imágenes; en cola en la cola de salida local.
             </p>
           )}
           {message && (
@@ -334,11 +334,11 @@ export default function ScanPanoramaModal({
 
         <div className="border-t border-clinical-rim/30 px-3 py-2 flex items-center justify-between gap-2">
           <p className="ds-floating-label text-xs text-clinical-muted">
-            Each image is written to local Dexie and queued in the outbox — no image bytes leave this
-            browser until sync runs.
+            Cada imagen se escribe en Dexie local y se encola en la cola de salida — ningún byte de imagen
+            sale de este navegador hasta que se ejecute la sincronización.
           </p>
           <button type="button" onClick={onClose} disabled={importing} className={BUTTON_CLASSES}>
-            Done
+            Listo
           </button>
         </div>
       </div>

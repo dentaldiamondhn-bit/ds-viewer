@@ -383,9 +383,9 @@ test('EditorDrawer renders the Draw settings pill only while editorMode is draw'
   has('setDrawStrokeWidth'); // stroke width state
   has('setDrawColor'); // colour swatch state
   has('setDrawHighlighter'); // highlighter toggle state
-  has('Highlighter:'); // labelled toggle
-  has('Squircle'); // shape picker offers every shape
-  has('Triangle');
+  has('Resaltador:'); // labelled toggle
+  has('Rectángulo Redondeado'); // shape picker offers every shape
+  has('Triángulo');
   has('6px'); // width selector offers 1/2/4/6px
 });
 
@@ -613,7 +613,7 @@ test('XrayCanvas Text tool commits labels into annotations.texts', () => {
   has("mode === 'text'"); // pointerdown branch for label placement
   has("if (textDraft && mode !== 'text') return;"); // only non-text tools wait for the draft
   has('setTextDraft('); // draft state
-  has('aria-label="Text label"'); // inline input on the stage
+  has('aria-label="Etiqueta de texto"'); // inline input on the stage
   has("event.key === 'Escape'"); // Esc cancels the draft
   has('commitTextDraft'); // Enter and blur share one commit path
   has('crypto.randomUUID()'); // committed label gets a unique id
@@ -698,13 +698,13 @@ test('EditorDrawer lifts text/ruler selection into XrayCanvas', () => {
 
 test('Text card renders a Placed Labels list with inline edit and delete', () => {
   const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
-  assert.ok(drawer.includes('Placed Labels'));
+  assert.ok(drawer.includes('Etiquetas Colocadas'));
   assert.ok(drawer.includes('max-h-48 overflow-y-auto space-y-1.5'));
-  assert.ok(drawer.includes('No labels yet'));
+  assert.ok(drawer.includes('Aún no hay etiquetas'));
   assert.ok(drawer.includes('style={{ backgroundColor: item.color }}'), 'color dot');
   assert.ok(drawer.includes('{item.fontSize}px'), 'font-size badge');
-  assert.ok(drawer.includes('aria-label={`Edit label ${item.text}`}'));
-  assert.ok(drawer.includes('aria-label={`Delete label ${item.text}`}'));
+  assert.ok(drawer.includes('aria-label={`Editar etiqueta ${item.text}`}'));
+  assert.ok(drawer.includes('aria-label={`Eliminar etiqueta ${item.text}`}'));
   assert.ok(drawer.includes('ring-1 ring-sky-400 bg-sky-500/15'), 'selected row highlight');
   assert.ok(drawer.includes('setEditingTextId(item.id)'));
   assert.ok(drawer.includes('setEditingTextId(null)'), 'Save clears editing');
@@ -716,7 +716,7 @@ test('Text card renders a Placed Labels list with inline edit and delete', () =>
 
 test('Length card has Highlighter toggle and selectable measurement rows', () => {
   const drawer = readFileSync(new URL('../../components/cockpit/EditorDrawer.tsx', import.meta.url), 'utf8');
-  assert.ok(drawer.includes('Highlighter: {'), 'full-width toggle label');
+  assert.ok(drawer.includes('Resaltador: {'), 'full-width toggle label');
   assert.ok(drawer.includes('setRulerHighlighter('), 'toggle calls setRulerHighlighter');
   assert.ok(drawer.includes('aria-pressed={'), 'toggle exposes pressed state');
   // selected-ruler branch: flipping updates that ruler via onChange

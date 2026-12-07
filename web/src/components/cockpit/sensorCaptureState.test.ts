@@ -19,7 +19,7 @@ import {
 test('an aborted capture stays cancelled instead of becoming an error', () => {
   assert.deepEqual(
     captureFailureState({ aborted: true }, new Error('The operation was aborted')),
-    { status: 'idle', message: 'Capture cancelled.' },
+    { status: 'idle', message: 'Captura cancelada.' },
   );
 });
 
@@ -33,13 +33,13 @@ test('a real capture failure still surfaces its error', () => {
 test('capturePrompt uses the direct-readout instruction during immediate capture', () => {
   assert.equal(
     capturePrompt('capturing', 'immediate'),
-    'Reading sensor — fire X-ray exposure now...',
+    'Lectura directa del sensor — dispare la exposición de rayos X ahora...',
   );
   assert.equal(
     capturePrompt('armed', 'auto-trigger'),
-    'Ready — Fire X-Ray',
+    'Listo — Dispare Rayos X',
   );
-  assert.equal(capturePrompt('capturing', 'auto-trigger'), 'Capturing...');
+  assert.equal(capturePrompt('capturing', 'auto-trigger'), 'Capturando...');
 });
 
 test('capture start gate blocks re-entry during an arm handoff', () => {
@@ -100,10 +100,10 @@ test('auto-save requires an enabled toggle, ready status, idle capture and an un
 });
 
 test('status presentation maps armed to green, capturing to amber and saved to emerald', () => {
-  assert.equal(STATUS_PRESENTATION.armed.label, 'Armed — Waiting for X-Ray trigger...');
+  assert.equal(STATUS_PRESENTATION.armed.label, 'Armado — Esperando disparo de rayos X...');
   assert.match(STATUS_PRESENTATION.armed.toneClass, /green/);
   assert.equal(STATUS_PRESENTATION.armed.ariaTone, 'green');
-  assert.equal(STATUS_PRESENTATION.capturing.label, 'Capturing...');
+  assert.equal(STATUS_PRESENTATION.capturing.label, 'Capturando...');
   assert.match(STATUS_PRESENTATION.capturing.toneClass, /amber/);
   assert.equal(STATUS_PRESENTATION.capturing.ariaTone, 'amber');
   assert.match(STATUS_PRESENTATION.saved.toneClass, /emerald/);

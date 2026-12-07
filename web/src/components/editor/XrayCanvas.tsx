@@ -1386,8 +1386,8 @@ export default function XrayCanvas({
           }}
           onBlur={commitTextDraft}
           onPointerDown={(ev) => ev.stopPropagation()}
-          placeholder="Type a label"
-          aria-label="Text label"
+          placeholder="Escriba una etiqueta"
+          aria-label="Etiqueta de texto"
           autoFocus
           className="absolute z-[65] w-44 rounded border border-sky-400/70 bg-black/85 px-1.5 py-1 shadow-2xl text-clinical-ink outline-none focus:ring-2 focus:ring-clinical-accent"
           style={{

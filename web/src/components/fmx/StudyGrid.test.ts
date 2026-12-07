@@ -59,9 +59,9 @@ test('X-ray editor modal is wide three-pane workstation with no footer strip', (
   assert.ok(text.includes('w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20'), 'left pane is photo list');
   assert.ok(text.includes('flex-1 min-w-0 flex flex-col overflow-hidden bg-black'), 'center pane fills center');
   assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is function area');
-  assert.ok(text.includes('Pan'), 'pan mode button present');
-  assert.ok(text.includes('Ruler'), 'ruler mode button present');
-  assert.ok(text.includes('Calibrate'), 'calibrate mode button present');
+  assert.ok(text.includes('Mover'), 'pan mode button present');
+  assert.ok(text.includes('Regla'), 'ruler mode button present');
+  assert.ok(text.includes('Calibrar'), 'calibrate mode button present');
   assert.ok(!text.includes('Preview only — not saved'), 'no footer strip');
 });
 
@@ -117,29 +117,29 @@ test('X-ray editor modal is wide three-pane workstation', () => {
   assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh]'), 'modal is wide');
   assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden'), 'right pane Function Area');
   assert.ok(text.includes('flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2'), 'center canvas fills full height');
-  assert.ok(text.includes('Red'), 'Color Adjust red slider present');
-  assert.ok(text.includes('Green'), 'Color Adjust green slider present');
-  assert.ok(text.includes('Blue'), 'Color Adjust blue slider present');
-  assert.ok(text.includes('Contrast'), 'Bright/Contrast slider present');
+  assert.ok(text.includes('Rojo'), 'Color Adjust red slider present');
+  assert.ok(text.includes('Verde'), 'Color Adjust green slider present');
+  assert.ok(text.includes('Azul'), 'Color Adjust blue slider present');
+  assert.ok(text.includes('Contraste'), 'Bright/Contrast slider present');
   assert.ok(text.includes('Gamma'), 'Gamma slider present');
-  assert.ok(text.includes('Smart contrast'), 'Smart contrast filter present');
-  assert.ok(text.includes('Smart Sharpen'), 'Smart Sharpen filter present');
-  assert.ok(text.includes('Negative'), 'Negative filter present');
-  assert.ok(text.includes('Colorize'), 'Colorize filter present');
-  assert.ok(text.includes('Embossment'), 'Embossment filter present');
-  assert.ok(text.includes('Normalize'), 'Normalize filter present');
-  assert.ok(text.includes('Denoise'), 'Denoise filter present');
-  assert.ok(text.includes('Soft'), 'Soft filter present');
-  assert.ok(text.includes('Saprodontia'), 'Saprodontia diagnosis stamp present');
-  assert.ok(text.includes('Root canal'), 'Root canal diagnosis stamp present');
+  assert.ok(text.includes('Contraste Inteligente'), 'Smart contrast filter present');
+  assert.ok(text.includes('Nitidez Inteligente'), 'Smart Sharpen filter present');
+  assert.ok(text.includes('Negativo'), 'Negative filter present');
+  assert.ok(text.includes('Colorizar'), 'Colorize filter present');
+  assert.ok(text.includes('Relieve'), 'Embossment filter present');
+  assert.ok(text.includes('Normalizar'), 'Normalize filter present');
+  assert.ok(text.includes('Reducir Ruido'), 'Denoise filter present');
+  assert.ok(text.includes('Suavizar'), 'Soft filter present');
+  assert.ok(text.includes('Caries'), 'Saprodontia diagnosis stamp present');
+  assert.ok(text.includes('Conducto Radicular'), 'Root canal diagnosis stamp present');
   assert.ok(text.includes('Periodontal'), 'Periodontal diagnosis stamp present');
-  assert.ok(text.includes('Crown'), 'Crown diagnosis stamp present');
-  assert.ok(text.includes('Diagnosis'), 'Diagnosis stamp present');
-  assert.ok(text.includes('Pan'), 'Pan tool button present');
-  assert.ok(text.includes('Ruler'), 'Ruler tool button present');
-  assert.ok(text.includes('Calibrate'), 'Calibrate tool button present');
-  assert.ok(text.includes('Save'), 'Save button present');
-  assert.ok(text.includes('Reset Filters'), 'Reset filters button present');
+  assert.ok(text.includes('Corona'), 'Crown diagnosis stamp present');
+  assert.ok(text.includes('Diagnóstico'), 'Diagnosis stamp present');
+  assert.ok(text.includes('Mover'), 'Pan tool button present');
+  assert.ok(text.includes('Regla'), 'Ruler tool button present');
+  assert.ok(text.includes('Calibrar'), 'Calibrate tool button present');
+  assert.ok(text.includes('Guardar'), 'Save button present');
+  assert.ok(text.includes('Restablecer Filtros'), 'Reset filters button present');
   assert.ok(text.includes('overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is scrollable');
   assert.ok(!text.includes('Preview only — not saved'), 'no bottom footer strip');
 });
@@ -156,20 +156,20 @@ test('X-ray editor pointer modes are mutually exclusive', () => {
 
 test('X-ray editor compact toolbar groups fit without clipping', () => {
   const text = source('../../components/cockpit/EditorDrawer.tsx');
-  assert.ok(text.includes('Reload'), 'Reload button present');
-  assert.ok(text.includes('Undo'), 'Undo button present');
-  assert.ok(text.includes('Redo'), 'Redo button present');
+  assert.ok(text.includes('Recargar'), 'Reload button present');
+  assert.ok(text.includes('Deshacer'), 'Undo button present');
+  assert.ok(text.includes('Rehacer'), 'Redo button present');
   assert.ok(text.includes('1×1'), 'partition 1×1 option present');
   assert.ok(text.includes('2×1'), 'partition 2×1 option present');
   assert.ok(text.includes('2×2'), 'partition 2×2 option present');
-  assert.ok(text.includes('Mirror'), 'relocation Mirror option present');
-  assert.ok(text.includes('Flip'), 'relocation Flip option present');
-  assert.ok(text.includes('Rotate Left'), 'relocation Rotate Left option present');
-  assert.ok(text.includes('Rotate Right'), 'relocation Rotate Right option present');
-  assert.ok(text.includes('Draw'), 'Draw button present');
-  assert.ok(text.includes('Ruler'), 'Ruler button present');
-  assert.ok(text.includes('Calibrate'), 'Calibrate button present');
-  assert.ok(text.includes('Save'), 'Save button present');
+  assert.ok(text.includes('Espejo'), 'relocation Mirror option present');
+  assert.ok(text.includes('Voltear'), 'relocation Flip option present');
+  assert.ok(text.includes('Girar a la Izquierda'), 'relocation Rotate Left option present');
+  assert.ok(text.includes('Girar a la Derecha'), 'relocation Rotate Right option present');
+  assert.ok(text.includes('Dibujar'), 'Draw button present');
+  assert.ok(text.includes('Regla'), 'Ruler button present');
+  assert.ok(text.includes('Calibrar'), 'Calibrate button present');
+  assert.ok(text.includes('Guardar'), 'Save button present');
 });
 
 test('X-ray editor magnifier loupe hovers without click and never blocks tools', () => {
@@ -188,9 +188,9 @@ test('X-ray editor magnifier loupe hovers without click and never blocks tools',
   // Rate/Area selects moved to EditorDrawer Magnifier card.
   assert.ok(drawer.includes('2.0×'), 'magnifier 2.0× rate present');
   assert.ok(drawer.includes('3.0×'), 'magnifier 3.0× rate present');
-  assert.ok(drawer.includes('Small'), 'magnifier Small area present');
-  assert.ok(drawer.includes('Medium'), 'magnifier Medium area present');
-  assert.ok(drawer.includes('Large'), 'magnifier Large area present');
+  assert.ok(drawer.includes('Pequeña'), 'magnifier Small area present');
+  assert.ok(drawer.includes('Mediana'), 'magnifier Medium area present');
+  assert.ok(drawer.includes('Grande'), 'magnifier Large area present');
   // The inline Rate/Area selects were removed from the top toolbar row (they're in the Magnifier card now).
   assert.ok(!canvas.includes('<option value={2}>2.0×</option>'), 'toolbar row has no magnifier selects');
 });
@@ -249,12 +249,12 @@ test('Length ruler panel floats in the left margin during ruler and calibrate mo
   assert.ok(drawer.includes('rounded-xl'), 'panel uses rounded-xl corners');
   assert.ok(drawer.includes('flex flex-col gap-2'), 'card uses vertical layout');
   // Header, calibration readout and mode-aware hint.
-  assert.ok(drawer.includes('title="Length"'), 'Length title present');
+  assert.ok(drawer.includes('title="Longitud"'), 'Length title present');
   assert.ok(drawer.includes('setEditorMode(\'pan\')'), 'close button returns to pan mode');
-  assert.ok(drawer.includes('Rate:'), 'live calibration readout present');
+  assert.ok(drawer.includes('Tasa:'), 'live calibration readout present');
   assert.ok(drawer.includes('mm/px'), 'rate unit present');
-  assert.ok(drawer.includes('Drag on radiograph to measure'), 'ruler tip present');
-  assert.ok(drawer.includes('Drag known reference length'), 'calibrate tip present');
+  assert.ok(drawer.includes('Arrastre sobre la radiografía para medir'), 'ruler tip present');
+  assert.ok(drawer.includes('Arrastre la longitud de referencia conocida'), 'calibrate tip present');
   // Ruler line style controls for new measurements.
   assert.ok(drawer.includes('setRulerStrokeWidth'), 'ruler width control state');
   assert.ok(drawer.includes('setRulerColor'), 'ruler colour control state');
@@ -269,9 +269,9 @@ test('Length ruler panel floats in the left margin during ruler and calibrate mo
     drawer.includes('`${2 * i}--${2 * i + 1}`'),
     'each row is labelled with its endpoint index pair',
   );
-  assert.ok(drawer.includes('Total Length'), 'each row shows its total length');
-  assert.ok(drawer.includes('No measurements yet'), 'empty state present');
-  assert.ok(drawer.includes('Clear Rulers'), 'Clear Rulers button present');
+  assert.ok(drawer.includes('Longitud Total'), 'each row shows its total length');
+  assert.ok(drawer.includes('Aún no hay mediciones'), 'empty state present');
+  assert.ok(drawer.includes('Borrar Reglas'), 'Clear Rulers button present');
   assert.ok(drawer.includes('rulerLines.filter'), 'single measurements can be deleted');
 });
 
@@ -302,10 +302,10 @@ test('loupe, close buttons and strict one-tool-at-a-time exclusivity', () => {
   const drawer = source('../../components/cockpit/EditorDrawer.tsx');
   const canvas = source('../../components/editor/XrayCanvas.tsx');
   // × close buttons on both floating cards (rendered via DraggableFloatingCard).
-  assert.ok(drawer.includes('title="Draw"'), 'Draw card has a header title');
-  assert.ok(drawer.includes('Close ${title} settings'), 'Draw card close button uses template literal');
-  assert.ok(drawer.includes('title="Magnifier"'), 'Magnifier card has a header title in EditorDrawer');
-  assert.ok(drawer.includes('Close ${title} settings'), 'Magnifier card close button uses template literal');
+  assert.ok(drawer.includes('title="Dibujar"'), 'Draw card has a header title');
+  assert.ok(drawer.includes('Cerrar configuración de ${title}'), 'Draw card close button uses template literal');
+  assert.ok(drawer.includes('title="Lupa"'), 'Magnifier card has a header title in EditorDrawer');
+  assert.ok(drawer.includes('Cerrar configuración de ${title}'), 'Magnifier card close button uses template literal');
   assert.ok(drawer.includes('onMagnifierToggle'), '× turns the loupe off (back to pan)');
   // Re-click toggles the active tool off.
   assert.ok(
@@ -351,7 +351,7 @@ test('toolbar groups: Loupe sits with the pointer tools and - 100% + zoom works'
     "selectTool('draw')",
     "selectTool('ruler')",
     "selectTool('calibrate')",
-    'Annotations cleared.',
+    'Anotaciones borradas.',
   ].map(marker => groupE.indexOf(marker));
   assert.ok(markers.every(idx => idx >= 0), 'every pointer-tool button present in group E');
   for (let i = 1; i < markers.length; i++) {
@@ -453,7 +453,7 @@ test('Photo List shows the exact cockpit mount order with 1-based slot numbers',
   assert.ok(drawer.includes('sortedImages.map('), 'renders the sorted order');
   assert.ok(!drawer.includes('studyImages.map('), 'the unsorted studyImages no longer drives the list');
   assert.ok(
-    drawer.includes('aria-label={`Slot ${slotIndex + 1}`}'),
+    drawer.includes('aria-label={`Ranura ${slotIndex + 1}`}'),
     'slot labels are 1-based indexes into the mount order',
   );
   assert.ok(
@@ -495,16 +495,16 @@ test('Text tool: mode, Group E order, settings card and canvas wiring', () => {
     "selectTool('text')",
     "selectTool('ruler')",
     "selectTool('calibrate')",
-    'Annotations cleared.',
+    'Anotaciones borradas.',
   ].map(marker => groupE.indexOf(marker));
   assert.ok(order.every(idx => idx >= 0), 'every pointer tool incl. Text sits in group E');
   for (let i = 1; i < order.length; i++) {
     assert.ok(order[i] > order[i - 1], 'Pan | Loupe | Draw | Text | Ruler | Calibrate | Clear order');
   }
   // Floating Text settings card, styled like the Draw palette (now draggable via DraggableFloatingCard).
-  assert.ok(drawer.includes('title="Text"'), 'Text card has a header title');
-  assert.ok(drawer.includes('Close ${title} settings'), 'Text card close button uses template literal');
-  assert.ok(drawer.includes('aria-label="Text tool settings"'), 'Text card is labelled');
+  assert.ok(drawer.includes('title="Texto"'), 'Text card has a header title');
+  assert.ok(drawer.includes('Cerrar configuración de ${title}'), 'Text card close button uses template literal');
+  assert.ok(drawer.includes('aria-label="Configuración de la herramienta Texto"'), 'Text card is labelled');
   assert.ok(drawer.includes('DraggableFloatingCard'), 'Text card wrapped in draggable wrapper');
   assert.ok(drawer.includes("isOpen={editorMode === 'text'}"), 'Text card controlled by mode');
   assert.ok(drawer.includes('[12, 16, 20, 28]'), 'font sizes 12 / 16 / 20 / 28');
@@ -517,7 +517,7 @@ test('Text tool: mode, Group E order, settings card and canvas wiring', () => {
   // XrayCanvas: draft input -> annotations.texts, rendered WYSIWYG on the overlay.
   assert.ok(canvas.includes("'diagnosis' | 'text'"), 'XrayCanvas mode union gains text');
   assert.ok(canvas.includes('commitTextDraft'), 'Enter / blur share one commit path');
-  assert.ok(canvas.includes('aria-label="Text label"'), 'inline input anchored on the stage');
+  assert.ok(canvas.includes('aria-label="Etiqueta de texto"'), 'inline input anchored on the stage');
   assert.ok(canvas.includes('texts: ['), 'commits into annotations.texts');
   assert.ok(canvas.includes('fillText(label.text'), 'labels render on the overlay');
   assert.ok(canvas.includes('annotations.texts ?? []'), 'legacy records without texts read as empty');
@@ -551,7 +551,7 @@ test('Partition and Relocation are icon dropdowns wired to flips through XrayCan
   ]) {
     assert.ok(drawer.includes(`data-icon="${icon}"`), `${icon} menu entry carries data-icon`);
   }
-  assert.ok(drawer.includes('Relocation ▾'), 'relocation trigger keeps its label + caret');
+  assert.ok(drawer.includes('Reubicación ▾'), 'relocation trigger keeps its label + caret');
   // Mirror / Flip toggle the view flips, each preceded by a history push.
   assert.ok(drawer.includes('setFlipH(value => !value)'), 'Mirror toggles flipH');
   assert.ok(drawer.includes('setFlipV(value => !value)'), 'Flip toggles flipV');
@@ -579,9 +579,9 @@ test('Text card drops a centered label on Add Text / Enter', () => {
   const drawer = source('../../components/cockpit/EditorDrawer.tsx');
   const canvas = source('../../components/editor/XrayCanvas.tsx');
   // Direct input path inside the floating Text card.
-  assert.ok(drawer.includes('placeholder="Type label..."'), 'compact input in the Text card');
+  assert.ok(drawer.includes('placeholder="Escriba una etiqueta..."'), 'compact input in the Text card');
   assert.ok(drawer.includes('onClick={addCenteredText}'), 'Add Text button wired to one helper');
-  assert.ok(drawer.includes('Add Text'), 'Add Text button label');
+  assert.ok(drawer.includes('Agregar Texto'), 'Add Text button label');
   assert.ok(drawer.includes("key === 'Enter'"), 'Enter in the input adds the label too');
   assert.ok(drawer.includes('setCenterTextRequest('), 'requests a centered commit');
   assert.ok(drawer.includes('centerTextRequest={centerTextRequest}'), 'request flows into XrayCanvas');
@@ -644,7 +644,7 @@ test('Partition splits the stage into real panes with drag-and-drop from the Pho
   );
   // Inactive panes are static previews; only the active pane runs XrayCanvas.
   assert.ok(drawer.includes('h-full w-full object-contain'), 'inactive panes render their radiograph');
-  assert.ok(drawer.includes('Drop radiograph'), 'empty slots are black drop zones');
+  assert.ok(drawer.includes('Suelte la radiografía'), 'empty slots are black drop zones');
 });
 
 test('Partition and Relocation menus close on outside pointerdown and Escape', () => {
@@ -697,8 +697,8 @@ test('Magnifier × close button dismisses the loupe without dragging the stage',
   // The floating Magnifier card now renders in EditorDrawer via DraggableFloatingCard;
   // the × must stop the stage pointerdown and toggle the loupe off.
   // DraggableFloatingCard uses template literal for aria-label: Close ${title} settings
-  assert.ok(drawer.includes('Close ${title} settings'), 'Magnifier card close button uses template literal');
-  const idx = drawer.indexOf('Close ${title} settings');
+  assert.ok(drawer.includes('Cerrar configuración de ${title}'), 'Magnifier card close button uses template literal');
+  const idx = drawer.indexOf('Cerrar configuración de ${title}');
   assert.ok(idx >= 0, 'Magnifier card has an upper-right ×');
   const block = drawer.slice(Math.max(0, idx - 500), idx + 500);
   assert.ok(block.includes('type="button"'), '× is type="button"');

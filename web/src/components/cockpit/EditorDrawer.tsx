@@ -12,20 +12,20 @@ import type { CockpitMode } from './Toolbar.actions.ts';
 
 /** Compact option tables for the floating Draw settings pill. */
 const DRAW_SHAPES: { value: DrawingShape; label: string }[] = [
-  { value: 'freehand', label: 'Freehand' },
-  { value: 'circle', label: 'Circle' },
-  { value: 'square', label: 'Square' },
-  { value: 'squircle', label: 'Squircle' },
-  { value: 'triangle', label: 'Triangle' },
-  { value: 'arrow', label: 'Arrow' },
+  { value: 'freehand', label: 'Mano Alzada' },
+  { value: 'circle', label: 'Círculo' },
+  { value: 'square', label: 'Cuadrado' },
+  { value: 'squircle', label: 'Rectángulo Redondeado' },
+  { value: 'triangle', label: 'Triángulo' },
+  { value: 'arrow', label: 'Flecha' },
 ];
 const DRAW_WIDTHS = ['1px', '2px', '4px', '6px'] as const;
 const DRAW_COLORS: { value: string; label: string }[] = [
-  { value: '#38bdf8', label: 'Sky Blue' },
-  { value: '#fbbf24', label: 'Amber' },
-  { value: '#f87171', label: 'Red' },
-  { value: '#34d399', label: 'Emerald' },
-  { value: '#ffffff', label: 'White' },
+  { value: '#38bdf8', label: 'Azul Cielo' },
+  { value: '#fbbf24', label: 'Ámbar' },
+  { value: '#f87171', label: 'Rojo' },
+  { value: '#34d399', label: 'Esmeralda' },
+  { value: '#ffffff', label: 'Blanco' },
 ];
 /** Quick-jump zoom percentages offered by the toolbar preset dropdown. */
 const ZOOM_PRESETS = [50, 75, 100, 150, 200];
@@ -230,7 +230,7 @@ function DraggableFloatingCard({
           type="button"
           onPointerDown={e => e.stopPropagation()}
           onClick={onClose}
-          aria-label={`Close ${title} settings`}
+          aria-label={`Cerrar configuración de ${title}`}
           className="rounded px-1.5 text-[0.75rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink">
           ×
         </button>
@@ -411,10 +411,10 @@ export default function EditorDrawer({
     try {
       if (mode === 'local') await saveImageAnnotations(db, activeImage.imageId, next);
       else await queueAnnotationSave(db, activeImage.imageId, next);
-      setMessage(mode === 'local' ? 'Saved to this device.' : 'Saved offline; queued for sync.');
+      setMessage(mode === 'local' ? 'Guardado en este dispositivo.' : 'Guardado sin conexión; en cola para sincronizar.');
       onSaved?.(next, activeImage.imageId);
     } catch (cause) {
-      setMessage(`Could not save annotations — ${cause instanceof Error ? cause.message : 'unknown error'}.`);
+      setMessage(`No se pudieron guardar las anotaciones — ${cause instanceof Error ? cause.message : 'error desconocido'}.`);
     }
   }
 
@@ -644,19 +644,19 @@ export default function EditorDrawer({
     switch (action) {
       case 'mirror':
         setFlipH(value => !value);
-        setMessage('Mirrored horizontally.');
+        setMessage('Espejado horizontalmente.');
         break;
       case 'flip':
         setFlipV(value => !value);
-        setMessage('Flipped vertically.');
+        setMessage('Volteado verticalmente.');
         break;
       case 'rotate-left':
         setTurns(t => (t + 3) % 4);
-        setMessage('Rotated left 90°.');
+        setMessage('Girado 90° a la izquierda.');
         break;
       case 'rotate-right':
         setTurns(t => (t + 1) % 4);
-        setMessage('Rotated right 90°.');
+        setMessage('Girado 90° a la derecha.');
         break;
     }
   }
@@ -667,7 +667,7 @@ export default function EditorDrawer({
   function addCenteredText() {
     const value = textCardValue.trim();
     if (!value) {
-      setMessage('Type a label first.');
+      setMessage('Escriba una etiqueta primero.');
       return;
     }
     setCenterTextRequest({
@@ -677,7 +677,7 @@ export default function EditorDrawer({
       nonce: crypto.randomUUID(),
     });
     setTextCardValue('');
-    setMessage('Text label added.');
+    setMessage('Etiqueta de texto agregada.');
   }
 
   /** Split the stage into 1 / 2 / 4 panes. Pane 0 keeps the active
@@ -692,7 +692,7 @@ export default function EditorDrawer({
     setActivePaneIndex(0);
     setPartitionView(view);
     setPartitionOpen(false);
-    setMessage(`Partition view ${view}.`);
+    setMessage(`Vista de partición ${view}.`);
   }
 
   /** CSS grid shape for the current partition view (1 cell / 2 / 4). */
@@ -708,28 +708,28 @@ export default function EditorDrawer({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label={`X-ray editor: ${activeImage.imageId}`}>
+      aria-label={`Editor de rayos X: ${activeImage.imageId}`}>
       <div
         className="ds-glass ds-rim w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh] flex flex-col overflow-hidden">
         <div className="flex flex-nowrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3 h-9 shrink-0">
           <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">X-ray editor</h2>
+            <h2 className="text-sm font-semibold text-clinical-ink">Editor de Rayos X</h2>
             <p className="ds-floating-label">
-              {activeImage.imageId} · {readOnly ? 'Preview only' : mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}
+              {activeImage.imageId} · {readOnly ? 'Solo vista previa' : mode === 'local' ? 'Modo local de prueba' : 'Estación sincronizada'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent">
-            Close
+            Cerrar
           </button>
         </div>
 
         <div className="flex flex-1 min-w-0 overflow-hidden">
           {/* Left pane — Photo List */}
           <div className="w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20 ds-rim border border-white/10 p-2">
-            <p className="text-xs font-semibold text-clinical-muted mb-2 px-2">Photo List</p>
+            <p className="text-xs font-semibold text-clinical-muted mb-2 px-2">Lista de Fotos</p>
             <div className="space-y-1">
               {sortedImages.map((img: ClinicImage, slotIndex: number) => {
                 const isActive = img.imageId === activeImageId;
@@ -741,7 +741,7 @@ export default function EditorDrawer({
                     draggable
                     onDragStart={event => event.dataTransfer.setData('text/plain', img.imageId)}
                     onClick={() => switchImage(img)}
-                    aria-label={`Slot ${slotIndex + 1}`}
+                    aria-label={`Ranura ${slotIndex + 1}`}
                     aria-pressed={isActive}
                     className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 outline-none transition ${
                       isActive
@@ -751,7 +751,7 @@ export default function EditorDrawer({
                     {img.publicUrl && (
                       <img
                         src={img.publicUrl}
-                        alt={`Slot ${slotIndex + 1} thumbnail`}
+                        alt={`Miniatura de la ranura ${slotIndex + 1}`}
                         draggable={false}
                         className="aspect-square w-full rounded-lg bg-black object-contain"
                       />
@@ -799,9 +799,9 @@ export default function EditorDrawer({
                       texts: [],
                       mmPerPixel: null,
                     });
-                    setMessage('Reloaded.');
+                    setMessage('Recargado.');
                   }}
-                  aria-label="Reload"
+                  aria-label="Recargar"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   ↻
                 </button>
@@ -809,7 +809,7 @@ export default function EditorDrawer({
                   type="button"
                   onClick={undo}
                   disabled={(history[activeImageId]?.past.length ?? 0) === 0}
-                  aria-label="Undo"
+                  aria-label="Deshacer"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
                   ↶
                 </button>
@@ -817,7 +817,7 @@ export default function EditorDrawer({
                   type="button"
                   onClick={redo}
                   disabled={(history[activeImageId]?.future.length ?? 0) === 0}
-                  aria-label="Redo"
+                  aria-label="Rehacer"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
                   ↷
                 </button>
@@ -828,7 +828,7 @@ export default function EditorDrawer({
               <div
                 ref={partitionDropdownRef}
                 className="ds-rim relative inline-flex items-center gap-1 rounded-lg border border-white/10 px-1 py-1">
-                <label className="text-[0.65rem] text-clinical-muted">Partition</label>
+                <label className="text-[0.65rem] text-clinical-muted">Partición</label>
                 <button
                   type="button"
                   onClick={() => {
@@ -837,7 +837,7 @@ export default function EditorDrawer({
                   }}
                   aria-haspopup="listbox"
                   aria-expanded={partitionOpen}
-                  aria-label="Partition view"
+                  aria-label="Vista de partición"
                   data-icon={`partition-${partitionView}`}
                   className="flex items-center gap-1 rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-1 focus-visible:ring-clinical-accent">
                   <DropdownIcon name={`partition-${partitionView}`} />
@@ -847,7 +847,7 @@ export default function EditorDrawer({
                 {partitionOpen && (
                   <ul
                     role="listbox"
-                    aria-label="Partition views"
+                    aria-label="Vistas de partición"
                     className="absolute left-0 top-full z-[70] mt-1 w-28 rounded-lg border border-white/20 bg-black/90 p-1 shadow-2xl backdrop-blur-sm">
                     <li>
                       <button
@@ -902,16 +902,16 @@ export default function EditorDrawer({
                   }}
                   aria-haspopup="listbox"
                   aria-expanded={relocationOpen}
-                  aria-label="Relocation"
+                  aria-label="Reubicación"
                   data-icon="relocation"
                   className="flex items-center gap-1 rounded border border-white/20 bg-black/60 px-1.5 py-0.5 text-[0.65rem] text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-1 focus-visible:ring-clinical-accent">
                   <DropdownIcon name="relocation" />
-                  Relocation ▾
+                  Reubicación ▾
                 </button>
                 {relocationOpen && (
                   <ul
                     role="listbox"
-                    aria-label="Relocation actions"
+                    aria-label="Acciones de reubicación"
                     className="absolute left-0 top-full z-[70] mt-1 w-32 rounded-lg border border-white/20 bg-black/90 p-1 shadow-2xl backdrop-blur-sm">
                     <li>
                       <button
@@ -922,7 +922,7 @@ export default function EditorDrawer({
                         onClick={() => runRelocation('mirror')}
                         className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
                         <DropdownIcon name="mirror" />
-                        Mirror
+                        Espejo
                       </button>
                     </li>
                     <li>
@@ -934,7 +934,7 @@ export default function EditorDrawer({
                         onClick={() => runRelocation('flip')}
                         className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
                         <DropdownIcon name="flip" />
-                        Flip
+                        Voltear
                       </button>
                     </li>
                     <li>
@@ -946,7 +946,7 @@ export default function EditorDrawer({
                         onClick={() => runRelocation('rotate-left')}
                         className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
                         <DropdownIcon name="rotate-left" />
-                        Rotate Left
+                        Girar a la Izquierda
                       </button>
                     </li>
                     <li>
@@ -958,7 +958,7 @@ export default function EditorDrawer({
                         onClick={() => runRelocation('rotate-right')}
                         className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
                         <DropdownIcon name="rotate-right" />
-                        Rotate Right
+                        Girar a la Derecha
                       </button>
                     </li>
                   </ul>
@@ -970,14 +970,14 @@ export default function EditorDrawer({
                 <button
                   type="button"
                   onClick={() => setZoom(value => Math.max(0.5, Math.round(value * 75) / 100))}
-                  aria-label="Zoom out"
+                  aria-label="Alejar"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   −
                 </button>
                 <select
                   value={Math.round(zoom * 100)}
                   onChange={event => setZoom(Number(event.target.value) / 100)}
-                  aria-label="Zoom preset"
+                  aria-label="Zoom predefinido"
                   className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
                   <option value={50}>50%</option>
                   <option value={75}>75%</option>
@@ -991,7 +991,7 @@ export default function EditorDrawer({
                 <button
                   type="button"
                   onClick={() => setZoom(value => Math.min(6, Math.round(value * 125) / 100))}
-                  aria-label="Zoom in"
+                  aria-label="Acercar"
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   +
                 </button>
@@ -1002,73 +1002,73 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => selectTool('pan')}
                   aria-pressed={editorMode === 'pan'}
-                  aria-label="Pan mode"
+                  aria-label="Modo Mover"
                   className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
                     editorMode === 'pan'
                       ? 'bg-clinical-accent/20 text-clinical-ink'
                       : 'text-clinical-muted hover:text-clinical-ink'
                   }`}>
-                  Pan
+                  Mover
                 </button>
                 <button
                   type="button"
                   onClick={() => toggleMagnifier()}
                   aria-pressed={magnifierActive}
-                  aria-label="Magnifier loupe"
+                  aria-label="Lupa de aumento"
                   className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
                     magnifierActive
                       ? 'bg-clinical-accent/20 text-clinical-ink'
                       : 'text-clinical-muted hover:text-clinical-ink'
                   }`}>
-                  Loupe
+                  Lupa
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('draw')}
                   aria-pressed={editorMode === 'draw'}
-                  aria-label="Draw mode"
+                  aria-label="Modo Dibujar"
                   className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
                     editorMode === 'draw'
                       ? 'bg-clinical-accent/20 text-clinical-ink'
                       : 'text-clinical-muted hover:text-clinical-ink'
                   }`}>
-                  Draw
+                  Dibujar
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('text')}
                   aria-pressed={editorMode === 'text'}
-                  aria-label="Text mode"
+                  aria-label="Modo Texto"
                   className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
                     editorMode === 'text'
                       ? 'bg-clinical-accent/20 text-clinical-ink'
                       : 'text-clinical-muted hover:text-clinical-ink'
                   }`}>
-                  Text
+                  Texto
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('ruler')}
                   aria-pressed={editorMode === 'ruler'}
-                  aria-label="Ruler mode"
+                  aria-label="Modo Regla"
                   className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
                     editorMode === 'ruler'
                       ? 'bg-clinical-accent/20 text-clinical-ink'
                       : 'text-clinical-muted hover:text-clinical-ink'
                   }`}>
-                  Ruler
+                  Regla
                 </button>
                 <button
                   type="button"
                   onClick={() => selectTool('calibrate')}
                   aria-pressed={editorMode === 'calibrate'}
-                  aria-label="Calibrate"
+                  aria-label="Calibrar"
                   className={`rounded px-2 py-1 text-[0.7rem] font-medium outline-none transition ${
                     editorMode === 'calibrate'
                       ? 'bg-clinical-accent/20 text-clinical-ink'
                       : 'text-clinical-muted hover:text-clinical-ink'
                   }`}>
-                  Calibrate
+                  Calibrar
                 </button>
                 <button
                   type="button"
@@ -1081,10 +1081,10 @@ export default function EditorDrawer({
                       texts: [],
                       mmPerPixel: null,
                     });
-                    setMessage('Annotations cleared.');
+                    setMessage('Anotaciones borradas.');
                   }}
                   className="rounded px-2 py-1 text-[0.7rem] text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50">
-                  Clear
+                  Borrar
                 </button>
               </div>
 
@@ -1094,10 +1094,10 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => {
                     onChange({ ...annotations, presets: [] });
-                    setMessage('Saved.');
+                    setMessage('Guardado.');
                   }}
                   className="rounded px-2 py-1 text-[0.7rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Save
+                  Guardar
                 </button>
               </div>
             </div>
@@ -1239,20 +1239,20 @@ export default function EditorDrawer({
                 onRotateRight={() => {}}
                 onSave={() => {}}
                 onPartitionChange={view => {
-                  setMessage(`Partition view ${view}.`);
+                  setMessage(`Vista de partición ${view}.`);
                 }}
                 sensorFrame={undefined}
               />
                       ) : paneImage && paneImage.publicUrl ? (
                         <img
                           src={paneImage.publicUrl}
-                          alt={`Pane ${paneIndex + 1} radiograph`}
+                          alt={`Radiografía del panel ${paneIndex + 1}`}
                           draggable={false}
                           className="h-full w-full object-contain"
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center rounded-lg border border-dashed border-white/15 text-[0.65rem] text-clinical-muted">
-                          Drop radiograph
+                          Suelte la radiografía
                         </div>
                       )}
                     </div>
@@ -1268,7 +1268,7 @@ export default function EditorDrawer({
                   setMagnifierActive(false);
                   setCardPositions(prev => ({ ...prev, magnifier: { x: 12, y: 12 } }));
                 }}
-                title="Magnifier"
+                title="Lupa"
                 initialPos={{ x: 12, y: 12 }}
                 cardPositions={cardPositions}
                 setCardPositions={setCardPositions}
@@ -1285,9 +1285,9 @@ export default function EditorDrawer({
                     value={magnifierArea}
                     onChange={e => setMagnifierArea(e.target.value as 'small' | 'medium' | 'large')}
                     className="rounded text-[0.65rem] text-clinical-ink outline-none border border-white/20 bg-black/60 focus:ring-1 focus:ring-clinical-accent">
-                    <option value="small">Small</option>
-                    <option value="medium">Medium</option>
-                    <option value="large">Large</option>
+                    <option value="small">Pequeña</option>
+                    <option value="medium">Mediana</option>
+                    <option value="large">Grande</option>
                   </select>
                 </div>
               </DraggableFloatingCard>
@@ -1300,16 +1300,16 @@ export default function EditorDrawer({
                   setEditorMode('pan');
                   setCardPositions(prev => ({ ...prev, draw: { x: 12, y: 12 } }));
                 }}
-                title="Draw"
+                title="Dibujar"
                 initialPos={{ x: 12, y: 12 }}
                 cardPositions={cardPositions}
                 setCardPositions={setCardPositions}
                 stageContainerRef={stageContainerRef}>
-                <div aria-label="Draw tool settings">
+                <div aria-label="Configuración de la herramienta Dibujar">
 
                   {/* Shape — compact 2-column grid */}
                   <div className="space-y-1">
-                    <span className="text-[0.6rem] font-medium text-clinical-muted">Shape</span>
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Forma</span>
                     <div className="grid grid-cols-2 gap-1">
                       {DRAW_SHAPES.map(shape => (
                         <button
@@ -1317,7 +1317,7 @@ export default function EditorDrawer({
                           type="button"
                           onClick={() => setDrawShape(shape.value)}
                           aria-pressed={drawShape === shape.value}
-                          aria-label={`${shape.label} shape`}
+                          aria-label={`Forma ${shape.label}`}
                           className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
                             drawShape === shape.value
                               ? 'bg-clinical-accent/20 text-clinical-ink'
@@ -1331,7 +1331,7 @@ export default function EditorDrawer({
 
                   {/* Width — compact 4-button row */}
                   <div className="space-y-1">
-                    <span className="text-[0.6rem] font-medium text-clinical-muted">Width</span>
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Ancho</span>
                     <div className="grid grid-cols-4 gap-1">
                       {DRAW_WIDTHS.map(width => (
                         <button
@@ -1339,7 +1339,7 @@ export default function EditorDrawer({
                           type="button"
                           onClick={() => setDrawStrokeWidth(Number.parseInt(width, 10))}
                           aria-pressed={drawStrokeWidth === Number.parseInt(width, 10)}
-                          aria-label={`Stroke width ${width}`}
+                          aria-label={`Grosor del trazo ${width}`}
                           className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
                             drawStrokeWidth === Number.parseInt(width, 10)
                               ? 'bg-clinical-accent/20 text-clinical-ink'
@@ -1361,7 +1361,7 @@ export default function EditorDrawer({
                         ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
                         : 'border-white/20 text-clinical-muted hover:text-clinical-ink'
                     }`}>
-                    Highlighter: {drawHighlighter ? 'On' : 'Off'}
+                    Resaltador: {drawHighlighter ? 'Sí' : 'No'}
                   </button>
 
                   {/* Colour — compact horizontal swatch row */}
@@ -1374,7 +1374,7 @@ export default function EditorDrawer({
                           type="button"
                           onClick={() => setDrawColor(swatch.value)}
                           aria-pressed={drawColor === swatch.value}
-                          aria-label={`Stroke color ${swatch.label}`}
+                          aria-label={`Color del trazo ${swatch.label}`}
                           title={swatch.label}
                           className={`h-3.5 w-3.5 rounded-full border transition ${
                             drawColor === swatch.value
@@ -1396,12 +1396,12 @@ export default function EditorDrawer({
                   setEditorMode('pan');
                   setCardPositions(prev => ({ ...prev, text: { x: 12, y: 12 } }));
                 }}
-                title="Text"
+                title="Texto"
                 initialPos={{ x: 12, y: 12 }}
                 cardPositions={cardPositions}
                 setCardPositions={setCardPositions}
                 stageContainerRef={stageContainerRef}>
-                <div aria-label="Text tool settings">
+                <div aria-label="Configuración de la herramienta Texto">
 
                   {/* Direct input — type a label, Add Text (or Enter) drops
                       it at the radiograph center with the chosen size and
@@ -1417,15 +1417,15 @@ export default function EditorDrawer({
                           addCenteredText();
                         }
                       }}
-                      placeholder="Type label..."
-                      aria-label="New text label"
+                      placeholder="Escriba una etiqueta..."
+                      aria-label="Nueva etiqueta de texto"
                       className="w-full rounded border border-white/20 bg-black/60 px-1.5 py-1 text-[0.65rem] text-clinical-ink outline-none focus:ring-1 focus:ring-clinical-accent"
                     />
                     <button
                       type="button"
                       onClick={addCenteredText}
                       className="w-full rounded border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-[0.65rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                      Add Text
+                      Agregar Texto
                     </button>
                   </div>
 
@@ -1433,7 +1433,7 @@ export default function EditorDrawer({
                       When a label is selected/editing, buttons update that label live;
                       otherwise they set the default for new labels. */}
                   <div className="space-y-1">
-                    <span className="text-[0.6rem] font-medium text-clinical-muted">Size</span>
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Tamaño</span>
                     <div className="grid grid-cols-4 gap-1">
                       {[12, 16, 20, 28].map(size => (
                         <button
@@ -1456,7 +1456,7 @@ export default function EditorDrawer({
                               ? annotations.texts.find(t => t.id === (editingTextId ?? selectedTextId))?.fontSize === size
                               : textFontSize === size
                           }
-                          aria-label={`Font size ${size}`}
+                          aria-label={`Tamaño de fuente ${size}`}
                           className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
                             (editingTextId ?? selectedTextId)
                               ? annotations.texts.find(t => t.id === (editingTextId ?? selectedTextId))?.fontSize === size
@@ -1499,7 +1499,7 @@ export default function EditorDrawer({
                               ? annotations.texts.find(t => t.id === (editingTextId ?? selectedTextId))?.color === swatch.value
                               : textColor === swatch.value
                           }
-                          aria-label={`Text color ${swatch.label}`}
+                          aria-label={`Color del texto ${swatch.label}`}
                           title={swatch.label}
                           className={`h-3.5 w-3.5 rounded-full border transition ${
                             (editingTextId ?? selectedTextId)
@@ -1517,9 +1517,9 @@ export default function EditorDrawer({
 
                   {/* Placed Labels — scrollable list with inline edit & delete */}
                   <div className="space-y-1">
-                    <span className="text-[0.6rem] font-medium text-clinical-muted">Placed Labels</span>
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Etiquetas Colocadas</span>
                     {(annotations.texts ?? []).length === 0 ? (
-                      <p className="text-[0.6rem] italic text-clinical-muted">No labels yet</p>
+                      <p className="text-[0.6rem] italic text-clinical-muted">Aún no hay etiquetas</p>
                     ) : (
                       <div className="max-h-48 overflow-y-auto space-y-1.5">
                         {annotations.texts.map(item => {
@@ -1592,7 +1592,7 @@ export default function EditorDrawer({
                                       setEditingTextDraft('');
                                     }}
                                     className="w-full rounded border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-0.5 text-[0.6rem] font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/20">
-                                    Save
+                                    Guardar
                                   </button>
                                 </div>
                               ) : (
@@ -1614,9 +1614,9 @@ export default function EditorDrawer({
                                         setEditingTextDraft(item.text);
                                         setEditingTextId(item.id);
                                       }}
-                                      aria-label={`Edit label ${item.text}`}
+                                      aria-label={`Editar etiqueta ${item.text}`}
                                       className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-clinical-ink"
-                                      title="Edit">
+                                      title="Editar">
                                       ✎
                                     </button>
                                     <button
@@ -1633,9 +1633,9 @@ export default function EditorDrawer({
                                             setEditingTextDraft('');
                                           }
                                       }}
-                                      aria-label={`Delete label ${item.text}`}
+                                      aria-label={`Eliminar etiqueta ${item.text}`}
                                       className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400"
-                                      title="Delete">
+                                      title="Eliminar">
                                       ×
                                     </button>
                                   </div>
@@ -1658,28 +1658,28 @@ export default function EditorDrawer({
                   setEditorMode('pan');
                   setCardPositions(prev => ({ ...prev, length: { x: 12, y: 12 } }));
                 }}
-                title="Length"
+                title="Longitud"
                 initialPos={{ x: 12, y: 12 }}
                 cardPositions={cardPositions}
                 setCardPositions={setCardPositions}
                 stageContainerRef={stageContainerRef}>
-                <div aria-label="Length ruler measurements">
+                <div aria-label="Mediciones de la regla de longitud">
 
                   {/* Calibration readout + mode-aware tip */}
                   <div className="space-y-0.5 text-[0.6rem] text-clinical-muted">
                     <div className="ds-rim rounded border border-white/10 bg-black/40 px-1.5 py-1 font-mono text-clinical-ink">
-                      Rate: {(annotations.mmPerPixel ?? 0.020).toFixed(6)} mm/px
+                      Tasa: {(annotations.mmPerPixel ?? 0.020).toFixed(6)} mm/px
                     </div>
                     <p>
                       {editorMode === 'calibrate'
-                        ? 'Drag known reference length'
-                        : 'Drag on radiograph to measure'}
+                        ? 'Arrastre la longitud de referencia conocida'
+                        : 'Arrastre sobre la radiografía para medir'}
                     </p>
                   </div>
 
                   {/* Ruler line style — applies to NEW measurements only */}
                   <div className="space-y-1">
-                    <span className="text-[0.6rem] font-medium text-clinical-muted">Width</span>
+                    <span className="text-[0.6rem] font-medium text-clinical-muted">Ancho</span>
                     <div className="grid grid-cols-4 gap-1">
                       {DRAW_WIDTHS.map(width => (
                         <button
@@ -1687,7 +1687,7 @@ export default function EditorDrawer({
                           type="button"
                           onClick={() => setRulerStrokeWidth(Number.parseInt(width, 10))}
                           aria-pressed={rulerStrokeWidth === Number.parseInt(width, 10)}
-                          aria-label={`Ruler width ${width}`}
+                          aria-label={`Ancho de la regla ${width}`}
                           className={`rounded px-1 py-0.5 text-[0.6rem] font-medium outline-none transition ${
                             rulerStrokeWidth === Number.parseInt(width, 10)
                               ? 'bg-clinical-accent/20 text-clinical-ink'
@@ -1708,7 +1708,7 @@ export default function EditorDrawer({
                           type="button"
                           onClick={() => setRulerColor(swatch.value)}
                           aria-pressed={rulerColor === swatch.value}
-                          aria-label={`Ruler color ${swatch.label}`}
+                          aria-label={`Color de la regla ${swatch.label}`}
                           title={swatch.label}
                           className={`h-3.5 w-3.5 rounded-full border transition ${
                             rulerColor === swatch.value
@@ -1746,13 +1746,13 @@ export default function EditorDrawer({
                         ? 'border-amber-300/60 bg-amber-400/20 text-amber-200'
                         : 'border-white/20 text-clinical-muted hover:text-clinical-ink'
                     }`}>
-                    Highlighter: {(annotations.rulerLines.find(l => l.id === selectedRulerId)?.highlighter ?? rulerHighlighter) ? 'On' : 'Off'}
+                    Resaltador: {(annotations.rulerLines.find(l => l.id === selectedRulerId)?.highlighter ?? rulerHighlighter) ? 'Sí' : 'No'}
                   </button>
 
                   {/* Scrollable measurement log — endpoint index tags map each
                       row to its exact line on the radiograph. */}
                   {(annotations.rulerLines ?? []).length === 0 ? (
-                    <p className="text-[0.6rem] italic text-clinical-muted">No measurements yet</p>
+                    <p className="text-[0.6rem] italic text-clinical-muted">Aún no hay mediciones</p>
                   ) : (
                     <>
                       <div className="max-h-48 overflow-y-auto space-y-1.5">
@@ -1777,7 +1777,7 @@ export default function EditorDrawer({
                                     {`${2 * i}--${2 * i + 1}`}: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
                                   </div>
                                   <div className="text-clinical-muted">
-                                    {`${2 * i}--${2 * i + 1}`} Total Length: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
+                                    {`${2 * i}--${2 * i + 1}`} Longitud Total: {(Math.hypot(line.x2 - line.x1, line.y2 - line.y1) * (annotations.mmPerPixel ?? 0.020)).toFixed(2)} mm
                                   </div>
                                 </div>
                                 <button
@@ -1790,7 +1790,7 @@ export default function EditorDrawer({
                                     });
                                     if (selectedRulerId === line.id) setSelectedRulerId(null);
                                   }}
-                                  aria-label={`Delete measurement ${2 * i}--${2 * i + 1}`}
+                                  aria-label={`Eliminar medición ${2 * i}--${2 * i + 1}`}
                                   className="rounded px-1 text-[0.65rem] leading-none text-clinical-muted outline-none transition hover:text-red-400 shrink-0">
                                   ×
                                 </button>
@@ -1803,7 +1803,7 @@ export default function EditorDrawer({
                         type="button"
                         onClick={() => onChange({ ...annotations, rulerLines: [] })}
                         className="w-full rounded border border-white/20 px-2 py-1 text-[0.6rem] font-medium text-clinical-muted outline-none transition hover:text-clinical-ink">
-                        Clear Rulers
+                        Borrar Reglas
                       </button>
                     </>
                   )}
@@ -1817,12 +1817,12 @@ export default function EditorDrawer({
             {/* Color Adjust */}
             <div className="space-y-2">
               <label className="block text-xs font-medium text-clinical-muted">
-                Color Adjust
+                Ajuste de Color
               </label>
               <div className="space-y-1">
                 <label className="flex items-center gap-2 text-xs text-clinical-muted">
                   <div className="w-1 h-1 rounded bg-red-500" />
-                  <span className="ml-0.5">Red</span>
+                  <span className="ml-0.5">Rojo</span>
                   <input
                     type="range"
                     min={-100}
@@ -1834,7 +1834,7 @@ export default function EditorDrawer({
                 </label>
                 <label className="flex items-center gap-2 text-xs text-clinical-muted">
                   <div className="w-1 h-1 rounded bg-green-500" />
-                  <span className="ml-0.5">Green</span>
+                  <span className="ml-0.5">Verde</span>
                   <input
                     type="range"
                     min={-100}
@@ -1846,7 +1846,7 @@ export default function EditorDrawer({
                 </label>
                 <label className="flex items-center gap-2 text-xs text-clinical-muted">
                   <div className="w-1 h-1 rounded bg-blue-500" />
-                  <span className="ml-0.5">Blue</span>
+                  <span className="ml-0.5">Azul</span>
                   <input
                     type="range"
                     min={-100}
@@ -1861,10 +1861,10 @@ export default function EditorDrawer({
 
             <div className="mt-4">
               <label className="block text-xs font-medium text-clinical-muted mb-1">
-                Bright/Contrast
+                Brillo/Contraste
               </label>
               <label className="block text-xs font-medium text-clinical-muted">
-                Contrast: {contrast.toFixed(2)}
+                Contraste: {contrast.toFixed(2)}
                 <input
                   type="range"
                   min={0.2}
@@ -1892,7 +1892,7 @@ export default function EditorDrawer({
             {f34 !== undefined && f38 !== undefined && (
               <div className="mt-4">
                 <label className="block text-xs font-medium text-clinical-muted mb-1">
-                  F34 / F38 Sensor Window
+                  Ventana del Sensor F34 / F38
                 </label>
                 <label className="block text-xs text-clinical-muted">
                   F34: {f34}
@@ -1924,14 +1924,14 @@ export default function EditorDrawer({
                     setGamma(1);
                   }}
                   className="mt-1 text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
-                  Reset Auto Window
+                  Restablecer Ventana Automática
                 </button>
               </div>
             )}
 
             <div className="mt-4">
               <label className="block text-xs font-medium text-clinical-muted mb-1">
-                Image Process
+                Procesamiento de Imagen
               </label>
               <div className="mt-1 grid grid-cols-2 gap-1.5">
                 <button
@@ -1941,11 +1941,11 @@ export default function EditorDrawer({
                     setClahe(true);
                     onChange({
                       ...annotations,
-                      presets: [...annotations.presets, { name: 'Smart contrast', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false }],
+                      presets: [...annotations.presets, { name: 'Contraste Inteligente', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false }],
                     });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Smart contrast
+                  Contraste Inteligente
                 </button>
                 <button
                   key="sharpen"
@@ -1956,67 +1956,67 @@ export default function EditorDrawer({
                       ...annotations,
                       presets: [
                         ...annotations.presets,
-                        { name: 'Smart Sharpen', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: true, invert: false },
+                        { name: 'Nitidez Inteligente', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: true, invert: false },
                       ],
                     });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Smart Sharpen
+                  Nitidez Inteligente
                 </button>
                 <button
                   key="invert"
                   type="button"
                   onClick={() => {
                     setInvert(true);
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Negative', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }] });
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Negativo', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }] });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Negative
+                  Negativo
                 </button>
                 <button
                   key="colorize"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Colorize', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Colorizar', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Colorize
+                  Colorizar
                 </button>
                 <button
                   key="embossment"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Embossment', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Relieve', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Embossment
+                  Relieve
                 </button>
                 <button
                   key="normalize"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Normalize', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Normalizar', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Normalize
+                  Normalizar
                 </button>
                 <button
                   key="denoise"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Denoise', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Reducir Ruido', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Denoise
+                  Reducir Ruido
                 </button>
                 <button
                   key="soft"
                   type="button"
                   onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Soft', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
+                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Suavizar', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
                   }}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Soft
+                  Suavizar
                 </button>
                 <button
                   type="button"
@@ -2033,14 +2033,14 @@ export default function EditorDrawer({
                     onChange({ ...annotations, presets: [] });
                   }}
                   className="mt-1 w-full text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
-                  Reset Filters
+                  Restablecer Filtros
                 </button>
               </div>
             </div>
 
             <div className="mt-4">
               <label className="block text-xs font-medium text-clinical-muted mb-1">
-                Simulation Diagnosis
+                Diagnóstico de Simulación
               </label>
               <div className="mt-1 grid grid-cols-2 gap-1">
                 <button
@@ -2048,14 +2048,14 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => selectDiagnosisTool('saprodontia')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Saprodontia
+                  Caries
                 </button>
                 <button
                   key="rootcanal"
                   type="button"
                   onClick={() => selectDiagnosisTool('root-canal')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Root canal
+                  Conducto Radicular
                 </button>
                 <button
                   key="periodontal"
@@ -2069,14 +2069,14 @@ export default function EditorDrawer({
                   type="button"
                   onClick={() => selectDiagnosisTool('crown')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Crown
+                  Corona
                 </button>
                 <button
                   key="diagnosis"
                   type="button"
                   onClick={() => selectDiagnosisTool('diagnosis')}
                   className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
-                  Diagnosis
+                  Diagnóstico
                 </button>
               </div>
             </div>

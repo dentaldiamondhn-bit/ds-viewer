@@ -106,7 +106,7 @@ export default function VideoCameraModal({
       setActive(true);
     } catch (cause) {
       setMessage(
-        `Could not start camera — ${cause instanceof Error ? cause.message : 'camera unavailable'}.`,
+        `No se pudo iniciar la cámara — ${cause instanceof Error ? cause.message : 'cámara no disponible'}.`,
       );
     } finally {
       setLoading(false);
@@ -130,7 +130,7 @@ export default function VideoCameraModal({
       canvas.width = video.videoWidth || WIDTH;
       canvas.height = video.videoHeight || HEIGHT;
       const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas context unavailable');
+      if (!ctx) throw new Error('Contexto de canvas no disponible');
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const gray = new Uint8ClampedArray(canvas.width * canvas.height);
@@ -145,7 +145,7 @@ export default function VideoCameraModal({
       fitCanvas.width = WIDTH;
       fitCanvas.height = HEIGHT;
       const fitCtx = fitCanvas.getContext('2d');
-      if (!fitCtx) throw new Error('Fit canvas context unavailable');
+      if (!fitCtx) throw new Error('Contexto de canvas de ajuste no disponible');
       fitCtx.drawImage(canvas, 0, 0, WIDTH, HEIGHT);
       const fitGray = new Uint8ClampedArray(WIDTH * HEIGHT);
       const fitData = fitCtx.getImageData(0, 0, WIDTH, HEIGHT).data;
@@ -155,7 +155,7 @@ export default function VideoCameraModal({
 
       const blob = await new Promise<Blob>((resolve, reject) => {
         fitCanvas.toBlob(
-          b => (b ? resolve(b) : reject(new Error('JPEG encoding failed'))),
+          b => (b ? resolve(b) : reject(new Error('Falló la codificación JPEG'))),
           'image/jpeg',
           0.9,
         );
@@ -171,10 +171,10 @@ export default function VideoCameraModal({
         sliders: DEFAULT_SLIDERS,
         invert: false,
       });
-      setMessage(`Saved video snapshot to slot ${saved.iArrayPos ?? 0}.`);
+      setMessage(`Instantánea de video guardada en la ranura ${saved.iArrayPos ?? 0}.`);
       onSaved?.(saved.imageId);
     } catch (cause) {
-      setMessage(`Snapshot failed — ${cause instanceof Error ? cause.message : 'unknown error'}.`);
+      setMessage(`Falló la instantánea — ${cause instanceof Error ? cause.message : 'error desconocido'}.`);
     } finally {
       setSaving(false);
     }
@@ -185,14 +185,14 @@ export default function VideoCameraModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="Video camera"
+      aria-label="Cámara de video"
     >
       <div className="ds-glass ds-rim flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
           <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">Video Camera</h2>
+            <h2 className="text-sm font-semibold text-clinical-ink">Cámara de Video</h2>
             <p className="ds-floating-label">
-              Intraoral camera snapshot · {mode === 'local' ? 'Local fixture mode' : 'Clinical mode'}
+              Instantánea de cámara intraoral · {mode === 'local' ? 'Modo local de prueba' : 'Modo clínico'}
             </p>
           </div>
           <button
@@ -200,14 +200,14 @@ export default function VideoCameraModal({
             onClick={onClose}
             className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
           >
-            Close
+            Cerrar
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
           {!study && (
             <p className="text-xs text-clinical-ink">
-              Select a patient study before capturing so the snapshot has a study to save into.
+              Seleccione un estudio de paciente antes de capturar, para que la instantánea tenga un estudio donde guardarse.
             </p>
           )}
 
@@ -221,18 +221,18 @@ export default function VideoCameraModal({
             />
             {!active && (
               <p className="absolute inset-0 flex flex-col items-center justify-center text-xs text-slate-300">
-                Click Start Camera, then Snapshot to capture.
+                Haga clic en Iniciar Cámara y luego en Instantánea para capturar.
               </p>
             )}
           </div>
 
           <fieldset className="ds-rim rounded-lg p-3 border border-clinical-rim/30">
             <legend className="px-2 text-[0.65rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Camera
+              Cámara
             </legend>
             <div className="mt-3 space-y-3 sm:flex sm:items-center sm:gap-3">
               <label className="ds-floating-label text-[0.65rem] text-clinical-muted">
-                Device
+                Dispositivo
               </label>
               <select
                 value={deviceId}
@@ -242,10 +242,10 @@ export default function VideoCameraModal({
                   !study || loading ? 'disabled:opacity-50' : ''
                 }`}
               >
-                <option value="">Default camera</option>
+                <option value="">Cámara predeterminada</option>
                 {devices.map(d => (
                   <option key={d.deviceId} value={d.deviceId}>
-                    {d.label || `Camera ${d.deviceId.slice(0, 8)}`}
+                    {d.label || `Cámara ${d.deviceId.slice(0, 8)}`}
                   </option>
                 ))}
               </select>
@@ -255,7 +255,7 @@ export default function VideoCameraModal({
                 disabled={loading || !active && !study}
                 className={PRIMARY_CLASSES}
               >
-                {loading ? 'Starting…' : active ? 'Camera on' : 'Start Camera'}
+                {loading ? 'Iniciando…' : active ? 'Cámara activa' : 'Iniciar Cámara'}
               </button>
             </div>
           </fieldset>
@@ -267,7 +267,7 @@ export default function VideoCameraModal({
               disabled={!active || !study || saving}
               className={PRIMARY_CLASSES}
             >
-              {saving ? 'Saving…' : 'Snapshot'}
+              {saving ? 'Guardando…' : 'Instantánea'}
             </button>
             {message && <p className="ds-floating-label text-xs text-clinical-ink">{message}</p>}
           </div>
@@ -275,11 +275,11 @@ export default function VideoCameraModal({
 
         <div className="border-t border-clinical-rim/30 px-3 py-2 flex items-center justify-between gap-2">
           <p className="ds-floating-label text-xs text-clinical-muted">
-            Snapshots are saved to local Dexie and queued in the outbox — no image bytes leave this
-            browser until sync runs.
+            Las instantáneas se guardan en Dexie local y se encolan en la cola de salida — ningún byte
+            de imagen sale de este navegador hasta que se ejecute la sincronización.
           </p>
           <button type="button" onClick={onClose} disabled={saving} className={BUTTON_CLASSES}>
-            Done
+            Listo
           </button>
         </div>
       </div>

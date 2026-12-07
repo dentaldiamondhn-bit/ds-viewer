@@ -24,6 +24,7 @@ import {
 import { TransferTimeoutError } from '../../../../packages/handy-sensor/src/errors.ts';
 import { saveCapturedRadiograph } from '../../lib/ds-viewer/localCapture.ts';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
+import { formatClinicalDateTime } from '../../lib/ds-viewer/format.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import {
   STATUS_PRESENTATION,
@@ -164,7 +165,7 @@ export default function SensorCapturePanel({
     });
     setMessage(
       next === 'ready'
-        ? `Captured ${WIDTH}×${HEIGHT} radiograph.`
+        ? `Radiografía de ${WIDTH}×${HEIGHT} capturada.`
         : capturePrompt(next, activeModeRef.current),
     );
   };
@@ -208,7 +209,7 @@ export default function SensorCapturePanel({
     setSliders(next.sliders);
     setInvert(false);
     setStatus('ready');
-    setMessage(`Captured ${WIDTH}×${HEIGHT} radiograph — saved to slot ${selectedSlot + 1}.`);
+    setMessage(`Radiografía de ${WIDTH}×${HEIGHT} capturada — guardada en la ranura ${selectedSlot + 1}.`);
     setWarning(null);
     setUsbDebug(prev => ({ ...prev, state: 'ready' }));
     // Update baseline and peak signal from the captured frame
@@ -288,7 +289,7 @@ export default function SensorCapturePanel({
           onTelemetry: handleTelemetry,
         });
       } catch (error) {
-        if (controller.signal.aborted) setMessage('Re-zero cancelled.');
+        if (controller.signal.aborted) setMessage('Reinicio de línea base cancelado.');
         else setWarning(errorMessage(error));
       } finally {
         if (rezeroAbortRef.current === controller) rezeroAbortRef.current = null;
@@ -392,7 +393,7 @@ export default function SensorCapturePanel({
     setBusy(false);
     const failure = captureFailureState(
       controller.signal,
-      new Error('Capture cancelled.'),
+      new Error('Captura cancelada.'),
     );
     setStatus(failure.status);
     setMessage(failure.message);
@@ -423,7 +424,7 @@ export default function SensorCapturePanel({
       setSavedImages(current => [...current, saved]);
       onSaved(saved);
       setStatus('saved');
-      setMessage(`Saved radiograph to slot ${saved.iArrayPos ?? selectedSlot}.`);
+      setMessage(`Radiografía guardada en la ranura ${saved.iArrayPos ?? selectedSlot}.`);
       setWarning(null);
       const occupiedWithSave = new Set(occupiedSlots);
       if (saved.iArrayPos != null) occupiedWithSave.add(saved.iArrayPos);
@@ -546,14 +547,14 @@ export default function SensorCapturePanel({
         <header className="flex flex-wrap items-center justify-between gap-3 pb-3">
           <div>
             <h2 id="sensor-capture-title" className="text-base font-semibold text-clinical-ink">
-              Intraoral X-Ray Sensor
+              Sensor de Rayos X Intraoral
             </h2>
             <p className="text-xs text-clinical-muted">
               {study
-                ? `${study.patientName} · ${study.studyDate}`
-                : 'Select a patient study before saving.'}
+                ? `${study.patientName} · ${formatClinicalDateTime(study.studyDate)}`
+                : 'Seleccione un estudio de paciente antes de guardar.'}
               {' · '}
-              {mode === 'local' ? 'Local fixture mode' : 'Clinical mode'}
+              {mode === 'local' ? 'Modo local de prueba' : 'Modo clínico'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -570,24 +571,24 @@ export default function SensorCapturePanel({
               autoFocus
               className={BUTTON_CLASSES}
               onClick={onClose}
-              aria-label="Close sensor capture"
+              aria-label="Cerrar captura por sensor"
             >
-              Close
+              Cerrar
             </button>
           </div>
         </header>
 
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[17rem_minmax(0,1fr)_16rem]">
-          <div className="flex min-h-0 flex-col gap-2 overflow-y-auto" aria-label="Capture status and actions">
+          <div className="flex min-h-0 flex-col gap-2 overflow-y-auto" aria-label="Estado y acciones de captura">
             <div className="grid gap-1.5 rounded-xl bg-white/5 p-2 text-xs text-clinical-ink">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Status</span>
+                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Estado</span>
                 <span className={`rounded-full border px-2 py-0.5 font-semibold ${presentation.toneClass}`}>
                   {presentation.label}
                 </span>
               </div>
               <p className="min-h-[2rem] text-xs text-clinical-muted" role="status" aria-live="polite">
-                {message || 'Initializing sensor...'}
+                {message || 'Inicializando sensor...'}
               </p>
               {warning && (
                 <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-2 text-amber-200" role="alert">
@@ -596,30 +597,30 @@ export default function SensorCapturePanel({
               )}
               <dl className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-slate-950/40 p-2">
-                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Baseline</dt>
+                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Línea base</dt>
                   <dd className="font-mono text-xs">{metricText(telemetry.baseline)}</dd>
                 </div>
                 <div className="rounded-lg bg-slate-950/40 p-2">
-                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Peak signal</dt>
+                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Señal máxima</dt>
                   <dd className="font-mono text-xs">{telemetry.peakSignal.toFixed(1)}</dd>
                 </div>
                 <div className="rounded-lg bg-slate-950/40 p-2">
-                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Bad pixels</dt>
+                  <dt className="text-[0.65rem] uppercase text-clinical-muted">Píxeles defectuosos</dt>
                   <dd className="font-mono text-xs">{telemetry.bad}</dd>
                 </div>
               </dl>
               <label className="flex items_center justify-between gap-2" htmlFor="sensor-sensitivity">
-                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Sensitivity</span>
+                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Sensibilidad</span>
                 <select
                   id="sensor-sensitivity"
                   className={`${CONTROL_CLASSES} rounded-md border border-slate-500/40 bg-slate-950/60 px-2 py-1`}
                   value={sensitivity}
                   onChange={event => changeSensitivity(event.target.value as TriggerSensitivity)}
-                  aria-label="X-Ray trigger sensitivity"
+                  aria-label="Sensibilidad del disparo de rayos X"
                 >
-                  <option value="low">Low ({TRIGGER_SENSITIVITY_MARGINS.low})</option>
+                  <option value="low">Baja ({TRIGGER_SENSITIVITY_MARGINS.low})</option>
                   <option value="normal">Normal ({TRIGGER_SENSITIVITY_MARGINS.normal})</option>
-                  <option value="high">High ({TRIGGER_SENSITIVITY_MARGINS.high})</option>
+                  <option value="high">Alta ({TRIGGER_SENSITIVITY_MARGINS.high})</option>
                 </select>
               </label>
               <button
@@ -633,22 +634,22 @@ export default function SensorCapturePanel({
                   status === 'calibrating' ||
                   status === 'capturing'
                 }
-                aria-label="Re-zero Baseline"
+                aria-label="Reiniciar línea base"
               >
-                Re-zero Baseline
+                Reiniciar Línea Base
               </button>
             </div>
 
             <div className="grid gap-1.5 rounded-xl bg-white/5 p-2 text-xs text-clinical-ink">
               <div>
                 <p className="font-semibold">SAlignment {study?.sAlignment ?? '—'} · {layout.label}</p>
-                <p className="text-clinical-muted">SDescription {study?.sDescription || '—'}</p>
+                <p className="text-clinical-muted">Descripción {study?.sDescription || '—'}</p>
               </div>
               <div
                 className="grid gap-1"
                 style={{ gridTemplateColumns: `repeat(${slotColumns}, minmax(0, 1fr))` }}
                 role="group"
-                aria-label="Capture slot matrix"
+                aria-label="Matriz de ranuras de captura"
               >
                 {slotNumbers.map(slot => {
                   const occupied = occupiedSlots.has(slot);
@@ -665,7 +666,7 @@ export default function SensorCapturePanel({
                           : 'border-slate-500/40 bg-slate-950/40 text-clinical-muted'
                       }`}
                       onClick={() => setSelectedSlot(slot)}
-                      aria-label={`Slot ${slot + 1}${occupied ? ', occupied' : ''}${selected ? ', selected' : ''}`}
+                      aria-label={`Ranura ${slot + 1}${occupied ? ', ocupada' : ''}${selected ? ', seleccionada' : ''}`}
                       aria-pressed={selected}
                     >
                       {slot + 1}
@@ -681,18 +682,18 @@ export default function SensorCapturePanel({
                 className={COMPACT_PRIMARY_BUTTON_CLASSES}
                 onClick={save}
                 disabled={!canSave || status === 'saved'}
-                aria-label="Save to Study"
+                aria-label="Guardar en el estudio"
               >
-                Save to Study
+                Guardar en el Estudio
               </button>
               <button
                 type="button"
                 className={COMPACT_BUTTON_CLASSES}
                 onClick={retake}
                 disabled={!result || busy || saving}
-                aria-label="Retake radiograph"
+                aria-label="Repetir radiografía"
               >
-                Retake
+                Repetir
               </button>
               <label className="flex items-center gap-1.5 text-xs text-clinical-ink">
                 <input
@@ -700,12 +701,12 @@ export default function SensorCapturePanel({
                   checked={autoSave}
                   onChange={event => setAutoSave(event.target.checked)}
                   className={`h-4 w-4 accent-sky-500 ${CONTROL_CLASSES}`}
-                  aria-label="Auto-Save to Study"
+                  aria-label="Guardado automático en el estudio"
                 />
-                Auto-Save to Study
+                Guardado automático en el estudio
               </label>
               <p className="text-[0.7rem] text-clinical-muted">
-                Saved captures stay in this browser.
+                Las capturas guardadas permanecen en este navegador.
               </p>
             </div>
           </div>
@@ -716,22 +717,22 @@ export default function SensorCapturePanel({
               width={WIDTH}
               height={HEIGHT}
               className="max-h-full max-w-full object-contain"
-              aria-label="Live radiograph preview"
+              aria-label="Vista previa de radiografía en vivo"
             />
             {!result && (
               <p className="absolute inset-x-3 bottom-3 text-center text-xs text-slate-300">
-                Waiting for X-ray exposure...
+                Esperando exposición de rayos X...
               </p>
             )}
             <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap justify-center gap-2 text-[0.7rem] text-slate-100">
               <span className="rounded-md bg-slate-900/80 px-2 py-1">F34 {sliders.f34}</span>
               <span className="rounded-md bg-slate-900/80 px-2 py-1">F38 {sliders.f38}</span>
-              <span className="rounded-md bg-slate-900/80 px-2 py-1">Slot {selectedSlot + 1}</span>
+              <span className="rounded-md bg-slate-900/80 px-2 py-1">Ranura {selectedSlot + 1}</span>
               <span className="rounded-md bg-slate-900/80 px-2 py-1">{layout.label}</span>
             </div>
           </div>
 
-          <aside className="ds-rim flex min-h-0 flex-col gap-2 overflow-y-auto rounded-xl bg-white/5 p-3" aria-label="Tone controls">
+          <aside className="ds-rim flex min-h-0 flex-col gap-2 overflow-y-auto rounded-xl bg-white/5 p-3" aria-label="Controles de tono">
             <button
               type="button"
               className={`${BUTTON_CLASSES} w-full`}
@@ -739,13 +740,13 @@ export default function SensorCapturePanel({
               aria-expanded={toneOpen}
               aria-controls="sensor-tone-controls"
             >
-              Tone controls {toneOpen ? '▾' : '▸'}
+              Controles de tono {toneOpen ? '▾' : '▸'}
             </button>
             {toneOpen && (
               <div id="sensor-tone-controls" className="grid gap-3 text-xs text-clinical-ink">
                 <label className="grid gap-1" htmlFor="sensor-f34">
                   <span className="flex justify-between gap-2">
-                    <span>F34 (low window)</span>
+                    <span>F34 (ventana baja)</span>
                     <span className="font-mono">{sliders.f34}</span>
                   </span>
                   <input
@@ -760,7 +761,7 @@ export default function SensorCapturePanel({
                 </label>
                 <label className="grid gap-1" htmlFor="sensor-f38">
                   <span className="flex justify-between gap-2">
-                    <span>F38 (high window)</span>
+                    <span>F38 (ventana alta)</span>
                     <span className="font-mono">{sliders.f38}</span>
                   </span>
                   <input
@@ -795,18 +796,18 @@ export default function SensorCapturePanel({
                     checked={invert}
                     onChange={event => setInvert(event.target.checked)}
                     className={`h-4 w-4 accent-sky-500 ${CONTROL_CLASSES}`}
-                    aria-label="Invert grayscale"
+                    aria-label="Invertir escala de grises"
                   />
-                  Invert grayscale
+                  Invertir escala de grises
                 </label>
                 <button
                   type="button"
                   className={BUTTON_CLASSES}
                   disabled={!autoSliders}
                   onClick={() => autoSliders && setSliders(autoSliders)}
-                  aria-label="Reset Auto Window"
+                  aria-label="Restablecer ventana automática"
                 >
-                  Reset Auto Window
+                  Restablecer Ventana Automática
                 </button>
               </div>
             )}
@@ -819,18 +820,18 @@ export default function SensorCapturePanel({
               aria-expanded={usbDebugOpen}
               aria-controls="usb-debug-panel"
             >
-              USB Debug {usbDebugOpen ? '▾' : '▸'}
+              Depuración USB {usbDebugOpen ? '▾' : '▸'}
             </button>
             {usbDebugOpen && (
               <div id="usb-debug-panel" className="grid gap-2 text-[0.65rem] font-mono text-clinical-muted bg-slate-950/40 rounded p-2">
                 <div className="flex items-center gap-2">
-                  <span>Device:</span>
+                  <span>Dispositivo:</span>
                   <span className={usbDebug.connected ? 'text-emerald-400' : 'text-rose-400'}>
-                    {usbDebug.connected ? 'Connected (0x04b4:0x0042)' : 'Disconnected'}
+                    {usbDebug.connected ? 'Conectado (0x04b4:0x0042)' : 'Desconectado'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span>State:</span>
+                  <span>Estado:</span>
                   <span className={
                     usbDebug.state === 'armed' ? 'text-green-400' :
                     usbDebug.state === 'triggered' ? 'text-amber-400' :
@@ -838,27 +839,27 @@ export default function SensorCapturePanel({
                     usbDebug.state === 'error' ? 'text-rose-400' :
                     usbDebug.state === 'initializing' ? 'text-indigo-400' : 'text-slate-400'
                   }>
-                    {usbDebug.state === 'armed' ? 'ARMED (Waiting for X-Ray)' : usbDebug.state.toUpperCase()}
+                    {usbDebug.state === 'armed' ? 'ARMADO (Esperando rayos X)' : usbDebug.state.toUpperCase()}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span>Last 0xb8 ADC:</span>
+                  <span>Último ADC 0xb8:</span>
                   <span>{usbDebug.lastStatusByte != null ? `0x${usbDebug.lastStatusByte.toString(16).padStart(4, '0')}` : '—'}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span>Delta vs Baseline:</span>
+                  <span>Delta respecto a la línea base:</span>
                   <span className={usbDebug.lastDelta >= 10 ? 'text-amber-400' : 'text-slate-400'}>
                     {usbDebug.lastDelta >= 0 ? '+' : ''}{usbDebug.lastDelta}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span>BASELINE:</span>
+                  <span>LÍNEA BASE:</span>
                   <span className={baseline != null ? 'text-emerald-400' : 'text-slate-400'}>
                     {baseline != null ? baseline : '—'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span>PEAK SIGNAL:</span>
+                  <span>SEÑAL MÁXIMA:</span>
                   <span className={peakSignal != null ? 'text-emerald-400' : 'text-slate-400'}>
                     {peakSignal != null ? peakSignal : '—'}
                   </span>
