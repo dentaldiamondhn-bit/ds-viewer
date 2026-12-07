@@ -48,6 +48,7 @@ __all__ = [
     "verify_feb_study",
     "build_dedupe_plan",
     "write_backup",
+    "run_dedupe",
 ]
 
 # Tables this admin client may read, patch, or delete rows on. Never `patients`.
@@ -773,3 +774,167 @@ def write_backup(
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+# ---------------------------------------------------------------------------
+# run_dedupe orchestration
+# ---------------------------------------------------------------------------
+
+_BACKUP_LABEL = "dedupe"
+
+# Read-only clinic source used for verification conjuncts when present.
+DEFAULT_LOCAL_DB_PATH = Path(r"C:\DS Viewer\Data\HData.db")
+
+
+def _load_local_verification_inputs(
+    db_path: Path | None = None,
+) -> tuple[set[tuple[str, str]], set[int], dict[str, int]]:
+    r"""(local_keys, local_study_ids, patients_no_to_id); empty when no local DB.
+
+    Reads `C:\DS Viewer\Data\HData.db` read-only; never writes. Verification
+    keys mirror `build_dedupe_plan`'s normalization inputs.
+    """
+    path = Path(db_path) if db_path is not None else DEFAULT_LOCAL_DB_PATH
+    if not path.is_file():
+        return set(), set(), {}
+
+    patients, studies, _images = read_live_rows(path)
+
+    local_keys: set[tuple[str, str]] = set()
+    local_study_ids: set[int] = set()
+    for study in studies:
+        patient_id = _as_int(study.get("PatientID"))
+        study_id = _as_int(study.get("StudyID"))
+        if patient_id is None or study_id is None:
+            continue
+        local_keys.add((str(patient_id), str(study_id)))
+        local_study_ids.add(study_id)
+
+    patients_no_to_id: dict[str, int] = {}
+    for patient in patients:
+        patient_no = "" if patient.get("PatientNo") is None else str(patient.get("PatientNo")).strip()
+        patient_id = _as_int(patient.get("PatientID"))
+        if patient_no and patient_id is not None:
+            patients_no_to_id[patient_no] = patient_id
+
+    return local_keys, local_study_ids, patients_no_to_id
+
+
+def _render_unverified(unverified: Sequence[Mapping[str, Any]]) -> str:
+    """Render unverified Feb rows for an AdminError message; nothing printed/logged."""
+    rendered = json.dumps(list(unverified), ensure_ascii=False, indent=2, default=str)
+    return (
+        f"aborting: {len(unverified)} unverified Feb study row(s); nothing was changed. "
+        f"Unverified rows:\n{rendered}"
+    )
+
+
+def run_dedupe(client: AdminClient, *, apply: bool, backup_dir: Path) -> dict[str, Any]:
+    """Remove verified Feb-15 duplicate rows, backing up everything first.
+
+    Select all remote `dental_studies` / `dental_images` rows → `build_dedupe_plan`
+    → abort (`AdminError`, nothing changed) if any Feb study is unverified →
+    if `apply`: `write_backup` (full rows of everything to be deleted *and*
+    patched) → content-copy `PATCH`es → `study_id` repoint `PATCH`es → delete
+    image rows (chunks of `DELETE_CHUNK`) → delete study rows (chunks) →
+    re-select for `post_counts`. `apply=False` issues only reads and returns
+    planned counts with `backup_path=None` / `post_counts={}`.
+    """
+    backup_dir = Path(backup_dir)
+
+    remote_studies = client.select_rows("dental_studies")
+    remote_images = client.select_rows("dental_images")
+
+    feb_studies_total = sum(1 for row in remote_studies if row.get("legacy_study_id") is None)
+    feb_images_total = sum(1 for row in remote_images if row.get("legacy_image_id") is None)
+
+    if feb_studies_total:
+        local_keys, local_study_ids, patients_no_to_id = _load_local_verification_inputs()
+    else:
+        local_keys, local_study_ids, patients_no_to_id = set(), set(), {}
+
+    plan = build_dedupe_plan(
+        remote_studies,
+        remote_images,
+        local_keys=local_keys,
+        local_study_ids=local_study_ids,
+        patients_no_to_id=patients_no_to_id,
+    )
+
+    study_delete_ids = list(plan.study_delete_ids)
+    image_delete_ids = list(plan.image_delete_ids)
+    study_patches = list(plan.study_patches)
+    image_patches = list(plan.image_patches)
+    image_repoints = list(plan.image_repoints)
+
+    summary: dict[str, Any] = {
+        "feb_studies_total": feb_studies_total,
+        "feb_images_total": feb_images_total,
+        "verified_studies": len(study_delete_ids),
+        "unverified_studies": len(plan.unverified),
+        "study_deletes": len(study_delete_ids),
+        "image_deletes": len(image_delete_ids),
+        "image_copies": len(image_patches),
+        "study_copies": len(study_patches),
+        "image_repoints": len(image_repoints),
+        "backup_path": None,
+        "post_counts": {},
+    }
+
+    if plan.unverified:
+        raise AdminError(_render_unverified(plan.unverified))
+
+    if not apply:
+        return summary
+
+    has_mutations = bool(
+        study_delete_ids or image_delete_ids or study_patches or image_patches or image_repoints
+    )
+
+    if has_mutations:
+        # Full original rows for everything to be deleted *and* patched.
+        study_backup_ids = set(study_delete_ids) | {row_id for row_id, _ in study_patches}
+        image_backup_ids = (
+            set(image_delete_ids)
+            | {row_id for row_id, _ in image_patches}
+            | {image_id for image_id, _ in image_repoints}
+        )
+        tables = {
+            "dental_studies": [
+                dict(row)
+                for row in remote_studies
+                if str(row.get("id") or "") in study_backup_ids
+            ],
+            "dental_images": [
+                dict(row)
+                for row in remote_images
+                if str(row.get("id") or "") in image_backup_ids
+            ],
+        }
+        backup_path = write_backup(backup_dir, label=_BACKUP_LABEL, tables=tables)
+        summary["backup_path"] = backup_path
+
+        # Content-copy PATCHes.
+        for row_id, values in study_patches:
+            client.patch_row("dental_studies", row_id, values)
+        for row_id, values in image_patches:
+            client.patch_row("dental_images", row_id, values)
+
+        # `study_id` repoint PATCHes.
+        for image_id, canonical_study_id in image_repoints:
+            client.patch_row("dental_images", image_id, {"study_id": canonical_study_id})
+
+        # Delete image rows first, then study rows; `delete_rows` chunks internally.
+        if image_delete_ids:
+            client.delete_rows("dental_images", image_delete_ids)
+        if study_delete_ids:
+            client.delete_rows("dental_studies", study_delete_ids)
+
+    # Re-select for post-check counts.
+    post_studies = client.select_rows("dental_studies")
+    post_images = client.select_rows("dental_images")
+    summary["post_counts"] = {
+        "dental_studies": len(post_studies),
+        "dental_images": len(post_images),
+    }
+    return summary

@@ -844,3 +844,443 @@ def test_write_backup_defaults_now_and_creates_dir(tmp_path):
     assert path.parent == backup_dir
     assert re.fullmatch(r"dedupe-\d{8}T\d{6}Z\.json", path.name)
     assert json.loads(path.read_text(encoding="utf-8"))["tables"] == {"t": []}
+
+
+# ---------------------------------------------------------------------------
+# Task 4: run_dedupe orchestration
+# ---------------------------------------------------------------------------
+
+RUN_DEDUPE_SUMMARY_KEYS = {
+    "feb_studies_total",
+    "feb_images_total",
+    "verified_studies",
+    "unverified_studies",
+    "study_deletes",
+    "image_deletes",
+    "image_copies",
+    "study_copies",
+    "image_repoints",
+    "backup_path",
+    "post_counts",
+}
+
+MUTATING_METHODS = {"POST", "PATCH", "DELETE", "PUT"}
+
+
+def _files_under(path: Path) -> list[Path]:
+    if not path.exists():
+        return []
+    return [entry for entry in path.rglob("*") if entry.is_file()]
+
+
+def _verified_remote() -> tuple[list[dict], list[dict]]:
+    """1 canonical study + 1 verified Feb twin + 1 canonical image + 1 Feb image."""
+    canonical_study = _uuid_n(1)
+    feb_study = _uuid_n(2)
+    canonical_image = _uuid_n(3)
+    feb_image = _uuid_n(4)
+    image_path = "1/10/1-10-1.jpg"
+    remote_studies = [
+        {
+            "id": canonical_study,
+            "legacy_patient_id": "1",
+            "legacy_study_id": "10",
+            "study_number": "legacy-10",
+            "s_comments": "kept",
+            "extra": "canonical-study",
+        },
+        {
+            "id": feb_study,
+            "legacy_patient_id": None,
+            "legacy_study_id": None,
+            "study_number": "x",
+            "paciente_id": "nope",
+            "s_comments": None,
+            "extra": "feb-study",
+        },
+    ]
+    remote_images = [
+        {
+            "id": canonical_image,
+            "legacy_image_id": "55",
+            "study_id": canonical_study,
+            "image_path": image_path,
+            "annotations_json": None,
+            "i_comments": "",
+            "extra": "canonical-image",
+        },
+        {
+            "id": feb_image,
+            "legacy_image_id": None,
+            "study_id": feb_study,
+            "image_path": image_path,
+            "annotations_json": None,
+            "i_comments": None,
+            "extra": "feb-image",
+        },
+    ]
+    return remote_studies, remote_images
+
+
+def _canned_responder(remote_studies, remote_images):
+    def responder(request):
+        method = request.method
+        parsed = parsed_url(request)
+        path = parsed.path
+        if method == "GET":
+            if path == "/rest/v1/dental_studies":
+                return Response(json.dumps(remote_studies).encode("utf-8"))
+            if path == "/rest/v1/dental_images":
+                return Response(json.dumps(remote_images).encode("utf-8"))
+            return Response(b"[]")
+        if method == "PATCH":
+            return Response(b"", status=204)
+        if method == "DELETE":
+            token = query(request).get("id", [""])[0]
+            if token.startswith("in.(") and token.endswith(")"):
+                inner = token[len("in.(") : -1]
+                ids = inner.split(",") if inner else []
+            elif token.startswith("eq."):
+                ids = [token[len("eq.") :]]
+            else:
+                ids = []
+            return Response(json.dumps([{"id": i} for i in ids]).encode("utf-8"))
+        return Response(b"{}")
+
+    return responder
+
+
+def test_run_dedupe_dry_run_makes_only_get_requests_and_no_backup(tmp_path, monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    client, attempts = make_client(monkeypatch, _canned_responder(remote_studies, remote_images))
+    backup_dir = tmp_path / "backups"
+
+    summary = admin.run_dedupe(client, apply=False, backup_dir=backup_dir)
+
+    assert set(summary) == RUN_DEDUPE_SUMMARY_KEYS
+    assert attempts, "expected at least the initial SELECTs"
+    assert {request.method for request in attempts} <= {"GET"}
+    assert _files_under(backup_dir) == []
+    assert summary["backup_path"] is None
+    assert summary["post_counts"] == {}
+    assert summary["feb_studies_total"] == 1
+    assert summary["feb_images_total"] == 1
+    assert summary["verified_studies"] == 1
+    assert summary["unverified_studies"] == 0
+    assert summary["study_deletes"] == 1
+    assert summary["image_deletes"] == 1
+    assert summary["image_copies"] == 0
+    assert summary["study_copies"] == 0
+    assert summary["image_repoints"] == 0
+
+
+def test_run_dedupe_never_requests_patients(tmp_path, monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    client, attempts = make_client(monkeypatch, _canned_responder(remote_studies, remote_images))
+    backup_dir = tmp_path / "backups"
+
+    admin.run_dedupe(client, apply=False, backup_dir=backup_dir)
+    dry_run_attempts = list(attempts)
+    attempts.clear()
+    admin.run_dedupe(client, apply=True, backup_dir=backup_dir / "apply")
+
+    all_attempts = dry_run_attempts + list(attempts)
+    assert all_attempts
+    for request in all_attempts:
+        assert "/rest/v1/patients" not in request.full_url
+
+
+def test_run_dedupe_apply_deletes_only_verified_rows(tmp_path, monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    backup_dir = tmp_path / "backups"
+
+    # --- scenario 1: any unverified Feb study aborts before any change ---
+    unverified_studies = list(remote_studies)
+    unverified_images = list(remote_images)
+    unverified_id = _uuid_n(9)
+    unverified_studies.append(
+        {
+            "id": unverified_id,
+            "legacy_study_id": None,
+            "study_number": "nope",
+            "paciente_id": "nope",
+            "extra": "unverified-feb",
+        }
+    )
+    unverified_images.append(
+        {
+            "id": _uuid_n(10),
+            "legacy_image_id": None,
+            "study_id": unverified_id,
+            "image_path": "999/999/999-999-1.jpg",
+        }
+    )
+
+    client1, attempts1 = make_client(monkeypatch, _canned_responder(unverified_studies, unverified_images))
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin.run_dedupe(client1, apply=True, backup_dir=backup_dir)
+
+    message = str(excinfo.value)
+    assert unverified_id in message
+    assert "unverified-feb" in message  # the full row is reported
+    mutating = [r for r in attempts1 if r.method in MUTATING_METHODS]
+    assert mutating == []
+    assert _files_under(backup_dir) == []
+
+    # --- scenario 2: all-verified remote deletes exactly the plan sets ---
+    client2, attempts2 = make_client(monkeypatch, _canned_responder(remote_studies, remote_images))
+    backup_dir2 = tmp_path / "backups-apply"
+
+    plan = admin.build_dedupe_plan(
+        remote_studies,
+        remote_images,
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+    assert plan.unverified == ()
+
+    summary = admin.run_dedupe(client2, apply=True, backup_dir=backup_dir2)
+
+    assert summary["backup_path"] is not None
+    backup_file = Path(summary["backup_path"])
+    assert backup_file.is_file()
+    backup_doc = json.loads(backup_file.read_text(encoding="utf-8"))
+    backup_tables = backup_doc["tables"]
+
+    deleted_ids: dict[str, list[str]] = {"dental_studies": [], "dental_images": []}
+    patched_ids: dict[str, list[str]] = {"dental_studies": [], "dental_images": []}
+    for request in attempts2:
+        parsed = parsed_url(request)
+        table = parsed.path[len("/rest/v1/") :]
+        if request.method == "DELETE":
+            token = query(request)["id"][0]
+            assert token.startswith("in.(") and token.endswith(")")
+            inner = token[len("in.(") : -1]
+            chunk = inner.split(",") if inner else []
+            assert 1 <= len(chunk) <= admin.DELETE_CHUNK
+            deleted_ids[table].extend(chunk)
+        elif request.method == "PATCH":
+            patched_ids[table].append(query(request)["id"][0][len("eq.") :])
+
+    assert sorted(deleted_ids["dental_studies"]) == sorted(plan.study_delete_ids)
+    assert sorted(deleted_ids["dental_images"]) == sorted(plan.image_delete_ids)
+    assert sorted(patched_ids["dental_studies"]) == sorted(row_id for row_id, _ in plan.study_patches)
+    assert sorted(patched_ids["dental_images"]) == sorted(
+        {row_id for row_id, _ in plan.image_patches} | {row_id for row_id, _ in plan.image_repoints}
+    )
+
+    backed_up_studies = {row["id"] for row in backup_tables["dental_studies"]}
+    backed_up_images = {row["id"] for row in backup_tables["dental_images"]}
+    assert set(deleted_ids["dental_studies"]) <= backed_up_studies
+    assert set(deleted_ids["dental_images"]) <= backed_up_images
+    # every deleted row's full original content is preserved
+    original_studies = {row["id"]: row for row in remote_studies}
+    original_images = {row["id"]: row for row in remote_images}
+    for row in backup_tables["dental_studies"]:
+        assert row == original_studies[row["id"]]
+    for row in backup_tables["dental_images"]:
+        assert row == original_images[row["id"]]
+    # canonical Gate-4 rows are never in a delete set
+    for canonical in (row for row in remote_studies if row.get("legacy_study_id") is not None):
+        assert canonical["id"] not in deleted_ids["dental_studies"]
+    for canonical in (row for row in remote_images if row.get("legacy_image_id") is not None):
+        assert canonical["id"] not in deleted_ids["dental_images"]
+
+    assert summary["study_deletes"] == len(plan.study_delete_ids)
+    assert summary["image_deletes"] == len(plan.image_delete_ids)
+    assert summary["study_copies"] == len(plan.study_patches)
+    assert summary["image_copies"] == len(plan.image_patches)
+    assert summary["image_repoints"] == len(plan.image_repoints)
+    assert summary["post_counts"] == {"dental_studies": len(remote_studies), "dental_images": len(remote_images)}
+
+
+def test_run_dedupe_apply_orders_backup_then_copies_then_deletes(tmp_path, monkeypatch):
+    canonical_study = _uuid_n(1)
+    feb_study = _uuid_n(2)
+    canonical_image = _uuid_n(3)
+    feb_image = _uuid_n(4)
+    image_path = "1/10/1-10-1.jpg"
+
+    remote_studies = [
+        {
+            "id": canonical_study,
+            "legacy_patient_id": "1",
+            "legacy_study_id": "10",
+            "study_number": "legacy-10",
+            "s_comments": "",
+        },
+        {
+            "id": feb_study,
+            "legacy_study_id": None,
+            "study_number": "x",
+            "paciente_id": "nope",
+            "s_comments": "feb comment",
+        },
+    ]
+    remote_images = [
+        {
+            "id": canonical_image,
+            "legacy_image_id": "55",
+            "study_id": feb_study,  # canonical image currently pointing at a Feb study
+            "image_path": image_path,
+            "annotations_json": None,
+            "i_comments": "",
+        },
+        {
+            "id": feb_image,
+            "legacy_image_id": None,
+            "study_id": feb_study,
+            "image_path": image_path,
+            "annotations_json": {"marks": [{"tooth": 3}]},
+            "i_comments": None,
+        },
+    ]
+
+    events: list[tuple] = []
+
+    def recording_urlopen(request, timeout):
+        events.append(("request", request.method, request.full_url, request.data))
+        return _canned_responder(remote_studies, remote_images)(request)
+
+    monkeypatch.setattr(migrate.urllib.request, "urlopen", recording_urlopen)
+    client = admin.AdminClient(BASE, KEY)
+
+    real_write_backup = admin.write_backup
+    backup_tables_seen: dict[str, list] = {}
+
+    def recording_write_backup(backup_dir, *, label, tables, now=None):
+        events.append(("backup", str(backup_dir)))
+        backup_tables_seen.update({name: [dict(row) for row in rows] for name, rows in tables.items()})
+        return real_write_backup(backup_dir, label=label, tables=tables, now=now)
+
+    monkeypatch.setattr(admin, "write_backup", recording_write_backup)
+
+    backup_dir = tmp_path / "backups"
+    summary = admin.run_dedupe(client, apply=True, backup_dir=backup_dir)
+
+    backup_indices = [i for i, event in enumerate(events) if event[0] == "backup"]
+    patch_indices = [i for i, event in enumerate(events) if event[0] == "request" and event[1] == "PATCH"]
+    delete_indices = [i for i, event in enumerate(events) if event[0] == "request" and event[1] == "DELETE"]
+    assert backup_indices and patch_indices and delete_indices, events
+    backup_idx = backup_indices[0]
+    first_patch_idx = min(patch_indices)
+    first_delete_idx = min(delete_indices)
+    assert backup_idx < first_patch_idx < first_delete_idx, events
+
+    # content-copy PATCHes (study + image) precede repoint PATCHes; image deletes precede study deletes
+    mutations = [
+        event for event in events if event[0] == "request" and event[1] in {"PATCH", "DELETE"}
+    ]
+    patch_requests = [event for event in mutations if event[1] == "PATCH"]
+    study_url = f"{BASE}/rest/v1/dental_studies?id=eq.{canonical_study}"
+    image_url = f"{BASE}/rest/v1/dental_images?id=eq.{canonical_image}"
+    patch_urls = [event[2] for event in patch_requests]
+    assert patch_urls == [study_url, image_url, image_url], patch_urls
+
+    def body_of(event):
+        data = event[3]
+        return json.loads(data.decode("utf-8")) if isinstance(data, (bytes, bytearray)) else json.loads(data or "{}")
+
+    patch_bodies = [body_of(event) for event in patch_requests]
+    assert patch_bodies[0] == {"s_comments": "feb comment"}
+    assert patch_bodies[1] == {"annotations_json": {"marks": [{"tooth": 3}]}}
+    assert patch_bodies[2] == {"study_id": canonical_study}
+
+    delete_tables_in_order = [
+        urllib.parse.urlsplit(event[2]).path for event in mutations if event[1] == "DELETE"
+    ]
+    assert delete_tables_in_order == ["/rest/v1/dental_images", "/rest/v1/dental_studies"], delete_tables_in_order
+
+    # backup contains everything to be deleted AND patched, full rows
+    backed_up_studies = {row["id"] for row in backup_tables_seen.get("dental_studies", [])}
+    backed_up_images = {row["id"] for row in backup_tables_seen.get("dental_images", [])}
+    assert backed_up_studies == {canonical_study, feb_study}
+    assert backed_up_images == {canonical_image, feb_image}
+    original_studies = {row["id"]: row for row in remote_studies}
+    original_images = {row["id"]: row for row in remote_images}
+    for row in backup_tables_seen["dental_studies"]:
+        assert row == original_studies[row["id"]]
+    for row in backup_tables_seen["dental_images"]:
+        assert row == original_images[row["id"]]
+
+    assert summary["backup_path"] is not None
+    assert _files_under(backup_dir)
+
+
+def test_run_dedupe_is_idempotent(tmp_path, monkeypatch):
+    canonical_study = _uuid_n(1)
+    canonical_image = _uuid_n(2)
+    remote_studies = [
+        {
+            "id": canonical_study,
+            "legacy_patient_id": "1",
+            "legacy_study_id": "10",
+            "study_number": "legacy-10",
+            "s_comments": "kept",
+        }
+    ]
+    remote_images = [
+        {
+            "id": canonical_image,
+            "legacy_image_id": "55",
+            "study_id": canonical_study,
+            "image_path": "1/10/1-10-1.jpg",
+        }
+    ]
+
+    client, attempts = make_client(monkeypatch, _canned_responder(remote_studies, remote_images))
+    backup_dir = tmp_path / "backups"
+
+    summary = admin.run_dedupe(client, apply=True, backup_dir=backup_dir)
+
+    assert summary["feb_studies_total"] == 0
+    assert summary["feb_images_total"] == 0
+    assert summary["verified_studies"] == 0
+    assert summary["unverified_studies"] == 0
+    assert summary["study_deletes"] == 0
+    assert summary["image_deletes"] == 0
+    assert summary["image_copies"] == 0
+    assert summary["study_copies"] == 0
+    assert summary["image_repoints"] == 0
+    assert summary["backup_path"] is None
+    assert summary["post_counts"] == {"dental_studies": 1, "dental_images": 1}
+    mutating = [r for r in attempts if r.method in MUTATING_METHODS]
+    assert mutating == []
+    assert _files_under(backup_dir) == []
+    assert not backup_dir.exists() or not any(backup_dir.iterdir())
+
+
+def test_run_dedupe_populates_local_verification_conjuncts(tmp_path, monkeypatch):
+    """Feb fallback checks need local read-only conjuncts, not just remote keys."""
+    canonical = _uuid_n(1)
+    feb = _uuid_n(2)
+    remote_studies = [
+        {"id": canonical, "legacy_patient_id": "144", "legacy_study_id": "213", "study_number": "legacy-213"},
+        {"id": feb, "legacy_study_id": None, "study_number": "213", "paciente_id": "nope"},
+    ]
+    client, _attempts = make_client(monkeypatch, _canned_responder(remote_studies, []))
+    monkeypatch.setattr(admin, "_load_local_verification_inputs", lambda: (set(), {213}, {}))
+
+    summary = admin.run_dedupe(client, apply=False, backup_dir=tmp_path / "backups")
+
+    assert summary["verified_studies"] == 1
+    assert summary["unverified_studies"] == 0
+    assert summary["study_deletes"] == 1
+    assert summary["feb_studies_total"] == 1
+
+
+def test_load_local_verification_inputs_reads_readonly_local_db(tmp_path):
+    staging = create_staging(tmp_path)
+    db_path = staging / "Data" / "HData.db"
+
+    local_keys, local_study_ids, patients_no_to_id = admin._load_local_verification_inputs(db_path)
+
+    assert local_keys == {("1", "1")}
+    assert local_study_ids == {1}
+    assert patients_no_to_id == {"P-1": 1, "P-2": 2}
+
+
+def test_load_local_verification_inputs_empty_when_db_missing(tmp_path):
+    assert admin._load_local_verification_inputs(tmp_path / "missing.db") == (set(), set(), {})
