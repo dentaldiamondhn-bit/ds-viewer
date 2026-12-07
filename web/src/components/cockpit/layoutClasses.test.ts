@@ -243,5 +243,5 @@ test('Recent History search input removed, header shows total count', () => {
     !history.includes('Search Patient ID, Last Name, First Name'),
     'history search input removed',
   );
-  assert.ok(history.includes('Recent History ('), 'header shows total patient count');
+  assert.ok(history.includes('Historial Reciente ('), 'header shows total patient count');
 });

@@ -183,6 +183,13 @@ export default function Cockpit({
     [visibleStudies, pinnedIds],
   );
   const activeStudy = visibleStudies.find(study => study.studyId === selectedStudyId) ?? null;
+  const imageCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const image of visibleImages) {
+      counts[image.studyId] = (counts[image.studyId] ?? 0) + 1;
+    }
+    return counts;
+  }, [visibleImages]);
   const studyImages = useMemo(
     () => visibleImages.filter(image => image.studyId === selectedStudyId),
     [visibleImages, selectedStudyId],
@@ -565,6 +572,7 @@ export default function Cockpit({
   const historyPanel: ReactNode = (
     <PatientStudyTree
       studies={visibleStudies}
+      imageCounts={imageCounts}
       selectedStudyId={selectedStudyId}
       fixtureStudyIds={fixtureStudyIds}
       reverseOrder={reverseOrder}
@@ -669,6 +677,7 @@ export default function Cockpit({
                   setEditorOpen(true);
                 }}
                 onOpenStudy={openStudy}
+                onCreateStudy={() => setNewStudyOpen(true)}
                 tileLayout={tiled}
               />
               {slideshow && <p className="ds-floating-label">Presentación en curso.</p>}

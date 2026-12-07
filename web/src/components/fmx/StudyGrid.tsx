@@ -42,10 +42,10 @@ export default function StudyGrid({
   const tileBase = 'ds-radiograph h-full w-full min-h-0 flex items-center justify-center overflow-hidden text-center text-white';
 
   return (
-    <section className={className} aria-label="Study images">
+    <section className={className} aria-label="Imágenes del estudio">
       {slots.length === 0 ? (
         <p className="ds-rim mt-4 rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-muted">
-          No images are available for this study yet.
+          Aún no hay imágenes disponibles para este estudio.
         </p>
       ) : (
         <div
@@ -55,8 +55,8 @@ export default function StudyGrid({
           {slots.map((slot, index) => {
             const total = slot.images.length;
             const label = layout.kind === 'fmx'
-              ? FMX_SLOTS.find(fmxSlot => fmxSlot.pos === slot.slot)?.label ?? `Position ${slot.slot + 1}`
-              : `Position ${slot.slot + 1}`;
+              ? FMX_SLOTS.find(fmxSlot => fmxSlot.pos === slot.slot)?.label ?? `Posición ${slot.slot + 1}`
+              : `Posición ${slot.slot + 1}`;
             const activeIndex = Math.max(
               0,
               slot.images.findIndex(image => image.imageId === selectedImageId),
@@ -72,11 +72,11 @@ export default function StudyGrid({
                   {!active ? (
                     <div
                       role="img"
-                      aria-label={`Empty slot ${slot.slot + 1}`}
+                      aria-label={`Espacio vacío ${slot.slot + 1}`}
                       className={`${tileBase} flex-col gap-1`}
                     >
                       <span className="text-2xl font-semibold">{slot.slot + 1}</span>
-                      <span className="text-xs text-white/70">Empty slot</span>
+                      <span className="text-xs text-white/70">Espacio vacío</span>
                     </div>
                   ) : (
                     <>
@@ -85,23 +85,23 @@ export default function StudyGrid({
                           type="button"
                           onClick={() => onSelect(active.imageId)}
                           onDoubleClick={() => onEdit?.(active.imageId)}
-                          aria-label={`Select radiograph: ${label}`}
+                          aria-label={`Seleccionar radiografía: ${label}`}
                           aria-pressed={active.imageId === selectedImageId}
                           className="flex items-center justify-center w-full h-full outline-none"
                         >
                           {active.publicUrl === null ? (
                             <div
                               role="img"
-                              aria-label={`Image unavailable: ${label}`}
+                              aria-label={`Imagen no disponible: ${label}`}
                               className={`${tileBase} flex-col gap-1`}
                             >
-                              <span className="text-sm font-medium">Image unavailable</span>
-                              <span className="text-xs text-white/70">No JPEG synced for this row</span>
+                              <span className="text-sm font-medium">Imagen no disponible</span>
+                              <span className="text-xs text-white/70">Sin JPEG sincronizado para esta fila</span>
                             </div>
                           ) : (
                             <img
                               src={active.publicUrl}
-                              alt={`Radiograph: ${label}`}
+                              alt={`Radiografía: ${label}`}
                               loading="lazy"
                               className="max-h-full max-w-full w-auto h-auto object-contain"
                             />
@@ -119,7 +119,7 @@ export default function StudyGrid({
                             }
                             onSelectMultiple(newSelection);
                           }}
-                          aria-label={`Select ${label} for batch actions`}
+                          aria-label={`Seleccionar ${label} para acciones por lotes`}
                           className="absolute top-1 right-1 z-10 h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
                         />
                       </div>

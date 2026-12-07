@@ -18,6 +18,7 @@ export interface StudyViewportProps {
   onSelectMultiple: (ids: Set<string>) => void;
   onEdit: (imageId: string) => void;
   onOpenStudy: (studyId: string) => void;
+  onCreateStudy: () => void;
   tileLayout?: boolean;
 }
 
@@ -32,21 +33,29 @@ export default function StudyViewport({
   pinnedStudies,
   onEdit,
   onOpenStudy,
+  onCreateStudy,
   tileLayout = false,
 }: StudyViewportProps) {
   if (!study || images.length === 0) {
     return (
       <section
         className={STUDY_VIEWPORT_EMPTY_CLASSES}
-        aria-label="Study viewport"
+        aria-label="Visor de estudios"
       >
         <div className="ds-radiograph grid h-16 w-16 place-items-center rounded-2xl border border-clinical-accent/40">
           <img src="/icon.svg" alt="DS Viewer" className="h-12 w-12" />
         </div>
-        <h2 className="mt-4 text-base font-semibold text-clinical-ink">Clinical radiograph viewport</h2>
+        <h2 className="mt-4 text-base font-semibold text-clinical-ink">Visor clínico de radiografías</h2>
         <p className="ds-floating-label mt-1 max-w-md">
-          Open a study from Recent History to review its radiographs, odontogram and image notes.
+          Abra un estudio del Historial Reciente para revisar sus radiografías, el odontograma y las notas de imagen.
         </p>
+        <button
+          type="button"
+          onClick={onCreateStudy}
+          className="ds-rim mt-4 rounded-xl bg-clinical-accent/15 px-4 py-2 text-sm font-medium text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+        >
+          + Crear Paciente / Estudio
+        </button>
         {pinnedStudies.length > 0 && (
           <div className="mt-5 flex w-full max-w-lg flex-wrap justify-center gap-2">
             {pinnedStudies.slice(0, 6).map(pinned => (
@@ -68,7 +77,7 @@ export default function StudyViewport({
   return (
     <section
       className={STUDY_VIEWPORT_CLASSES}
-      aria-label="Study viewport"
+      aria-label="Visor de estudios"
     >
       <StudyGrid
         study={study}

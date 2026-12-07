@@ -715,10 +715,20 @@ test('Magnifier × close button dismisses the loupe without dragging the stage',
   );
 });
 
+test('history study rows show the description fallback with image counts', () => {
+  const tree = source('../../components/cockpit/PatientStudyTree.tsx');
+  assert.ok(tree.includes('imageCounts'), 'tree receives per-study image counts');
+  assert.ok(tree.includes('studyCardDescription(study.sDescription, imageCount)'), 'description falls back to the radiograph count');
+  assert.ok(tree.includes("Historial Reciente ("), 'history header is Spanish');
+});
+
 test('empty viewport shows the PWA icon instead of the DS monogram', () => {
   const viewport = source('../../components/cockpit/StudyViewport.tsx');
   assert.ok(viewport.includes('src="/icon.svg"'), 'PWA icon replaces the monogram');
   assert.ok(viewport.includes('alt="DS Viewer"'), 'icon has an accessible name');
   assert.ok(!viewport.includes('>DS<'), 'DS monogram removed');
-  assert.ok(viewport.includes('Clinical radiograph viewport'), 'default empty state copy preserved');
+  assert.ok(viewport.includes('Visor clínico de radiografías'), 'default empty state copy preserved');
+  assert.ok(viewport.includes('+ Crear Paciente / Estudio'), 'empty viewport exposes the create action');
+  assert.ok(viewport.includes('onCreateStudy'), 'create action is wired through Cockpit');
+  assert.ok(viewport.includes('radiografías'), 'empty state copy is Spanish');
 });
