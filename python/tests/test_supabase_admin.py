@@ -1670,6 +1670,97 @@ def test_dedupe_cli_flag_passthrough(monkeypatch, tmp_path):
     assert constructed_kwargs["max_retries"] == 7
 
 
+def test_dedupe_cli_summary_output_scrubs_env_values(monkeypatch, capsys, tmp_path):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+    monkeypatch.setenv("SUPABASE_URL", f"https://example.invalid/{secret}")
+    monkeypatch.setenv("SUPABASE_KEY", secret)
+    monkeypatch.setenv("SUPABASE_BUCKET", "diamond_xrays")
+    backup_dir = tmp_path / f"backups-{secret}"
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_run_dedupe(client, **kwargs):
+        summary = dict(CLI_SUMMARY)
+        summary.update(
+            {
+                "backup_path": kwargs["backup_dir"] / f"dedupe-{secret}.json",
+                "post_counts": {"dental_studies": 350, "dental_images": 2245},
+            }
+        )
+        return summary
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main(["--apply", "--backup-dir", str(backup_dir)]) == 0
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output
+
+
+def test_dedupe_cli_remote_error_from_client_construction_exits_2(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    called = []
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            raise migrate.RemoteError(f"construction failed {secret}\nsecond line {secret}")
+
+    def fake_run_dedupe(client, **kwargs):
+        called.append(kwargs)
+        return dict(CLI_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main([]) == 2
+    assert called == []
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output
+    assert "Traceback" not in output
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "construction failed" in output
+    assert "second line" not in output
+
+
+def test_dedupe_cli_remote_error_from_run_dedupe_exits_1(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_run_dedupe(client, **kwargs):
+        raise migrate.RemoteError(f"remote read failed {secret}\nsecond line {secret}")
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    assert module.main([]) == 1
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output
+    assert "Traceback" not in output
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "remote read failed" in output
+    assert "second line" not in output
+
+
 def test_dedupe_cli_prints_human_readable_counts(monkeypatch, capsys):
     module = _load_dedupe_cli()
     _set_valid_supabase_env(monkeypatch)

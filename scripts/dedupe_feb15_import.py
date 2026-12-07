@@ -57,24 +57,29 @@ def _format_count(value: Any) -> str:
     return str(value)
 
 
+def _safe_print(message: str) -> None:
+    """Print rendered output only after scrubbing sensitive env values."""
+    print(_scrub_env_values(message))
+
+
 def _print_summary(summary: Mapping[str, Any], *, apply: bool) -> None:
     """Human-readable summary of counts only; never environment values."""
-    print(f"mode={'apply' if apply else 'dry-run'}")
+    _safe_print(f"mode={'apply' if apply else 'dry-run'}")
     for key in COUNT_KEYS:
-        print(f"{key}={_format_count(summary.get(key, 0))}")
+        _safe_print(f"{key}={_format_count(summary.get(key, 0))}")
 
     backup_path = summary.get("backup_path")
-    print(f"backup_path={backup_path if backup_path is not None else 'None'}")
+    _safe_print(f"backup_path={backup_path if backup_path is not None else 'None'}")
 
     post_counts = summary.get("post_counts") or {}
     if isinstance(post_counts, Mapping) and post_counts:
         for key in sorted(post_counts):
-            print(f"post_counts.{key}={_format_count(post_counts[key])}")
+            _safe_print(f"post_counts.{key}={_format_count(post_counts[key])}")
     else:
-        print("post_counts={}")
+        _safe_print("post_counts={}")
 
     if apply:
-        print(
+        _safe_print(
             "deleted "
             f"{_format_count(summary.get('image_deletes', 0))} image rows, "
             f"{_format_count(summary.get('study_deletes', 0))} study rows"
@@ -109,7 +114,7 @@ def _scrub_env_values(message: str) -> str:
     return scrubbed
 
 
-def _error_headline(exc: supabase_admin.AdminError) -> str:
+def _error_headline(exc: Exception) -> str:
     """First line only; never dump full rows or anything secret."""
     message = _scrub_env_values(str(exc).strip())
     if not message:
@@ -143,7 +148,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             rest_key=os.environ.get("SUPABASE_KEY", ""),
             max_retries=args.max_retries,
         )
-    except supabase_admin.AdminError as exc:
+    except (supabase_admin.AdminError, supabase_admin.RemoteError) as exc:
         return _fail(_error_headline(exc), code=2)
 
     try:
@@ -152,7 +157,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             apply=apply,
             backup_dir=args.backup_dir,
         )
-    except supabase_admin.AdminError as exc:
+    except (supabase_admin.AdminError, supabase_admin.RemoteError) as exc:
         return _fail(_error_headline(exc), code=1)
 
     _print_summary(summary, apply=apply)
