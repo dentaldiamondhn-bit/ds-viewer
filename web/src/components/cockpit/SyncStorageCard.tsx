@@ -34,19 +34,19 @@ export default function SyncStorageCard({ studies, images, outbox }: SyncStorage
         {/* Sync Status */}
         <div className="grid gap-2 text-sm">
           <div className="flex items-center justify-between">
-            <span className="text-clinical-muted">Sync Status</span>
+            <span className="text-clinical-muted">Estado de Sincronización</span>
             <span className="font-mono text-clinical-ink">
-              {studies.length > 0 ? 'Synced' : 'No studies'}
+              {studies.length > 0 ? 'Sincronizado' : 'Sin estudios'}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-clinical-muted">Studies (active)</span>
+            <span className="text-clinical-muted">Estudios (activos)</span>
             <span className="font-mono text-clinical-ink">
               {studies.filter(s => !s.isDeleted).length}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-clinical-muted">Images (active)</span>
+            <span className="text-clinical-muted">Imágenes (activas)</span>
             <span className="font-mono text-clinical-ink">
               {images.filter(i => !i.isDeleted).length}
             </span>
@@ -57,9 +57,9 @@ export default function SyncStorageCard({ studies, images, outbox }: SyncStorage
         {outbox && (
           <div className="pt-3 border-t border-white/10 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-clinical-muted">Outbox</span>
+              <span className="text-clinical-muted">Cola de salida</span>
               <span className="font-mono text-clinical-ink">
-                {outbox.syncing ? 'Syncing…' : `${outbox.pending} queued · ${outbox.failed} failed`}
+                {outbox.syncing ? 'Sincronizando…' : `${outbox.pending} pendientes · ${outbox.failed} fallidas`}
               </span>
             </div>
             {(outbox.pending > 0 || outbox.failed > 0) && (
@@ -69,7 +69,7 @@ export default function SyncStorageCard({ studies, images, outbox }: SyncStorage
                 disabled={outbox.syncing}
                 className="w-full rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-xs font-medium text-clinical-ink outline-none transition hover:bg-white/20 disabled:opacity-50"
               >
-                Retry Sync
+                Reintentar Sincronización
               </button>
             )}
           </div>
@@ -88,7 +88,7 @@ export default function SyncStorageCard({ studies, images, outbox }: SyncStorage
               >
                 <span className="flex items-center gap-2">
                   <span className="text-xl">🗑</span>
-                  <span className="font-medium">Recycle Bin</span>
+                  <span className="font-medium">Papelera de Reciclaje</span>
                 </span>
                 <span className="rounded-full bg-rose-500/20 text-rose-400 px-2 py-0.5 text-[0.65rem] font-mono">
                   {deletedStudiesCount + deletedImagesCount}

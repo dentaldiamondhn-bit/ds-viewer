@@ -121,11 +121,11 @@ export default function Splitter({
       <div
         role="separator"
         aria-orientation={direction}
-        aria-label="Resize panel"
+        aria-label="Redimensionar panel"
         aria-valuemin={minSize}
         aria-valuemax={maxSize}
         aria-valuenow={size}
-        aria-valuetext={`${size} pixels`}
+        aria-valuetext={`${size} píxeles`}
         tabIndex={0}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -134,7 +134,7 @@ export default function Splitter({
         onDoubleClick={reset}
         onKeyDown={handleKeyDown}
         className={`group absolute z-20 ${edgeClasses} touch-none outline-none focus-visible:ring-2 focus-visible:ring-clinical-accent/70`}
-        title="Drag to resize. Double-click to reset."
+        title="Arrastre para redimensionar. Doble clic para restablecer."
       >
         <span
           className={`pointer-events-none absolute rounded-full bg-white/25 transition group-hover:bg-clinical-accent/80 group-active:bg-clinical-accent ${lineClasses}`}

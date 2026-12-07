@@ -18,7 +18,7 @@ export default function Drawer({ side, open, title, onClose, children }: DrawerP
     <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label={title}>
       <button
         type="button"
-        aria-label={`Close ${title}`}
+        aria-label={`Cerrar ${title}`}
         onClick={onClose}
         className="absolute inset-0 h-full w-full cursor-default bg-slate-950/60 backdrop-blur-sm"
       />
@@ -32,10 +32,10 @@ export default function Drawer({ side, open, title, onClose, children }: DrawerP
           <button
             type="button"
             onClick={onClose}
-            aria-label={`Close ${title}`}
+            aria-label={`Cerrar ${title}`}
             className="ds-rim rounded-lg px-2 py-1 text-xs text-clinical-muted outline-none hover:text-clinical-ink"
           >
-            Close
+            Cerrar
           </button>
         </div>
         {children}

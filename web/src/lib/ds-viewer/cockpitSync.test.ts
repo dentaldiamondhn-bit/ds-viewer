@@ -42,8 +42,8 @@ test('authenticated cockpit threads the capture outbox into the cockpit', () => 
 
 test('SyncStorageCard docks the outbox badge with a manual retry button', () => {
   const text = syncStorageCard();
-  assert.match(text, /Retry Sync/);
-  assert.match(text, /pending/);
-  assert.match(text, /failed/);
-  assert.match(text, /syncing/);
+  assert.match(text, /Reintentar Sincronización/);
+  assert.match(text, /pendientes/);
+  assert.match(text, /fallidas/);
+  assert.match(text, /Sincronizando/);
 });

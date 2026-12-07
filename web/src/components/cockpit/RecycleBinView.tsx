@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
-import { filterVisibleStudies, filterVisibleImages } from '../../lib/ds-viewer/sync.ts';
+import { formatClinicalDateTime } from '../../lib/ds-viewer/format.ts';
 import type { ClinicStudy, ClinicImage } from '../../lib/ds-viewer/types.ts';
 import { downloadRadiograph } from './importExport.ts';
 
@@ -112,17 +112,15 @@ export default function RecycleBinView({
   }
 
   const getPatientName = (legacyPatientId: number | null): string => {
-    if (!legacyPatientId) return 'Unknown Patient';
+    if (!legacyPatientId) return 'Paciente Desconocido';
     const patient = patientByLegacyId.get(legacyPatientId);
-    if (!patient) return `Patient ${legacyPatientId}`;
+    if (!patient) return `Paciente ${legacyPatientId}`;
     return `${patient.lastName}, ${patient.firstName} (${patient.patientNo})`;
   };
 
   const getDeletedDate = (deletedAt: string | undefined): string => {
-    if (!deletedAt) return 'Legacy deleted';
-    const date = new Date(deletedAt);
-    if (isNaN(date.getTime())) return 'Legacy deleted';
-    return date.toLocaleDateString();
+    if (!deletedAt) return 'Eliminado (heredado)';
+    return formatClinicalDateTime(deletedAt) || 'Eliminado (heredado)';
   };
 
   const renderImageCard = (img: ClinicImage, idx: number) => {
@@ -155,7 +153,7 @@ export default function RecycleBinView({
         {hasPreview && previewUrl && !imageFailed ? (
           <img
             src={previewUrl}
-            alt={`Deleted radiograph: ${img.imageId}`}
+            alt={`Radiografía eliminada: ${img.imageId}`}
             className="w-full h-40 object-contain bg-black"
             onError={() => handleImageError(img.imageId)}
           />
@@ -164,20 +162,20 @@ export default function RecycleBinView({
             <svg className="w-8 h-8 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
-            <span className="text-xs">No preview image</span>
+            <span className="text-xs">Sin imagen de vista previa</span>
           </div>
         )}
         <div className="p-2 text-xs">
           <div className="flex items-center justify-between gap-2 mb-1">
             <span className="font-medium text-clinical-ink truncate">
-              {img.iArrayPos !== null ? `Slot ${img.iArrayPos + 1}` : `Image ${idx + 1}`}
+              {img.iArrayPos !== null ? `Ranura ${img.iArrayPos + 1}` : `Imagen ${idx + 1}`}
             </span>
             {(img.remoteId || img.legacyImageId) && (
-              <span className="text-[0.55rem] text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded">Legacy</span>
+              <span className="text-[0.55rem] text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded">Heredado</span>
             )}
           </div>
           <p className="text-clinical-muted truncate">{patientName}</p>
-          <p className="text-clinical-muted truncate">Deleted: {getDeletedDate(img.deletedAt)}</p>
+          <p className="text-clinical-muted truncate">Eliminado: {getDeletedDate(img.deletedAt)}</p>
         </div>
       </div>
     );
@@ -208,14 +206,14 @@ export default function RecycleBinView({
           className="h-5 w-5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
         />
         <div className="flex-1 min-w-0">
-          <p className="font-medium text-clinical-ink truncate">{study.sDescription || 'No description'}</p>
+          <p className="font-medium text-clinical-ink truncate">{study.sDescription || 'Sin descripción'}</p>
           <p className="text-xs text-clinical-muted">
-            {patientName} · {new Date(study.studyDate).toLocaleDateString()} · {study.sAlignment || 'Unknown'} layout
+            {patientName} · {formatClinicalDateTime(study.studyDate)} · Diseño {study.sAlignment || 'Desconocido'}
           </p>
-          <p className="text-xs text-clinical-muted">Deleted: {getDeletedDate(study.deletedAt)}</p>
+          <p className="text-xs text-clinical-muted">Eliminado: {getDeletedDate(study.deletedAt)}</p>
         </div>
         {study.remoteId && (
-          <span className="text-[0.55rem] text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded">Legacy</span>
+          <span className="text-[0.55rem] text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded">Heredado</span>
         )}
       </div>
     );
@@ -226,9 +224,9 @@ export default function RecycleBinView({
       <div className="ds-glass ds-rim w-full max-w-5xl h-[90vh] max-h-[90vh] flex flex-col overflow-hidden rounded-2xl">
         <header className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
           <div className="flex-1">
-            <h2 className="text-base font-semibold text-clinical-ink">Recycle Bin</h2>
+            <h2 className="text-base font-semibold text-clinical-ink">Papelera de Reciclaje</h2>
             <p className="text-xs text-clinical-muted">
-              Deleted items can be restored or permanently deleted.
+              Los elementos eliminados se pueden restaurar o eliminar permanentemente.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -238,14 +236,14 @@ export default function RecycleBinView({
               disabled={images.filter(i => i.isDeleted).length === 0 && studies.filter(s => s.isDeleted).length === 0}
               className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-muted outline-none hover:bg-rose-500/20 hover:text-rose-400 focus-visible:ring-2 focus-visible:ring-rose-400 disabled:opacity-40"
             >
-              Empty Recycle Bin
+              Vaciar Papelera de Reciclaje
             </button>
             <button
               type="button"
               onClick={onClose}
               className="ds-rim rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-clinical-accent"
             >
-              Close
+              Cerrar
             </button>
           </div>
         </header>
@@ -260,14 +258,14 @@ export default function RecycleBinView({
                 onClick={() => { setActiveTab('images'); setSelectedIds(new Set()); }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition ${activeTab === 'images' ? 'bg-white/20 text-white' : 'text-clinical-muted hover:text-white'}`}
               >
-                Deleted Radiographs ({deletedImages.length})
+                Radiografías Eliminadas ({deletedImages.length})
               </button>
               <button
                 type="button"
                 onClick={() => { setActiveTab('studies'); setSelectedIds(new Set()); }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg transition ${activeTab === 'studies' ? 'bg-white/20 text-white' : 'text-clinical-muted hover:text-white'}`}
               >
-                Deleted Studies ({deletedStudies.length})
+                Estudios Eliminados ({deletedStudies.length})
               </button>
             </div>
 
@@ -278,7 +276,7 @@ export default function RecycleBinView({
                 onClick={handleSelectAll}
                 className="ds-rim rounded-lg px-2 py-1 text-[0.65rem] text-clinical-muted outline-none transition hover:bg-white/10"
               >
-                {selectedIds.size > 0 ? 'Deselect All' : 'Select All'}
+                {selectedIds.size > 0 ? 'Deseleccionar Todo' : 'Seleccionar Todo'}
               </button>
               <button
                 type="button"
@@ -286,7 +284,7 @@ export default function RecycleBinView({
                 disabled={selectedIds.size === 0}
                 className="rounded-lg bg-emerald-500/80 text-white px-2 py-1 text-[0.65rem] font-medium outline-none transition hover:bg-emerald-500 disabled:opacity-40"
               >
-                Restore ({selectedIds.size})
+                Restaurar ({selectedIds.size})
               </button>
               <button
                 type="button"
@@ -294,7 +292,7 @@ export default function RecycleBinView({
                 disabled={selectedIds.size === 0}
                 className="rounded-lg bg-rose-500/80 text-white px-2 py-1 text-[0.65rem] font-medium outline-none transition hover:bg-rose-500 disabled:opacity-40"
               >
-                Delete Permanently ({selectedIds.size})
+                Eliminar Permanentemente ({selectedIds.size})
               </button>
             </div>
           </div>
@@ -304,7 +302,7 @@ export default function RecycleBinView({
             {activeTab === 'images' ? (
               deletedImages.length === 0 ? (
                 <div className="ds-rim flex h-64 items-center justify-center rounded-xl bg-white/5 text-clinical-muted">
-                  No deleted radiographs.
+                  No hay radiografías eliminadas.
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
@@ -314,7 +312,7 @@ export default function RecycleBinView({
             ) : (
               deletedStudies.length === 0 ? (
                 <div className="ds-rim flex h-64 items-center justify-center rounded-xl bg-white/5 text-clinical-muted">
-                  No deleted studies.
+                  No hay estudios eliminados.
                 </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
@@ -330,10 +328,10 @@ export default function RecycleBinView({
           <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
             <div className="ds-glass ds-rim w-full max-w-md rounded-2xl p-6 shadow-2xl">
               <h3 className="text-lg font-semibold text-clinical-ink mb-4">
-                Permanently Delete {confirmPermanentDelete.type === 'image' ? 'Radiographs' : 'Studies'}?
+                ¿Eliminar permanentemente {confirmPermanentDelete.type === 'image' ? 'Radiografías' : 'Estudios'}?
               </h3>
               <p className="text-sm text-clinical-muted mb-4">
-                This action cannot be undone. {confirmPermanentDelete.ids.length} item(s) will be permanently removed from the database and storage.
+                Esta acción no se puede deshacer. Se eliminarán permanentemente {confirmPermanentDelete.ids.length} {confirmPermanentDelete.ids.length === 1 ? 'elemento' : 'elementos'} de la base de datos y del almacenamiento.
               </p>
               <div className="flex justify-end gap-2">
                 <button
@@ -341,14 +339,14 @@ export default function RecycleBinView({
                   onClick={() => setConfirmPermanentDelete(null)}
                   className="ds-rim rounded-lg px-4 py-2 text-sm text-clinical-ink outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-clinical-accent"
                 >
-                  Cancel
+                  Cancelar
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmPermanentDelete}
                   className="rounded-lg bg-rose-500/80 text-white px-4 py-2 text-sm font-medium outline-none hover:bg-rose-500 focus-visible:ring-2 focus-visible:ring-rose-400"
                 >
-                  Delete Permanently
+                  Eliminar Permanentemente
                 </button>
               </div>
             </div>
@@ -359,9 +357,9 @@ export default function RecycleBinView({
         {emptyConfirm && (
           <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
             <div className="ds-glass ds-rim w-full max-w-md rounded-2xl p-6 shadow-2xl">
-              <h3 className="text-lg font-semibold text-clinical-ink mb-4">Empty Recycle Bin?</h3>
+              <h3 className="text-lg font-semibold text-clinical-ink mb-4">¿Vaciar la Papelera de Reciclaje?</h3>
               <p className="text-sm text-clinical-muted mb-4">
-                This will permanently delete all {images.filter(i => i.isDeleted).length + studies.filter(s => s.isDeleted).length} item(s) in the Recycle Bin. This action cannot be undone.
+                Se eliminarán permanentemente los {images.filter(i => i.isDeleted).length + studies.filter(s => s.isDeleted).length} elementos de la Papelera de Reciclaje. Esta acción no se puede deshacer.
               </p>
               <div className="flex justify-end gap-2">
                 <button
@@ -369,14 +367,14 @@ export default function RecycleBinView({
                   onClick={() => setEmptyConfirm(false)}
                   className="ds-rim rounded-lg px-4 py-2 text-sm text-clinical-ink outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-clinical-accent"
                 >
-                  Cancel
+                  Cancelar
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmEmpty}
                   className="rounded-lg bg-rose-500/80 text-white px-4 py-2 text-sm font-medium outline-none hover:bg-rose-500 focus-visible:ring-2 focus-visible:ring-rose-400"
                 >
-                  Empty Recycle Bin
+                  Vaciar Papelera de Reciclaje
                 </button>
               </div>
             </div>
