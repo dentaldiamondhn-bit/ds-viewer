@@ -20,11 +20,14 @@ export default function AboutModal({ onClose }: AboutModalProps) {
     >
       <div className="ds-glass ds-rim flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
-          <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">About DS Viewer</h2>
-            <p className="ds-floating-label">
-              Clínica Dental Diamond workstation · v{pkg.version}
-            </p>
+          <div className="flex items-center gap-2">
+            <img src="/icon.svg" alt="DS Viewer" className="h-5 w-5" />
+            <div>
+              <h2 className="text-sm font-semibold text-clinical-ink">About DS Viewer</h2>
+              <p className="ds-floating-label">
+                Clínica Dental Diamond workstation · v{pkg.version}
+              </p>
+            </div>
           </div>
           <button
             type="button"

@@ -8,6 +8,15 @@ import 'tailwindcss/tailwind.css';
 export const metadata: Metadata = {
   title: 'DS Viewer',
   description: 'Clinical dental radiograph viewer',
+  icons: {
+    icon: [
+      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
+      { url: '/favicon.ico', sizes: 'any' },
+    ],
+    shortcut: '/favicon-32x32.png',
+    apple: '/apple-touch-icon.png',
+  },
 };
 
 // Dark-first tokens; removing the `dark` class on <html> selects the light theme.

@@ -37,7 +37,7 @@ test('capturePrompt uses the direct-readout instruction during immediate capture
   );
   assert.equal(
     capturePrompt('armed', 'auto-trigger'),
-    'Armed — Waiting for X-Ray trigger...',
+    'Ready — Fire X-Ray',
   );
   assert.equal(capturePrompt('capturing', 'auto-trigger'), 'Capturing...');
 });

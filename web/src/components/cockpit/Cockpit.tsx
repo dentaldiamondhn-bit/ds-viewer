@@ -1,6 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import type { ToothNotation } from '../../lib/ds-viewer/notation.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
 import type { Dentition } from '../../lib/ds-viewer/tlocation.ts';
@@ -30,8 +38,15 @@ import {
   COCKPIT_HEADER_CLASSES,
   COCKPIT_INNER_CLASSES,
   COCKPIT_SHELL_CLASSES,
+  DEFAULT_PANEL_SIZES,
+  PANEL_LIMITS,
+  PANEL_STORAGE_KEY,
   WORKSTATION_CLASSES,
-  workspaceClasses,
+  clampPanelSize,
+  dynamicWorkspaceClasses,
+  parsePanelSizes,
+  workspaceColumnTemplate,
+  type PanelSizes,
 } from './layoutClasses.ts';
 import OdontogramBar from './OdontogramBar.tsx';
 import PatientStudyTree from './PatientStudyTree.tsx';
@@ -41,6 +56,7 @@ import Toolbar from './Toolbar.tsx';
 import DeleteConfirmModal from './DeleteConfirmModal.tsx';
 import SyncStorageCard from './SyncStorageCard.tsx';
 import RecycleBinView from './RecycleBinView.tsx';
+import Splitter from './Splitter.tsx';
 import { statusMessageFor, toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
 
 export interface CockpitProps {
@@ -102,6 +118,58 @@ export default function Cockpit({
   const searchRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Panel sizes restore after mount to avoid an SSR/client hydration mismatch,
+  // then persist under a versioned key.
+  const [panelSizes, setPanelSizes] = useState<PanelSizes>(DEFAULT_PANEL_SIZES);
+  const skipFirstSave = useRef(true);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(PANEL_STORAGE_KEY);
+      if (stored) setPanelSizes(parsePanelSizes(stored));
+    } catch {
+      /* storage unavailable: keep defaults */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (skipFirstSave.current) {
+      skipFirstSave.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(PANEL_STORAGE_KEY, JSON.stringify(panelSizes));
+    } catch {
+      /* storage unavailable: sizes stay session-only */
+    }
+  }, [panelSizes]);
+
+  const clampToViewport = (panel: 'left' | 'right' | 'odontogram', size: number) => {
+    const limits = PANEL_LIMITS[panel];
+    if (typeof window === 'undefined') return clampPanelSize(panel, size);
+    if (panel === 'odontogram') {
+      // Header chrome ≈108px; keep the protected 340px center + 12px gap.
+      const available = window.innerHeight - 108 - 340 - 12;
+      const max = Math.max(limits.min, Math.min(limits.max, available));
+      return Math.min(Math.max(Math.round(size), limits.min), max);
+    }
+    const visiblePanes = 1 + (leftVisible ? 1 : 0) + (rightVisible ? 1 : 0);
+    const gaps = (visiblePanes - 1) * 12;
+    const other = panel === 'left'
+      ? (rightVisible ? panelSizes.right : 0)
+      : (leftVisible ? panelSizes.left : 0);
+    const available = window.innerWidth - 48 - 520 - other - gaps;
+    const max = Math.max(limits.min, Math.min(limits.max, available));
+    return Math.min(Math.max(Math.round(size), limits.min), max);
+  };
+
+  const setLeftSize = (size: number) =>
+    setPanelSizes(current => ({ ...current, left: clampToViewport('left', size) }));
+  const setRightSize = (size: number) =>
+    setPanelSizes(current => ({ ...current, right: clampToViewport('right', size) }));
+  const setOdontogramSize = (size: number) =>
+    setPanelSizes(current => ({ ...current, odontogram: clampToViewport('odontogram', size) }));
+
   const pinnedKey = fixtureStudyIds.join('|');
   const pinnedIds = useMemo(() => new Set(fixtureStudyIds), [pinnedKey]);
   const visibleStudies = useMemo(() => filterVisibleStudies(studies), [studies]);
@@ -132,17 +200,13 @@ export default function Cockpit({
     ? { ...activeImage, publicUrl: previewUrl }
     : activeImage;
 
+  // No default study: the cockpit opens on the clinical empty state until
+  // the clinician picks a study. Only drop a stale selection.
   useEffect(() => {
-    if (visibleStudies.length === 0) {
-      setSelectedStudyId(null);
-      return;
-    }
-    setSelectedStudyId((current) => {
-      if (current && visibleStudies.some(study => study.studyId === current)) return current;
-      const pinned = visibleStudies.find(study => pinnedIds.has(study.studyId));
-      return (pinned ?? visibleStudies[0]!).studyId;
-    });
-  }, [visibleStudies, pinnedIds]);
+    setSelectedStudyId(current =>
+      current && visibleStudies.some(study => study.studyId === current) ? current : null,
+    );
+  }, [visibleStudies]);
 
   useEffect(() => {
     if (studyImages.length === 0) {
@@ -533,21 +597,58 @@ export default function Cockpit({
             </button>
           </div>
 
-          <div className={workspaceClasses(leftVisible, rightVisible)}>
-            {leftVisible && <div className="hidden min-h-0 lg:block">{historyPanel}</div>}
+          <div
+            className={dynamicWorkspaceClasses(leftVisible, rightVisible)}
+            style={
+              {
+                '--ds-workspace-columns': workspaceColumnTemplate(
+                  leftVisible,
+                  rightVisible,
+                  panelSizes.left,
+                  panelSizes.right,
+                ),
+              } as CSSProperties
+            }
+          >
+            {leftVisible && (
+              <Splitter
+                direction="vertical"
+                size={panelSizes.left}
+                minSize={PANEL_LIMITS.left.min}
+                maxSize={PANEL_LIMITS.left.max}
+                defaultSize={PANEL_LIMITS.left.default}
+                onChange={setLeftSize}
+                className="hidden min-h-0 lg:block"
+                contentClassName="h-full"
+              >
+                {historyPanel}
+              </Splitter>
+            )}
 
             <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
               {odontogramVisible && (
-                <OdontogramBar
-                  key={selectedImageId ?? 'no-image'}
-                  tLocationRaw={tLocationRaw}
-                  dentition={dentition}
-                  notation={notation}
-                  onNotationChange={setNotation}
-                  onCommit={(raw) => {
-                    if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
-                  }}
-                />
+                <Splitter
+                  direction="horizontal"
+                  size={panelSizes.odontogram}
+                  minSize={PANEL_LIMITS.odontogram.min}
+                  maxSize={PANEL_LIMITS.odontogram.max}
+                  defaultSize={PANEL_LIMITS.odontogram.default}
+                  onChange={setOdontogramSize}
+                  className="shrink-0"
+                  contentClassName="h-full overflow-y-auto"
+                  style={{ height: panelSizes.odontogram }}
+                >
+                  <OdontogramBar
+                    key={selectedImageId ?? 'no-image'}
+                    tLocationRaw={tLocationRaw}
+                    dentition={dentition}
+                    notation={notation}
+                    onNotationChange={setNotation}
+                    onCommit={(raw) => {
+                      if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
+                    }}
+                  />
+                </Splitter>
               )}
 
               <StudyViewport
@@ -569,14 +670,24 @@ export default function Cockpit({
             </section>
 
             {rightVisible && (
-              <div className="hidden min-h-0 lg:block lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden">
-                <div className="flex-1 min-h-0 overflow-y-auto">{inspectorPanel}</div>
+              <Splitter
+                direction="vertical"
+                size={panelSizes.right}
+                minSize={PANEL_LIMITS.right.min}
+                maxSize={PANEL_LIMITS.right.max}
+                defaultSize={PANEL_LIMITS.right.default}
+                onChange={setRightSize}
+                handleSide="start"
+                className="hidden min-h-0 lg:flex lg:flex-col"
+                contentClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
+                <div className="min-h-0 flex-1 overflow-y-auto">{inspectorPanel}</div>
                 <SyncStorageCard
                   studies={studies}
                   images={images}
                   outbox={outbox}
                 />
-              </div>
+              </Splitter>
             )}
           </div>
         </div>

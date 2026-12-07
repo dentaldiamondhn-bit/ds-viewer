@@ -40,8 +40,8 @@ export default function StudyViewport({
         className={STUDY_VIEWPORT_EMPTY_CLASSES}
         aria-label="Study viewport"
       >
-        <div className="ds-radiograph grid h-16 w-16 place-items-center rounded-2xl border border-clinical-accent/40 text-2xl font-semibold text-clinical-accent">
-          DS
+        <div className="ds-radiograph grid h-16 w-16 place-items-center rounded-2xl border border-clinical-accent/40">
+          <img src="/icon.svg" alt="DS Viewer" className="h-12 w-12" />
         </div>
         <h2 className="mt-4 text-base font-semibold text-clinical-ink">Clinical radiograph viewport</h2>
         <p className="ds-floating-label mt-1 max-w-md">

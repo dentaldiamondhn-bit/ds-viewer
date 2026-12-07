@@ -714,3 +714,11 @@ test('Magnifier × close button dismisses the loupe without dragging the stage',
     'onMagnifierToggle sets magnifierActive to false',
   );
 });
+
+test('empty viewport shows the PWA icon instead of the DS monogram', () => {
+  const viewport = source('../../components/cockpit/StudyViewport.tsx');
+  assert.ok(viewport.includes('src="/icon.svg"'), 'PWA icon replaces the monogram');
+  assert.ok(viewport.includes('alt="DS Viewer"'), 'icon has an accessible name');
+  assert.ok(!viewport.includes('>DS<'), 'DS monogram removed');
+  assert.ok(viewport.includes('Clinical radiograph viewport'), 'default empty state copy preserved');
+});
