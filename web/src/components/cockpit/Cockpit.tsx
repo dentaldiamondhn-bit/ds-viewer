@@ -44,6 +44,7 @@ import {
   WORKSTATION_CLASSES,
   clampPanelSize,
   dynamicWorkspaceClasses,
+  ODONTOGRAM_STRIP_CLASSES,
   parsePanelSizes,
   workspaceColumnTemplate,
   type PanelSizes,
@@ -144,15 +145,9 @@ export default function Cockpit({
     }
   }, [panelSizes]);
 
-  const clampToViewport = (panel: 'left' | 'right' | 'odontogram', size: number) => {
+  const clampToViewport = (panel: 'left' | 'right', size: number) => {
     const limits = PANEL_LIMITS[panel];
     if (typeof window === 'undefined') return clampPanelSize(panel, size);
-    if (panel === 'odontogram') {
-      // Header chrome ≈108px; keep the protected 340px center + 12px gap.
-      const available = window.innerHeight - 108 - 340 - 12;
-      const max = Math.max(limits.min, Math.min(limits.max, available));
-      return Math.min(Math.max(Math.round(size), limits.min), max);
-    }
     const visiblePanes = 1 + (leftVisible ? 1 : 0) + (rightVisible ? 1 : 0);
     const gaps = (visiblePanes - 1) * 12;
     const other = panel === 'left'
@@ -167,8 +162,6 @@ export default function Cockpit({
     setPanelSizes(current => ({ ...current, left: clampToViewport('left', size) }));
   const setRightSize = (size: number) =>
     setPanelSizes(current => ({ ...current, right: clampToViewport('right', size) }));
-  const setOdontogramSize = (size: number) =>
-    setPanelSizes(current => ({ ...current, odontogram: clampToViewport('odontogram', size) }));
 
   const pinnedKey = fixtureStudyIds.join('|');
   const pinnedIds = useMemo(() => new Set(fixtureStudyIds), [pinnedKey]);
@@ -627,17 +620,7 @@ export default function Cockpit({
 
             <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
               {odontogramVisible && (
-                <Splitter
-                  direction="horizontal"
-                  size={panelSizes.odontogram}
-                  minSize={PANEL_LIMITS.odontogram.min}
-                  maxSize={PANEL_LIMITS.odontogram.max}
-                  defaultSize={PANEL_LIMITS.odontogram.default}
-                  onChange={setOdontogramSize}
-                  className="shrink-0"
-                  contentClassName="h-full overflow-y-auto"
-                  style={{ height: panelSizes.odontogram }}
-                >
+                <div className={ODONTOGRAM_STRIP_CLASSES}>
                   <OdontogramBar
                     key={selectedImageId ?? 'no-image'}
                     tLocationRaw={tLocationRaw}
@@ -648,7 +631,7 @@ export default function Cockpit({
                       if (activeImage) setToothOverrides(current => ({ ...current, [activeImage.imageId]: raw }));
                     }}
                   />
-                </Splitter>
+                </div>
               )}
 
               <StudyViewport

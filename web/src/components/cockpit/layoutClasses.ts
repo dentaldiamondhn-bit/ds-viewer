@@ -34,7 +34,6 @@ export const COCKPIT_WORKSPACE_CLASSES =
 export const PANEL_LIMITS = {
   left: { min: 220, max: 420, default: 272 },
   right: { min: 240, max: 440, default: 300 },
-  odontogram: { min: 110, max: 260, default: 148 },
 } as const;
 
 export type PanelName = keyof typeof PANEL_LIMITS;
@@ -42,7 +41,6 @@ export type PanelName = keyof typeof PANEL_LIMITS;
 export interface PanelSizes {
   left: number;
   right: number;
-  odontogram: number;
 }
 
 export const PANEL_STORAGE_KEY = 'ds-viewer.panel-sizes.v1';
@@ -50,7 +48,6 @@ export const PANEL_STORAGE_KEY = 'ds-viewer.panel-sizes.v1';
 export const DEFAULT_PANEL_SIZES: PanelSizes = {
   left: PANEL_LIMITS.left.default,
   right: PANEL_LIMITS.right.default,
-  odontogram: PANEL_LIMITS.odontogram.default,
 };
 
 export function clampPanelSize(panel: PanelName, size: number): number {
@@ -66,10 +63,6 @@ export function parsePanelSizes(raw: string | null): PanelSizes {
     return {
       left: clampPanelSize('left', typeof parsed.left === 'number' ? parsed.left : DEFAULT_PANEL_SIZES.left),
       right: clampPanelSize('right', typeof parsed.right === 'number' ? parsed.right : DEFAULT_PANEL_SIZES.right),
-      odontogram: clampPanelSize(
-        'odontogram',
-        typeof parsed.odontogram === 'number' ? parsed.odontogram : DEFAULT_PANEL_SIZES.odontogram,
-      ),
     };
   } catch {
     return { ...DEFAULT_PANEL_SIZES };
@@ -119,9 +112,10 @@ export const HISTORY_LIST_CLASSES =
 export const WORKSTATION_CLASSES =
   'flex min-w-0 flex-col gap-3 lg:min-h-0';
 
-export const ODONTOGRAM_CLASSES = 'ds-glass shrink-0 rounded-2xl p-3 sm:p-4';
+export const ODONTOGRAM_STRIP_CLASSES =
+  'shrink-0 min-h-[96px] max-h-28 overflow-y-auto py-1.5';
 
-export const ODONTOGRAM_BAR_CLASSES = 'ds-glass w-full shrink-0 rounded-2xl px-4 py-2';
+export const ODONTOGRAM_BAR_CLASSES = 'ds-glass w-full rounded-2xl px-4';
 
 /** Full-width three-section strip on desktop; stacks cleanly on narrow screens. */
 export const ODONTOGRAM_PARTS_CLASSES =

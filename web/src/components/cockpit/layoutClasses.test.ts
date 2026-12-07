@@ -22,7 +22,7 @@ import {
   HISTORY_LIST_CLASSES,
   WORKSTATION_CLASSES,
   ODONTOGRAM_BAR_CLASSES,
-  ODONTOGRAM_CLASSES,
+  ODONTOGRAM_STRIP_CLASSES,
   ODONTOGRAM_PARTS_CLASSES,
   ODONTOGRAM_ARCH_CLASSES,
   ODONTOGRAM_MATRIX_CLASSES,
@@ -86,23 +86,21 @@ test('workspace variants keep the visible panes viewport-locked', () => {
 test('panel sizes clamp to the documented ranges and defaults', () => {
   assert.deepEqual(PANEL_LIMITS.left, { min: 220, max: 420, default: 272 });
   assert.deepEqual(PANEL_LIMITS.right, { min: 240, max: 440, default: 300 });
-  assert.deepEqual(PANEL_LIMITS.odontogram, { min: 110, max: 260, default: 148 });
+  assert.equal('odontogram' in PANEL_LIMITS, false);
   assert.equal(PANEL_STORAGE_KEY, 'ds-viewer.panel-sizes.v1');
-  assert.deepEqual(DEFAULT_PANEL_SIZES, { left: 272, right: 300, odontogram: 148 });
+  assert.deepEqual(DEFAULT_PANEL_SIZES, { left: 272, right: 300 });
 
   assert.equal(clampPanelSize('left', 100), 220);
   assert.equal(clampPanelSize('left', 999), 420);
   assert.equal(clampPanelSize('right', 200), 240);
   assert.equal(clampPanelSize('right', 999), 440);
-  assert.equal(clampPanelSize('odontogram', 10), 110);
-  assert.equal(clampPanelSize('odontogram', 999), 260);
   assert.equal(clampPanelSize('left', Number.NaN), 272);
 
   assert.deepEqual(parsePanelSizes(null), DEFAULT_PANEL_SIZES);
   assert.deepEqual(parsePanelSizes('not json'), DEFAULT_PANEL_SIZES);
   assert.deepEqual(
     parsePanelSizes(JSON.stringify({ left: 999, right: 'wide', odontogram: 200 })),
-    { left: 420, right: 300, odontogram: 200 },
+    { left: 420, right: 300 },
   );
 });
 
@@ -134,6 +132,9 @@ test('cockpit opens with no study selected and persists panel sizes', () => {
   assert.ok(cockpit.includes('PANEL_STORAGE_KEY'), 'versioned storage key reused');
   assert.ok(cockpit.includes('workspaceColumnTemplate'), 'CSS grid columns follow panel sizes');
   assert.ok(cockpit.includes('<Splitter'), 'panels render splitter handles');
+  assert.ok(cockpit.includes('ODONTOGRAM_STRIP_CLASSES'), 'compact odontogram strip rendered');
+  assert.ok(!cockpit.includes('direction="horizontal"'), 'no horizontal odontogram splitter');
+  assert.ok(!cockpit.includes('panelSizes.odontogram'), 'odontogram size no longer persisted');
   assert.ok(cockpit.includes('Clinical radiograph viewport') || cockpit.includes('StudyViewport'), 'center viewport preserved');
 });
 
@@ -170,7 +171,8 @@ test('scroll class contracts pin the history header and isolate tree scrolling',
 });
 
 test('odontogram matrix keeps one compact continuous row per arch', () => {
-  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'shrink-0', 'px-4', 'py-2'], ['p-3', 'sm:p-4']);
+  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'px-4'], ['p-3', 'sm:p-4', 'py-2']);
+  assertClasses(ODONTOGRAM_STRIP_CLASSES, ['shrink-0', 'py-1.5', 'min-h-[96px]', 'max-h-28']);
   assertClasses(
     ODONTOGRAM_MATRIX_16_CLASSES,
     ['grid', 'grid-cols-[repeat(16,minmax(0,1fr))]', 'gap-x-0'],
@@ -189,9 +191,9 @@ test('odontogram matrix keeps one compact continuous row per arch', () => {
   assertClasses(ODONTOGRAM_MATRIX_LABEL_CLASSES, ['text-center', 'leading-none']);
 });
 
-test('scroll class contracts pin the odontogram and isolate radiograph scrolling', () => {
-  assertClasses(ODONTOGRAM_CLASSES, ['shrink-0']);
-  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'shrink-0', 'px-4', 'py-2']);
+test('scroll class contracts pin the compact odontogram strip', () => {
+  assertClasses(ODONTOGRAM_STRIP_CLASSES, ['shrink-0', 'py-1.5', 'min-h-[96px]', 'max-h-28']);
+  assertClasses(ODONTOGRAM_BAR_CLASSES, ['w-full', 'px-4']);
   assertClasses(
     ODONTOGRAM_PARTS_CLASSES,
     ['flex', 'w-full', 'flex-col', 'xl:flex-row', 'xl:items-center', 'xl:justify-between', 'xl:gap-6'],
