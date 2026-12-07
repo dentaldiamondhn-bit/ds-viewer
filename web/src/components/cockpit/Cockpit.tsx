@@ -236,14 +236,14 @@ export default function Cockpit({
     if (id === 'search') return;
     if (id === 'refresh') {
       onRefresh();
-      setStatusMessage('Studies refreshed.');
+      setStatusMessage('Estudios actualizados.');
       return;
     }
     if (id === 'capture-sensor') {
       setCaptureOpen(true);
       setStatusMessage(activeStudy
-        ? `Sensor capture opened for ${activeStudy.patientName}.`
-        : 'Sensor capture opened; select a study before saving.');
+        ? `Captura por sensor abierta para ${activeStudy.patientName}.`
+        : 'Captura por sensor abierta; seleccione un estudio antes de guardar.');
       return;
     }
     if (id === 'new-study') {
@@ -252,7 +252,7 @@ export default function Cockpit({
     }
     if (id === 'edit-patient') {
       if (!activeStudy) {
-        setStatusMessage('Select a study first.');
+        setStatusMessage('Seleccione un estudio primero.');
         return;
       }
       setEditStudyOpen(true);
@@ -260,7 +260,7 @@ export default function Cockpit({
     }
     if (id === 'delete') {
       if (!activeStudy) {
-        setStatusMessage('Select a study first.');
+        setStatusMessage('Seleccione un estudio primero.');
         return;
       }
       setDeleteStudyOpen(true);
@@ -268,7 +268,7 @@ export default function Cockpit({
     }
     if (id === 'pretreatment') {
       if (!activeImage) {
-        setStatusMessage('Select a radiograph first.');
+        setStatusMessage('Seleccione una radiografía primero.');
         return;
       }
       setEditorOpen(true);
@@ -276,7 +276,7 @@ export default function Cockpit({
     }
     if (id === 'filter-presets') {
       if (!activeImage) {
-        setStatusMessage('Select a radiograph first.');
+        setStatusMessage('Seleccione una radiografía primero.');
         return;
       }
       setFilterPresetsOpen(true);
@@ -313,7 +313,7 @@ export default function Cockpit({
     if (id === 'export') {
       setStatusMessage(
         activeImage && downloadRadiograph(activeImage)
-          ? `Downloaded ${activeImage.storagePath.split(/[\\/]/).pop() || activeImage.imageId}.`
+          ? `Se descargó ${activeImage.storagePath.split(/[\\/]/).pop() || activeImage.imageId}.`
           : statusMessageFor('export', mode, activeImage !== null),
       );
       return;
@@ -321,7 +321,7 @@ export default function Cockpit({
     if (id === 'delete-selected') {
       const idsToDelete = selectedImageIds.size > 0 ? Array.from(selectedImageIds) : (activeImage ? [activeImage.imageId] : []);
       if (idsToDelete.length === 0) {
-        setStatusMessage('Select one or more radiographs to delete.');
+        setStatusMessage('Seleccione una o más radiografías para eliminar.');
         return;
       }
       const imagePreviews = idsToDelete.map(id => {
@@ -341,12 +341,12 @@ export default function Cockpit({
     }
     if (id === 'flip-order') {
       setReverseOrder(value => !value);
-      setStatusMessage('Patient order flipped.');
+      setStatusMessage('Orden de pacientes invertido.');
       return;
     }
     if (id === 'tile-grid') {
       setTiled(value => !value);
-      setStatusMessage(tiled ? 'Tile grid restored.' : 'Dense tile grid enabled.');
+      setStatusMessage(tiled ? 'Cuadrícula restablecida.' : 'Cuadrícula compacta activada.');
       return;
     }
     if (id === 'recycle-bin') {
@@ -374,12 +374,12 @@ export default function Cockpit({
       setLeftDrawerOpen(false);
       setRightDrawerOpen(false);
       setSlideshow(false);
-      setStatusMessage('View reset.');
+      setStatusMessage('Vista restablecida.');
       return;
     }
     setStatusMessage(
       statusMessageFor(id, mode, activeImage !== null)
-        || `${action?.label ?? id} is not available in ${mode === 'local' ? 'local fixture mode' : 'this workstation preview'}.`,
+        || `${action?.label ?? id} no está disponible en ${mode === 'local' ? 'modo local de prueba' : 'esta estación de trabajo'}.`,
     );
   }
 
@@ -387,13 +387,13 @@ export default function Cockpit({
     setNewStudyOpen(false);
     setSelectedStudyId(study.studyId);
     setSelectedImageId(null);
-    setStatusMessage('New study created.');
+    setStatusMessage('Nuevo estudio creado.');
     onRefresh();
   }
 
   function onStudyUpdated(next: ClinicStudy) {
     setEditStudyOpen(false);
-    setStatusMessage('Study updated.');
+    setStatusMessage('Estudio actualizado.');
     onRefresh();
   }
 
@@ -401,25 +401,29 @@ export default function Cockpit({
     setDeleteStudyOpen(false);
     setSelectedStudyId(null);
     setSelectedImageId(null);
-    setStatusMessage('Study soft-deleted.');
+    setStatusMessage('Estudio movido a la Papelera de Reciclaje.');
     onRefresh();
   }
 
   function onFilterPresetApplied(presetName: string) {
     setFilterPresetsOpen(false);
-    setStatusMessage(`Applied "${presetName}" filter preset.`);
+    setStatusMessage(`Filtro preestablecido «${presetName}» aplicado.`);
     onRefresh();
   }
 
   function onVideoCameraSaved(imageId: string) {
     setVideoCameraOpen(false);
-    setStatusMessage(`Camera snapshot saved as ${imageId}.`);
+    setStatusMessage(`Instantánea de cámara guardada como ${imageId}.`);
     onRefresh();
   }
 
   function onScanPanoramaSaved(count: number) {
     setScanPanoramaOpen(false);
-    setStatusMessage(`Imported ${count} radiograph(s) into the study.`);
+    setStatusMessage(
+      count === 1
+        ? 'Se importó 1 radiografía al estudio.'
+        : `Se importaron ${count} radiografías al estudio.`,
+    );
     onRefresh();
   }
 
@@ -430,7 +434,7 @@ export default function Cockpit({
 
     setPreviewUrl(URL.createObjectURL(file));
     setEditorOpen(true);
-    setStatusMessage('Imported radiograph preview opened; nothing was saved.');
+    setStatusMessage('Vista previa de la radiografía importada abierta; no se guardó nada.');
   }
 
   // Keyboard handler for Delete key
@@ -492,7 +496,11 @@ export default function Cockpit({
     });
     setSelectedImageIds(new Set());
     setSelectedImageId(null);
-    setStatusMessage(`Moved ${idsToDelete.length} radiograph(s) to Recycle Bin.`);
+    setStatusMessage(
+      idsToDelete.length === 1
+        ? 'Se movió 1 radiografía a la Papelera de Reciclaje.'
+        : `Se movieron ${idsToDelete.length} radiografías a la Papelera de Reciclaje.`,
+    );
     onRefresh();
     setDeleteConfirmOpen(false);
   }
@@ -507,7 +515,14 @@ export default function Cockpit({
       }
     }
     onRefresh();
-    setStatusMessage(`Restored ${ids.length} ${type === 'image' ? 'radiograph(s)' : 'study(s)'}.`);
+    const noun = type === 'image'
+      ? (ids.length === 1 ? 'radiografía' : 'radiografías')
+      : (ids.length === 1 ? 'estudio' : 'estudios');
+    setStatusMessage(
+      ids.length === 1
+        ? `Se restauró 1 ${noun}.`
+        : `Se restauraron ${ids.length} ${noun}.`,
+    );
   }
 
   async function handleRecycleBinPermanentDelete(ids: string[], type: 'image' | 'study') {
@@ -520,7 +535,14 @@ export default function Cockpit({
       }
     }
     onRefresh();
-    setStatusMessage(`Permanently deleted ${ids.length} ${type === 'image' ? 'radiograph(s)' : 'study(s)'}.`);
+    const noun = type === 'image'
+      ? (ids.length === 1 ? 'radiografía' : 'radiografías')
+      : (ids.length === 1 ? 'estudio' : 'estudios');
+    setStatusMessage(
+      ids.length === 1
+        ? `Se eliminó permanentemente 1 ${noun}.`
+        : `Se eliminaron permanentemente ${ids.length} ${noun}.`,
+    );
   }
 
   function openStudy(studyId: string) {
@@ -579,14 +601,14 @@ export default function Cockpit({
               onClick={() => setLeftDrawerOpen(true)}
               className="ds-glass ds-rim flex-1 rounded-lg px-3 py-2 text-xs text-clinical-ink"
             >
-              Recent History
+              Historial Reciente
             </button>
             <button
               type="button"
               onClick={() => setRightDrawerOpen(true)}
               className="ds-glass ds-rim flex-1 rounded-lg px-3 py-2 text-xs text-clinical-ink"
             >
-              ImageInfo
+              Información de Imagen
             </button>
           </div>
 
@@ -618,7 +640,7 @@ export default function Cockpit({
               </Splitter>
             )}
 
-            <section className={WORKSTATION_CLASSES} aria-label="Clinical workstation">
+            <section className={WORKSTATION_CLASSES} aria-label="Estación clínica">
               {odontogramVisible && (
                 <div className={ODONTOGRAM_STRIP_CLASSES}>
                   <OdontogramBar
@@ -649,7 +671,7 @@ export default function Cockpit({
                 onOpenStudy={openStudy}
                 tileLayout={tiled}
               />
-              {slideshow && <p className="ds-floating-label">Slideshow running.</p>}
+              {slideshow && <p className="ds-floating-label">Presentación en curso.</p>}
             </section>
 
             {rightVisible && (
@@ -676,10 +698,10 @@ export default function Cockpit({
         </div>
       </div>
 
-      <Drawer side="left" open={leftDrawerOpen} title="Recent History" onClose={() => setLeftDrawerOpen(false)}>
+      <Drawer side="left" open={leftDrawerOpen} title="Historial Reciente" onClose={() => setLeftDrawerOpen(false)}>
         {historyPanel}
       </Drawer>
-      <Drawer side="right" open={rightDrawerOpen} title="ImageInfo" onClose={() => setRightDrawerOpen(false)}>
+      <Drawer side="right" open={rightDrawerOpen} title="Información de Imagen" onClose={() => setRightDrawerOpen(false)}>
         {inspectorPanel}
       </Drawer>
 
@@ -687,7 +709,7 @@ export default function Cockpit({
         ref={fileInputRef}
         type="file"
         accept="image/*"
-        aria-label="Import radiograph preview"
+        aria-label="Importar vista previa de radiografía"
         className="hidden"
         onChange={handleImportFile}
       />
@@ -770,7 +792,7 @@ export default function Cockpit({
           onClose={() => setCaptureOpen(false)}
           onSaved={(saved) => {
             onRefresh();
-            setStatusMessage(`Saved local radiograph ${saved.storagePath.split(/[\\/]/).pop() || saved.imageId}.`);
+            setStatusMessage(`Radiografía local guardada como ${saved.storagePath.split(/[\\/]/).pop() || saved.imageId}.`);
           }}
         />
       )}

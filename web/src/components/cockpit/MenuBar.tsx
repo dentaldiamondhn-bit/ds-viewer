@@ -38,7 +38,7 @@ export default function MenuBar({ mode, hasImage, onAction }: MenuBarProps) {
   }, [openMenu]);
 
   return (
-    <nav ref={containerRef} className={COCKPIT_MENUBAR_CLASSES} aria-label="Application menu">
+    <nav ref={containerRef} className={COCKPIT_MENUBAR_CLASSES} aria-label="Menú de la aplicación">
       {MENUS.map((menu, menuIndex) => {
         const isOpen = openMenu === menu.label;
         const menuId = `${baseId}-menu-${menuIndex}`;
@@ -96,7 +96,7 @@ export default function MenuBar({ mode, hasImage, onAction }: MenuBarProps) {
                         }`}
                       >
                         <span>{item.label}</span>
-                        {status && <span className="ds-floating-label shrink-0">Unavailable</span>}
+                        {status && <span className="ds-floating-label shrink-0">No disponible</span>}
                       </button>
                     </Fragment>
                   );

@@ -29,7 +29,7 @@ test('local fixture mode disables backend and destructive actions', () => {
     const action = actions.find(item => item.id === id);
     assert.ok(action, `${id} should exist`);
     assert.equal(action.disabled, true, `${id} should be disabled locally`);
-    assert.match(action.title, /local fixture mode/i);
+    assert.match(action.title, /modo local de prueba/i);
   }
 });
 
@@ -87,7 +87,7 @@ test('sensor capture is available in both cockpit modes', () => {
 });
 
 test('hardware capture explains that it is unavailable in the web viewer', () => {
-  assert.match(statusMessageFor('capture-twain', 'remote', true), /not available in web viewer/i);
+  assert.match(statusMessageFor('capture-twain', 'remote', true), /no está disponible en el visor web/i);
 });
 
 test('camera and scan/panorama capture are implemented clinical commands', () => {
@@ -112,14 +112,14 @@ test('study deletion needs a selected study (guarded in the cockpit)', () => {
 });
 
 test('unavailable hardware capture explains that it is unavailable in the web viewer', () => {
-  assert.match(statusMessageFor('capture-twain', 'remote', true), /not available in web viewer/i);
+  assert.match(statusMessageFor('capture-twain', 'remote', true), /no está disponible en el visor web/i);
 });
 
 test('local mode adds the read-only reason to unavailable commands', () => {
-  assert.match(statusMessageFor('capture-twain', 'local', true), /local fixture mode/i);
+  assert.match(statusMessageFor('capture-twain', 'local', true), /modo local de prueba/i);
 });
 
 test('image commands without a selection explain what to select first', () => {
-  assert.match(statusMessageFor('edit-image', 'remote', false), /select a radiograph/i);
-  assert.match(statusMessageFor('export', 'remote', false), /select a radiograph/i);
+  assert.match(statusMessageFor('edit-image', 'remote', false), /seleccione una radiografía/i);
+  assert.match(statusMessageFor('export', 'remote', false), /seleccione una radiografía/i);
 });

@@ -3,7 +3,7 @@
 export interface MenuItemDefinition {
   readonly label: string;
   readonly actionId: string;
-  readonly section?: 'Options';
+  readonly section?: 'Opciones';
 }
 
 export interface MenuDefinition {
@@ -13,59 +13,59 @@ export interface MenuDefinition {
 
 export const MENUS: readonly MenuDefinition[] = [
   {
-    label: 'Operation',
+    label: 'Operación',
     items: [
-      { label: 'New Patient / Study', actionId: 'new-study' },
-      { label: 'Search Patient', actionId: 'search' },
-      { label: 'Edit Patient', actionId: 'edit-patient' },
-      { label: 'Delete Study', actionId: 'delete' },
-      { label: 'Recycle Bin', actionId: 'recycle-bin' },
+      { label: 'Nuevo Paciente / Estudio', actionId: 'new-study' },
+      { label: 'Buscar Paciente', actionId: 'search' },
+      { label: 'Editar Paciente', actionId: 'edit-patient' },
+      { label: 'Eliminar Estudio', actionId: 'delete' },
+      { label: 'Papelera de Reciclaje', actionId: 'recycle-bin' },
     ],
   },
   {
-    label: 'Image Operation',
+    label: 'Operación de Imagen',
     items: [
-      { label: 'Tile Grid', actionId: 'tile-grid' },
-      { label: 'Play Slideshow', actionId: 'slideshow' },
-      { label: 'Edit Image', actionId: 'edit-image' },
-      { label: 'Delete Image', actionId: 'delete-selected' },
-      { label: 'Import', actionId: 'import' },
-      { label: 'Export', actionId: 'export' },
-      { label: 'Pretreatment', actionId: 'pretreatment' },
-      { label: 'Filter Presets', actionId: 'filter-presets' },
+      { label: 'Cuadrícula', actionId: 'tile-grid' },
+      { label: 'Reproducir Presentación', actionId: 'slideshow' },
+      { label: 'Editar Imagen', actionId: 'edit-image' },
+      { label: 'Eliminar Imagen', actionId: 'delete-selected' },
+      { label: 'Importar', actionId: 'import' },
+      { label: 'Exportar', actionId: 'export' },
+      { label: 'Pretratamiento', actionId: 'pretreatment' },
+      { label: 'Filtros Preestablecidos', actionId: 'filter-presets' },
     ],
   },
   {
-    label: 'Image Source',
+    label: 'Fuente de Imagen',
     items: [
-      { label: 'Intraoral X-Ray Sensor', actionId: 'capture-sensor' },
-      { label: 'Video Camera', actionId: 'capture-camera' },
+      { label: 'Sensor de Rayos X Intraoral', actionId: 'capture-sensor' },
+      { label: 'Cámara de Video', actionId: 'capture-camera' },
       { label: 'SCAN', actionId: 'capture-scan' },
-      { label: 'Panorama', actionId: 'capture-panorama' },
+      { label: 'Panorámica', actionId: 'capture-panorama' },
     ],
   },
   {
-    label: 'View',
+    label: 'Ver',
     items: [
-      { label: 'Toggle Left Tree', actionId: 'toggle-left' },
-      { label: 'Toggle ImageInfo', actionId: 'toggle-right' },
-      { label: 'Toggle Odontogram', actionId: 'toggle-odontogram' },
-      { label: 'Reset View', actionId: 'reset-view' },
+      { label: 'Mostrar/Ocultar Árbol Izquierdo', actionId: 'toggle-left' },
+      { label: 'Mostrar/Ocultar Información de Imagen', actionId: 'toggle-right' },
+      { label: 'Mostrar/Ocultar Odontograma', actionId: 'toggle-odontogram' },
+      { label: 'Restablecer Vista', actionId: 'reset-view' },
     ],
   },
   {
-    label: 'Tools',
+    label: 'Herramientas',
     items: [
-      { label: 'Calibration', actionId: 'options-calibration', section: 'Options' },
-      { label: 'Notation Default', actionId: 'options-notation', section: 'Options' },
-      { label: 'Theme', actionId: 'options-theme', section: 'Options' },
+      { label: 'Calibración', actionId: 'options-calibration', section: 'Opciones' },
+      { label: 'Notación Predeterminada', actionId: 'options-notation', section: 'Opciones' },
+      { label: 'Tema', actionId: 'options-theme', section: 'Opciones' },
     ],
   },
   {
-    label: 'Help',
+    label: 'Ayuda',
     items: [
-      { label: 'Shortcuts & Info', actionId: 'help-shortcuts' },
-      { label: 'About DS Viewer', actionId: 'help-about' },
+      { label: 'Atajos e Información', actionId: 'help-shortcuts' },
+      { label: 'Acerca de DS Viewer', actionId: 'help-about' },
     ],
   },
 ];

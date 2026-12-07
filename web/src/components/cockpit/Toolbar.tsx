@@ -29,9 +29,9 @@ const GROUPS: readonly Exclude<ToolbarActionGroup, 'menu-only'>[] = [
 ];
 
 const GROUP_LABELS: Record<Exclude<ToolbarActionGroup, 'menu-only'>, string> = {
-  patient: 'Patient and study actions',
-  viewing: 'Viewing and editor actions',
-  capture: 'Capture and output actions',
+  patient: 'Acciones de paciente y estudio',
+  viewing: 'Acciones de visualización y edición',
+  capture: 'Acciones de captura y salida',
 };
 
 export default function Toolbar({
@@ -49,7 +49,7 @@ export default function Toolbar({
   }
 
   return (
-    <header className={TOOLBAR_CLASSES} aria-label="Clinical toolbar">
+    <header className={TOOLBAR_CLASSES} aria-label="Barra de herramientas clínica">
       {GROUPS.map((group, groupIndex) => (
         <Fragment key={group}>
           {groupIndex > 0 && <span className={TOOLBAR_DIVIDER_CLASSES} aria-hidden="true" />}
@@ -79,7 +79,7 @@ export default function Toolbar({
                       className="absolute -right-1 -top-1 rounded-full bg-sky-200 px-1 text-[0.55rem] font-bold leading-[1.1] text-[#0f3f7a]"
                       aria-hidden="true"
                     >
-                      ON
+                      ACT
                     </span>
                   )}
                 </button>
@@ -93,8 +93,8 @@ export default function Toolbar({
         type="search"
         value={searchQuery}
         onChange={handleSearch}
-        placeholder="Search studies"
-        aria-label="Search studies"
+        placeholder="Buscar estudios"
+        aria-label="Buscar estudios"
         className="ml-auto hidden h-8 w-36 shrink-0 rounded-lg bg-white/10 px-3 text-xs text-white outline-none ring-1 ring-inset ring-white/20 placeholder:text-white/60 focus:bg-white/20 focus:ring-white/50 sm:block xl:w-52"
       />
 
