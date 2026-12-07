@@ -64,13 +64,21 @@ export default function ServiceWorkerRegistrar() {
   if (!updateAvailable) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-50">
+    <div className="ds-glass ds-rim fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-lg px-3 py-2">
+      <p className="text-xs font-medium text-clinical-ink">Nueva versión disponible</p>
       <button
         type="button"
         onClick={applyUpdate}
-        className="ds-glass ds-rim rounded-lg px-3 py-2 text-xs font-medium text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+        className="rounded border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent"
       >
-        Update available
+        Actualizar
+      </button>
+      <button
+        type="button"
+        onClick={() => setUpdateAvailable(false)}
+        className="rounded border border-white/20 px-2 py-1 text-xs text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent"
+      >
+        Más tarde
       </button>
     </div>
   );

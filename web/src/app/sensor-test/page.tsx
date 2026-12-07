@@ -12,6 +12,16 @@ interface PreviewRenderer {
 const IMAGE_WIDTH = 1200;
 const IMAGE_HEIGHT = 1600;
 
+const STATUS_LABELS: Record<string, string> = {
+  disconnected: 'Desconectado',
+  connecting: 'Conectando',
+  initialized: 'Inicializado',
+  armed: 'Armado',
+  capturing: 'Capturando',
+  ready: 'Listo',
+  error: 'Error',
+};
+
 export default function SensorTestPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<PreviewRenderer | null>(null);
@@ -52,10 +62,10 @@ export default function SensorTestPage() {
 
   const assertWebUsbReady = () => {
     if (typeof navigator === 'undefined' || !('usb' in navigator)) {
-      throw new Error('WebUSB is unavailable in this browser');
+      throw new Error('WebUSB no está disponible en este navegador');
     }
     if (typeof window !== 'undefined' && !window.isSecureContext) {
-      throw new Error('WebUSB requires a secure context (https or localhost)');
+      throw new Error('WebUSB requiere un contexto seguro (https o localhost)');
     }
   };
 
@@ -67,7 +77,7 @@ export default function SensorTestPage() {
     renderLuma(result.luma8);
     setStatus('ready');
     log(
-      `Frame decoded. Auto window: F34=${result.decoded.window.f34}, F38=${result.decoded.window.f38}`,
+      `Fotograma decodificado. Ventana automática: F34=${result.decoded.window.f34}, F38=${result.decoded.window.f38}`,
     );
   };
 
@@ -75,13 +85,13 @@ export default function SensorTestPage() {
     try {
       assertWebUsbReady();
       setStatus('connecting');
-      log('Requesting WebUSB device (VID 0x04b4, PID 0x0042)...');
+      log('Solicitando dispositivo WebUSB (VID 0x04b4, PID 0x0042)...');
       const info = await sensorAdapter.connectWebUsb();
       setStatus('initialized');
-      log(`Connected & initialized: ${JSON.stringify(info)}`);
+      log(`Conectado e inicializado: ${JSON.stringify(info)}`);
     } catch (err) {
       setStatus('error');
-      log(`Connect error: ${err instanceof Error ? err.message : String(err)}`);
+      log(`Error de conexión: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -91,12 +101,12 @@ export default function SensorTestPage() {
     try {
       assertWebUsbReady();
       setStatus('armed');
-      log('Arming X-ray trigger loop (0xb7 -> 0xb8 -> 0xb5)...');
+      log('Armando el bucle de disparo de rayos X (0xb7 -> 0xb8 -> 0xb5)...');
       const result = await sensorAdapter.armAndCapture({ signal: ac.signal });
       acceptFrame(result);
     } catch (err) {
       setStatus('initialized');
-      log(`Arm/capture stopped: ${err instanceof Error ? err.message : String(err)}`);
+      log(`Armado/captura detenido: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       abortRef.current = null;
     }
@@ -108,12 +118,12 @@ export default function SensorTestPage() {
     try {
       assertWebUsbReady();
       setStatus('capturing');
-      log('Forcing immediate full-frame read (0xbe -> 0xb6 -> 3,884,888 bytes)...');
+      log('Forzando lectura completa inmediata (0xbe -> 0xb6 -> 3,884,888 bytes)...');
       const result = await sensorAdapter.captureAndDecode({ signal: ac.signal });
       acceptFrame(result);
     } catch (err) {
       setStatus('error');
-      log(`Manual capture error: ${err instanceof Error ? err.message : String(err)}`);
+      log(`Error de captura manual: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       abortRef.current = null;
     }
@@ -121,7 +131,7 @@ export default function SensorTestPage() {
 
   const handleCancel = () => {
     abortRef.current?.abort();
-    log('Abort signal sent.');
+    log('Señal de cancelación enviada.');
   };
 
   const handleDisconnect = async () => {
@@ -129,9 +139,9 @@ export default function SensorTestPage() {
       abortRef.current?.abort();
       await sensorAdapter.disconnect();
       setStatus('disconnected');
-      log('Sensor disconnected (0xbd teardown sent).');
+      log('Sensor desconectado (0xbd teardown enviado).');
     } catch (err) {
-      log(`Disconnect error: ${err instanceof Error ? err.message : String(err)}`);
+      log(`Error de desconexión: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -154,9 +164,9 @@ export default function SensorTestPage() {
       <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6">
         <section className="space-y-4 bg-slate-900/80 border border-slate-800 rounded-xl p-5">
           <div className="flex items-center justify-between">
-            <h1 className="text-lg font-semibold">Handy WebUSB Bench</h1>
+            <h1 className="text-lg font-semibold">Banco de pruebas WebUSB Handy</h1>
             <span className="px-2.5 py-1 text-xs rounded-full bg-cyan-950 text-cyan-300 border border-cyan-800">
-              {status}
+              {STATUS_LABELS[status] ?? status}
             </span>
           </div>
 
@@ -165,38 +175,38 @@ export default function SensorTestPage() {
               onClick={handleConnect}
               className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium"
             >
-              1. Connect USB
+              1. Conectar USB
             </button>
             <button
               onClick={handleDisconnect}
               className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-medium"
             >
-              Disconnect
+              Desconectar
             </button>
             <button
               onClick={handleArmAndCapture}
               className="px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-sm font-medium"
             >
-              2. Arm X-Ray
+              2. Armar Rayos X
             </button>
             <button
               onClick={handleManualCapture}
               className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium"
             >
-              Force Dark Frame
+              Forzar Fotograma Oscuro
             </button>
             <button
               onClick={handleCancel}
               className="col-span-2 px-3 py-2 rounded-lg bg-amber-700/80 hover:bg-amber-600 text-sm font-medium"
             >
-              Cancel / Abort Operation
+              Cancelar / Abortar Operación
             </button>
           </div>
 
           <div className="space-y-3 pt-3 border-t border-slate-800">
             <h2 className="text-sm font-medium text-slate-300">Window &amp; Gamma</h2>
             <label className="block text-xs text-slate-400">
-              Low Cutoff (F34): {f34}
+              Corte Bajo (F34): {f34}
               <input
                 type="range"
                 min={0}
@@ -207,7 +217,7 @@ export default function SensorTestPage() {
               />
             </label>
             <label className="block text-xs text-slate-400">
-              High Cutoff (F38): {f38}
+              Corte Alto (F38): {f38}
               <input
                 type="range"
                 min={0}
@@ -235,7 +245,7 @@ export default function SensorTestPage() {
             <h2 className="text-sm font-medium text-slate-300 mb-2">USB &amp; Pipeline Log</h2>
             <div className="h-56 overflow-y-auto bg-black/50 rounded-lg p-2.5 font-mono text-xs space-y-1 text-slate-300">
               {logs.length === 0 ? (
-                <div className="text-slate-500">Ready...</div>
+                <div className="text-slate-500">Listo...</div>
               ) : (
                 logs.map((entry, index) => <div key={index}>{entry}</div>)
               )}

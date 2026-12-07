@@ -57,6 +57,46 @@ test('layout omits the Clerk bridge in local mode but keeps the worker', () => {
   assert.match(layout, /ServiceWorkerRegistrar/);
 });
 
+test('app shell declares Spanish language and clinical metadata', () => {
+  const layout = source('../../app/layout.tsx');
+  assert.match(layout, /<html lang="es"/);
+  assert.match(layout, /description: 'Visor clínico de radiografías dentales'/);
+});
+
+test('sign-in shell exposes the Spanish offline-mode copy', () => {
+  const page = source('../../app/sign-in/[[...rest]]/page.tsx');
+  assert.match(page, /Modo sin conexión/);
+  assert.match(page, /El modo local de prueba está activo\. No se requiere iniciar sesión\./);
+  assert.match(page, /Abrir visor/);
+  assert.match(page, /Iniciar sesión/);
+});
+
+test('standalone route pages use Spanish clinical copy', () => {
+  const patient = source('../../app/patients/[patientNo]/page.tsx');
+  assert.match(patient, /Cargando…/);
+  assert.match(patient, /No disponible/);
+  assert.match(patient, /Sin descripción/);
+  assert.match(patient, /Volver/);
+  assert.match(patient, /Todos los estudios/);
+
+  const study = source('../../app/studies/[studyId]/page.tsx');
+  assert.match(study, /Cargando…/);
+  assert.match(study, /No disponible/);
+  assert.match(study, /Sin descripción/);
+  assert.match(study, /Volver/);
+  assert.match(study, /Todos los estudios/);
+});
+
+test('standalone lists render clinical timestamps through formatClinicalDateTime', () => {
+  const list = source('../../components/studies/StudyList.tsx');
+  assert.match(list, /formatClinicalDateTime/);
+  assert.match(list, /Sin descripción/);
+  const patient = source('../../app/patients/[patientNo]/page.tsx');
+  assert.match(patient, /formatClinicalDateTime/);
+  const study = source('../../app/studies/[studyId]/page.tsx');
+  assert.match(study, /formatClinicalDateTime/);
+});
+
 test('StudyList has no clinicId identifier', () => {
   const list = source('../../components/studies/StudyList.tsx');
   assert.doesNotMatch(list, /clinicId/);

@@ -7,7 +7,7 @@ import 'tailwindcss/tailwind.css';
 
 export const metadata: Metadata = {
   title: 'DS Viewer',
-  description: 'Clinical dental radiograph viewer',
+  description: 'Visor clínico de radiografías dentales',
   icons: {
     icon: [
       { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
@@ -54,7 +54,7 @@ body { background-color: rgb(var(--ds-canvas)); color: rgb(var(--ds-ink)); }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   const shell = (bridge?: ReactNode) => (
-    <html lang="en" className="dark">
+    <html lang="es" className="dark">
       <head>
         <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#0ea5e9" />

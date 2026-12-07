@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
+import { formatClinicalDateTime } from '../../lib/ds-viewer/format.ts';
 import { filterVisibleStudies } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
 
@@ -57,7 +58,7 @@ export default function StudyList({ refreshKey = 0 }: StudyListProps) {
   }, [studies, query]);
 
   return (
-    <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Study search">
+    <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Búsqueda de estudios">
       <div className="relative">
         <input
           id="study-search"
@@ -68,21 +69,21 @@ export default function StudyList({ refreshKey = 0 }: StudyListProps) {
           className="peer ds-rim h-14 w-full rounded-xl bg-clinical-surface/50 px-4 pb-2 pt-6 text-clinical-ink outline-none placeholder:text-transparent focus:border-clinical-accent focus:ring-1 focus:ring-clinical-accent"
         />
         <label htmlFor="study-search" className="ds-floating-label pointer-events-none absolute left-4 top-1.5 origin-left transition-transform duration-150 peer-placeholder-shown:translate-y-2 peer-placeholder-shown:scale-110 peer-focus:translate-y-0 peer-focus:scale-100">
-          Search patient, description or date
+          Buscar paciente, descripción o fecha
         </label>
       </div>
 
       <p className="ds-floating-label mt-3" aria-live="polite">
-        {loaded ? `${visible.length} of ${visibleTotal} studies` : 'Loading offline studies…'}
+        {loaded ? `${visible.length} de ${visibleTotal} estudios` : 'Cargando estudios sin conexión…'}
       </p>
 
       {unavailable ? (
         <p role="alert" className="ds-rim mt-4 rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-ink">
-          Offline storage is unavailable on this device.
+          El almacenamiento sin conexión no está disponible en este dispositivo.
         </p>
       ) : visible.length === 0 ? (
         <p className="ds-rim mt-4 rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-muted">
-          {loaded ? 'No studies match this search.' : 'Loading offline studies…'}
+          {loaded ? 'Ningún estudio coincide con esta búsqueda.' : 'Cargando estudios sin conexión…'}
         </p>
       ) : (
         <ul className="mt-4 space-y-3">
@@ -93,12 +94,12 @@ export default function StudyList({ refreshKey = 0 }: StudyListProps) {
                 className="ds-rim block rounded-xl bg-clinical-surface/50 px-4 py-3 outline-none transition hover:border-clinical-accent hover:bg-clinical-accent/5 focus-visible:ring-2 focus-visible:ring-clinical-accent"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="font-medium text-clinical-ink">{study.patientName || study.patientNo || 'Unnamed patient'}</p>
+                  <p className="font-medium text-clinical-ink">{study.patientName || study.patientNo || 'Paciente sin nombre'}</p>
                   <time className="ds-floating-label" dateTime={study.studyDate || undefined}>
-                    {study.studyDate || 'Date unavailable'}
+                    {formatClinicalDateTime(study.studyDate) || 'No disponible'}
                   </time>
                 </div>
-                <p className="mt-1 text-sm text-clinical-muted">{study.sDescription || 'No description'}</p>
+                <p className="mt-1 text-sm text-clinical-muted">{study.sDescription || 'Sin descripción'}</p>
                 {study.patientNo && <p className="ds-floating-label mt-1">{study.patientNo}</p>}
               </Link>
             </li>

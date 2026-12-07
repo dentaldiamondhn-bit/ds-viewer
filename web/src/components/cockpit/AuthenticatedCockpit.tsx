@@ -18,17 +18,17 @@ type SyncState =
 function syncMessage(state: SyncState): string {
   switch (state.kind) {
     case 'syncing':
-      return 'Syncing study metadata…';
+      return 'Sincronizando metadatos de estudios…';
     case 'synced':
       if (state.pending > 0 || state.failed > 0) {
-        return `${state.studies} studies · ${state.pending} pending${state.failed > 0 ? ` · ${state.failed} failed` : ''}`;
+        return `${state.studies} estudios · ${state.pending} pendientes${state.failed > 0 ? ` · ${state.failed} fallidas` : ''}`;
       }
-      return `Synced ${state.studies} studies and ${state.images} images`;
+      return `Se sincronizaron ${state.studies} estudios y ${state.images} imágenes`;
     case 'offline':
     case 'error':
-      return `Not synced — ${state.reason}. Showing studies already stored offline.`;
+      return `Sin sincronizar — ${state.reason}. Se muestran los estudios ya guardados sin conexión.`;
     default:
-      return 'Checking sync status…';
+      return 'Comprobando estado de sincronización…';
   }
 }
 
@@ -64,9 +64,9 @@ export default function AuthenticatedCockpit() {
     };
 
     async function run() {
-      if (!isSignedIn) return offline('Sign in to sync metadata');
+      if (!isSignedIn) return offline('Inicie sesión para sincronizar metadatos');
       const client = createDentalClient();
-      if (!client) return offline('Supabase is not configured');
+      if (!client) return offline('Supabase no está configurado');
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {
@@ -82,14 +82,14 @@ export default function AuthenticatedCockpit() {
         setSync({ kind: 'synced', ...counts, pending: outbox.pending, failed: outbox.failed });
       } catch (cause) {
         if (!cancelled) {
-          setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'metadata sync failed' });
+          setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'falló la sincronización de metadatos' });
         }
       }
     }
 
     void run().catch((cause: unknown) => {
       if (!cancelled) {
-        setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'metadata sync failed' });
+        setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'falló la sincronización de metadatos' });
       }
     });
     return () => {

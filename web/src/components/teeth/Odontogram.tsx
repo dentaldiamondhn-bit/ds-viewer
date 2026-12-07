@@ -49,15 +49,15 @@ export default function Odontogram({ tLocationRaw, notation, onCommit }: Odontog
   }
 
   return (
-    <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Odontogram">
+    <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Odontograma">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-clinical-ink">Teeth</h2>
+          <h2 className="text-sm font-semibold text-clinical-ink">Dientes</h2>
           <p className="ds-floating-label mt-0.5">
-            {deciduous ? 'Legacy deciduous selection' : `${displayed.length} selected`}
+            {deciduous ? 'Selección deciduous heredada' : `${displayed.length} seleccionados`}
           </p>
         </div>
-        <div className="ds-rim inline-flex rounded-lg p-0.5" role="group" aria-label="Tooth notation">
+        <div className="ds-rim inline-flex rounded-lg p-0.5" role="group" aria-label="Notación dental">
           {(['ch', 'fdi', 'universal'] as const).map(option => (
             <button
               key={option}

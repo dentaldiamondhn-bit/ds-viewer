@@ -341,14 +341,14 @@ export default function OdontogramBar({
             <div className="relative min-w-0">
               <NumberRow
                 cells={matrix.upper}
-                label="Upper tooth numbers"
+                label="Números de dientes superiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 handlers={syncHandlers}
               />
               <CheckboxRow
                 cells={matrix.upper}
-                label="Upper tooth checkboxes"
+                label="Casillas de dientes superiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 selected={selected}
@@ -360,7 +360,7 @@ export default function OdontogramBar({
               <div className="my-0.5 border-b border-clinical-rim/50" aria-hidden="true" />
               <CheckboxRow
                 cells={matrix.lower}
-                label="Lower tooth checkboxes"
+                label="Casillas de dientes inferiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 selected={selected}
@@ -371,7 +371,7 @@ export default function OdontogramBar({
               />
               <NumberRow
                 cells={matrix.lower}
-                label="Lower tooth numbers"
+                label="Números de dientes inferiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 handlers={syncHandlers}

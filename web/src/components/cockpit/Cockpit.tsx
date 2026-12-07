@@ -478,7 +478,7 @@ export default function Cockpit({
   async function handleDeleteConfirm() {
     const idsToDelete = selectedImageIds.size > 0 ? Array.from(selectedImageIds) : (activeImage ? [activeImage.imageId] : []);
     if (idsToDelete.length === 0) {
-      setStatusMessage('Select one or more radiographs to delete.');
+      setStatusMessage('Seleccione una o más radiografías para eliminar.');
       setDeleteConfirmOpen(false);
       return;
     }

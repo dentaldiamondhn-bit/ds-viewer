@@ -84,3 +84,11 @@ test('registrar registers the production worker and offers an update reload', ()
   assert.match(registrar, /NODE_ENV/);
   assert.match(registrar, /SKIP_WAITING/);
 });
+
+test('service worker update prompt is Spanish', () => {
+  const registrar = source('../../components/ServiceWorkerRegistrar.tsx');
+
+  assert.match(registrar, /Nueva versión disponible/);
+  assert.match(registrar, /Actualizar/);
+  assert.match(registrar, /Más tarde/);
+});
