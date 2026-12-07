@@ -698,6 +698,42 @@ def test_verify_feb_study_unverified_when_no_match():
     assert result == "unverified"
 
 
+def test_verify_feb_study_local_keys_cannot_satisfy_path_rule():
+    result = admin.verify_feb_study(
+        {"id": U1, "paciente_id": "no-match", "study_number": "no-match"},
+        paths_by_uuid={U1: ["1/2/1-2-3.jpg"]},
+        legacy_keys=set(),
+        local_keys={("1", "2")},
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+    assert result == "unverified"
+
+
+def test_verify_feb_study_study_number_requires_legacy_row_not_local_keys():
+    result = admin.verify_feb_study(
+        {"id": U1, "paciente_id": "no-match", "study_number": "213"},
+        paths_by_uuid={U1: []},
+        legacy_keys=set(),
+        local_keys={("144", "213")},
+        local_study_ids={213},
+        patients_no_to_id={},
+    )
+    assert result == "unverified"
+
+
+def test_verify_feb_study_legacy_keys_verify_without_local_keys():
+    result = admin.verify_feb_study(
+        {"id": U1, "paciente_id": "no-match", "study_number": "no-match"},
+        paths_by_uuid={U1: ["1/2/1-2-3.jpg"]},
+        legacy_keys={("1", "2")},
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+    assert result == "path"
+
+
 def test_build_dedupe_plan_excludes_unverified_studies_and_their_images():
     c1, c2, f1, f2, f3 = (_uuid_n(n) for n in range(1, 6))
     fi1, fi2a, fi2b, fi3 = (_uuid_n(n) for n in range(11, 15))

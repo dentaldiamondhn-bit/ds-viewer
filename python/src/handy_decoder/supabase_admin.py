@@ -515,8 +515,8 @@ def verify_feb_study(
     patients_no_to_id: Mapping[str, int],
 ) -> str:
     """One of `"path"`, `"paciente"`, `"study_number"`, `"unverified"`."""
-    keys_available = _key_set(legacy_keys) | _key_set(local_keys)
-    sid_keys = {key[1] for key in keys_available}
+    legacy = _key_set(legacy_keys)
+    sid_keys = {key[1] for key in legacy}
     row_id = str(row.get("id") or "")
 
     # 1. image paths parse to exactly one (PatientID, StudyID) key in legacy_keys
@@ -524,7 +524,7 @@ def verify_feb_study(
     parsed_keys = {key for key in (_parse_image_path(p) for p in image_paths) if key is not None}
     if len(parsed_keys) == 1:
         key = next(iter(parsed_keys))
-        if key in keys_available:
+        if key in legacy:
             return "path"
 
     study_number_raw = row.get("study_number")
@@ -537,7 +537,7 @@ def verify_feb_study(
     if patient_id is not None:
         pid_component = _norm_component(patient_id)
         for sid in sid_candidates_norm:
-            if (pid_component, sid) in keys_available:
+            if (pid_component, sid) in legacy:
                 return "paciente"
 
     # 3. study_number -> local StudyID + some legacy row carries that legacy_study_id
@@ -642,7 +642,6 @@ def build_dedupe_plan(
         for row in remote_legacy_studies
         if _norm_component(row.get("legacy_study_id"))
     }
-    keys_available = local_keys_normalized | remote_legacy_keys
 
     # image paths per study uuid
     paths_by_uuid: dict[str, list[str]] = {}
@@ -677,7 +676,7 @@ def build_dedupe_plan(
         verification = verify_feb_study(
             feb,
             paths_by_uuid=paths_by_uuid,
-            legacy_keys=keys_available,
+            legacy_keys=remote_legacy_keys,
             local_keys=local_keys_normalized,
             local_study_ids=local_study_ids,
             patients_no_to_id=patients_no_to_id,
