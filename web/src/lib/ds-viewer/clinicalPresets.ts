@@ -21,7 +21,7 @@ export const CLINICAL_PRESETS: readonly EnhancementPreset[] = [
     invert: false,
   },
   {
-    name: 'Endo High-Contrast',
+    name: 'Endodoncia Alto Contraste',
     brightness: 0,
     contrast: 1.5,
     gamma: 0.8,
@@ -30,7 +30,7 @@ export const CLINICAL_PRESETS: readonly EnhancementPreset[] = [
     invert: false,
   },
   {
-    name: 'Perio Bone Detail',
+    name: 'Detalle Óseo Periodontal',
     brightness: 12,
     contrast: 1.25,
     gamma: 0.9,
@@ -39,7 +39,7 @@ export const CLINICAL_PRESETS: readonly EnhancementPreset[] = [
     invert: false,
   },
   {
-    name: 'Dentin / Caries',
+    name: 'Dentina / Caries',
     brightness: -10,
     contrast: 1.15,
     gamma: 1.1,
@@ -48,7 +48,7 @@ export const CLINICAL_PRESETS: readonly EnhancementPreset[] = [
     invert: false,
   },
   {
-    name: 'Invert',
+    name: 'Negativo',
     brightness: 0,
     contrast: 1,
     gamma: 1,
@@ -57,7 +57,7 @@ export const CLINICAL_PRESETS: readonly EnhancementPreset[] = [
     invert: true,
   },
   {
-    name: 'Sharpen',
+    name: 'Nitidez',
     brightness: 0,
     contrast: 1,
     gamma: 1,

@@ -12,11 +12,11 @@ test('clinical presets expose the six DS Viewer pretreatment presets', () => {
   const names = CLINICAL_PRESETS.map(p => p.name);
   assert.deepEqual(names, [
     'Original',
-    'Endo High-Contrast',
-    'Perio Bone Detail',
-    'Dentin / Caries',
-    'Invert',
-    'Sharpen',
+    'Endodoncia Alto Contraste',
+    'Detalle Óseo Periodontal',
+    'Dentina / Caries',
+    'Negativo',
+    'Nitidez',
   ]);
 });
 
@@ -31,21 +31,21 @@ test('original preset is a neutral, non-destructive identity', () => {
 });
 
 test('endo high-contrast raises contrast and lowers gamma with CLAHE', () => {
-  const endo = findClinicalPreset('Endo High-Contrast')!;
+  const endo = findClinicalPreset('Endodoncia Alto Contraste')!;
   assert.ok(endo.contrast > 1);
   assert.ok(endo.gamma < 1);
   assert.equal(endo.clahe, true);
 });
 
 test('invert preset only flips invert', () => {
-  const invert = findClinicalPreset('Invert')!;
+  const invert = findClinicalPreset('Negativo')!;
   assert.equal(invert.invert, true);
   assert.equal(invert.contrast, 1);
   assert.equal(invert.clahe, false);
 });
 
 test('sharpen preset only enables sharpen', () => {
-  const sharpen = findClinicalPreset('Sharpen')!;
+  const sharpen = findClinicalPreset('Nitidez')!;
   assert.equal(sharpen.sharpen, true);
   assert.equal(sharpen.clahe, false);
   assert.equal(sharpen.invert, false);
@@ -54,10 +54,10 @@ test('sharpen preset only enables sharpen', () => {
 test('applyClinicalPreset appends the preset without mutating the input', () => {
   const annotations = emptyAnnotations();
   const before = structuredClone(annotations);
-  const next = applyClinicalPreset(annotations, findClinicalPreset('Sharpen')!);
+  const next = applyClinicalPreset(annotations, findClinicalPreset('Nitidez')!);
   assert.notEqual(next, annotations);
   assert.equal(next.presets.length, 1);
-  assert.equal(next.presets[0]!.name, 'Sharpen');
+  assert.equal(next.presets[0]!.name, 'Nitidez');
   // Input unchanged.
   assert.deepEqual(annotations, before);
 });

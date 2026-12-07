@@ -217,7 +217,7 @@ export default function DentalSeriesSelector({
   return (
     <section
       className={`ds-glass ds-rim rounded-xl p-2.5 sm:p-3 border border-white/10 bg-clinical-surface/40 ${className ?? ''}`}
-      aria-label="Select Series"
+      aria-label="Seleccionar Serie"
       style={{ overflowX: 'hidden' }}
     >
       <style>{`
@@ -238,14 +238,14 @@ export default function DentalSeriesSelector({
             aria-expanded="true"
           >
             <span className="text-[0.55rem] font-bold uppercase tracking-wider text-clinical-muted">
-              Dental Series
+              Serie Dental
             </span>
           </div>
           <ul
             ref={listRef}
             role="tree"
             className="min-w-0 flex-col gap-0.5 overflow-y-auto overflow-x-hidden"
-            aria-label="Dental Series"
+            aria-label="Serie Dental"
             onKeyDown={handleKeyDown}
             style={{
               scrollbarWidth: 'thin',
@@ -291,7 +291,7 @@ export default function DentalSeriesSelector({
         <div className="flex-1 flex flex-col min-w-0">
           <div className="flex items-center justify-between px-2 py-1 border-b border-white/10">
             <span className="text-[0.55rem] font-bold uppercase tracking-wider text-clinical-muted">
-              Mount preview
+              Vista previa del montaje
             </span>
             {selected && (
               <span className="text-[0.55rem] font-mono text-clinical-muted">
@@ -309,7 +309,7 @@ export default function DentalSeriesSelector({
           {selected && (
             <div className="px-2 py-1 border-t border-white/10">
               <p className="text-[0.55rem] text-clinical-muted leading-relaxed">
-                {selected.label} · {selected.slots.length} slot(s)
+                {selected.label} · {selected.slots.length} {selected.slots.length === 1 ? 'ranura' : 'ranuras'}
               </p>
             </div>
           )}

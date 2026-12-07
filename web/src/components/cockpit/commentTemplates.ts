@@ -8,9 +8,9 @@ export interface CommentTemplate {
 
 export const COMMENT_TEMPLATES: readonly CommentTemplate[] = [
   { key: 'TP_CARIES', label: 'Caries', snippet: 'Caries' },
-  { key: 'TP_ABSCESS', label: 'Abscess', snippet: 'Abscess' },
-  { key: 'TP_ROOTCANAL', label: 'Root Canal', snippet: 'Root Canal' },
-  { key: 'TP_FILLING', label: 'Filling', snippet: 'Filling' },
+  { key: 'TP_ABSCESS', label: 'Absceso', snippet: 'Absceso' },
+  { key: 'TP_ROOTCANAL', label: 'Conducto Radicular', snippet: 'Conducto Radicular' },
+  { key: 'TP_FILLING', label: 'Obturación', snippet: 'Obturación' },
 ] as const;
 
 /** Append a template snippet to an existing comment draft, on a new line. */

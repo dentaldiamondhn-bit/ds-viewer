@@ -74,8 +74,8 @@ export default function EditPatientStudyModal({
     setSaving(false);
     setMessage(
       mode === 'remote'
-        ? 'Study updated locally; queued for sync.'
-        : 'Study updated locally.',
+        ? 'Estudio actualizado localmente; en cola para sincronizar.'
+        : 'Estudio actualizado localmente.',
     );
     onStudyUpdated(next);
   }
@@ -93,14 +93,14 @@ export default function EditPatientStudyModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="Edit patient / study"
+      aria-label="Editar paciente / estudio"
     >
       <div className="ds-glass ds-rim flex max-h-full w-full max-w-2xl flex-col overflow-hidden overflow-x-hidden rounded-2xl p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
           <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">Edit Patient / Study</h2>
+            <h2 className="text-sm font-semibold text-clinical-ink">Editar Paciente / Estudio</h2>
             <p className="ds-floating-label">
-              {study.patientName || study.patientNo} · {mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}
+              {study.patientName || study.patientNo} · {mode === 'local' ? 'Modo local de prueba' : 'Estación sincronizada'}
             </p>
           </div>
           <button
@@ -108,19 +108,19 @@ export default function EditPatientStudyModal({
             onClick={onClose}
             className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
           >
-            Close
+            Cerrar
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 space-y-3">
           <fieldset className="ds-rim rounded-lg p-2 border border-clinical-rim/30">
             <legend className="px-2 text-[0.6rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Patient
+              Paciente
             </legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2 grid gap-2">
               <div>
                 <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                  Patient ID
+                  ID de Paciente
                 </label>
                 <input
                   type="text"
@@ -131,7 +131,7 @@ export default function EditPatientStudyModal({
               </div>
               <div>
                 <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                  Patient name
+                  Nombre del paciente
                 </label>
                 <input
                   type="text"
@@ -145,12 +145,12 @@ export default function EditPatientStudyModal({
 
           <fieldset className="ds-rim rounded-lg p-2 border border-clinical-rim/30">
             <legend className="px-2 text-[0.6rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Study
+              Estudio
             </legend>
             <div className="mt-2 space-y-2">
               <div>
                 <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                  Layout template (SAlignment)
+                  Plantilla de diseño (SAlignment)
                 </label>
                 <DentalSeriesSelector
                   value={sAlignment}
@@ -169,7 +169,7 @@ export default function EditPatientStudyModal({
               </div>
               <div>
                 <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                  Description
+                  Descripción
                 </label>
                 <input
                   type="text"
@@ -185,7 +185,7 @@ export default function EditPatientStudyModal({
               </div>
               <div>
                 <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                  Comments
+                  Comentarios
                 </label>
                 <textarea
                   value={sComments}
@@ -204,14 +204,14 @@ export default function EditPatientStudyModal({
 
         <div className="border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2">
           <p className="ds-floating-label text-xs text-clinical-muted">
-            Writes to local Dexie and `dental_studies` only — never to `patients`.
+            Escribe solo en Dexie local y `dental_studies` — nunca en `patients`.
           </p>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClose} disabled={saving} className={BUTTON_CLASSES}>
-              Cancel
+              Cancelar
             </button>
             <button type="button" onClick={handleSubmit} disabled={saving} className={PRIMARY_CLASSES}>
-              {saving ? 'Saving…' : 'Save changes'}
+              {saving ? 'Guardando…' : 'Guardar cambios'}
             </button>
           </div>
         </div>

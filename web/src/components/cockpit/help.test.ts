@@ -18,12 +18,12 @@ test('shortcuts modal lists the clinical keyboard shortcuts', () => {
 
 test('shortcuts modal exposes live diagnostics (Dexie + outbox + Supabase)', () => {
   const text = shortcuts();
-  assert.match(text, /Studies \(Dexie\)/);
-  assert.match(text, /Images \(Dexie\)/);
-  assert.match(text, /Capture blobs \(Dexie\)/);
-  assert.match(text, /Outbox queued/);
-  assert.match(text, /Outbox failed/);
-  assert.match(text, /Supabase client/);
+  assert.match(text, /Estudios \(Dexie\)/);
+  assert.match(text, /Imágenes \(Dexie\)/);
+  assert.match(text, /Blobs de captura \(Dexie\)/);
+  assert.match(text, /Cola de salida pendiente/);
+  assert.match(text, /Cola de salida fallida/);
+  assert.match(text, /Cliente Supabase/);
   assert.match(text, /ds-glash|ds-glass/);
   assert.match(text, /ds-rim/);
 });

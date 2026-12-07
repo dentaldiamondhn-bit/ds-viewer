@@ -12,11 +12,11 @@ test('template.ini keys are preserved in order', () => {
 test('English.ini labels map to the four clinical snippets', () => {
   assert.deepEqual(
     COMMENT_TEMPLATES.map(template => template.label),
-    ['Caries', 'Abscess', 'Root Canal', 'Filling'],
+    ['Caries', 'Absceso', 'Conducto Radicular', 'Obturación'],
   );
   assert.deepEqual(
     COMMENT_TEMPLATES.map(template => template.snippet),
-    ['Caries', 'Abscess', 'Root Canal', 'Filling'],
+    ['Caries', 'Absceso', 'Conducto Radicular', 'Obturación'],
   );
 });
 
@@ -26,5 +26,5 @@ test('insertTemplate appends the Caries snippet on a new line', () => {
 
 test('insertTemplate ignores unknown keys and empty comments', () => {
   assert.equal(insertTemplate('Existing', 'TP_UNKNOWN'), 'Existing');
-  assert.equal(insertTemplate('', 'TP_FILLING'), 'Filling');
+  assert.equal(insertTemplate('', 'TP_FILLING'), 'Obturación');
 });

@@ -15,7 +15,7 @@ export type DentalSeries = {
 export const DENTAL_SERIES: readonly DentalSeries[] = [
   {
     key: '18',
-    label: '18 pictures (FMX)',
+    label: '18 imágenes (FMX)',
     sAlignment: 18,
     cols: 6,
     rows: 3,
@@ -23,7 +23,7 @@ export const DENTAL_SERIES: readonly DentalSeries[] = [
   },
   {
     key: '15',
-    label: '15 pictures (FMX)',
+    label: '15 imágenes (FMX)',
     sAlignment: 15,
     cols: 5,
     rows: 3,
@@ -31,7 +31,7 @@ export const DENTAL_SERIES: readonly DentalSeries[] = [
   },
   {
     key: '2 * 2',
-    label: '2 rows, 2 columns',
+    label: '2 filas, 2 columnas',
     sAlignment: 4,
     cols: 2,
     rows: 2,
@@ -39,7 +39,7 @@ export const DENTAL_SERIES: readonly DentalSeries[] = [
   },
   {
     key: '1 * 2',
-    label: '1 row, 2 columns',
+    label: '1 fila, 2 columnas',
     sAlignment: 2,
     cols: 2,
     rows: 1,
@@ -47,7 +47,7 @@ export const DENTAL_SERIES: readonly DentalSeries[] = [
   },
   {
     key: '4 * 5',
-    label: '4 rows, 5 columns',
+    label: '4 filas, 5 columnas',
     sAlignment: 20,
     cols: 5,
     rows: 4,
@@ -55,7 +55,7 @@ export const DENTAL_SERIES: readonly DentalSeries[] = [
   },
   {
     key: '4 + 1',
-    label: '1 upper, 4 below',
+    label: '1 superior, 4 inferiores',
     sAlignment: 5,
     cols: 4,
     rows: 2,
@@ -64,7 +64,7 @@ export const DENTAL_SERIES: readonly DentalSeries[] = [
   },
   {
     key: 'Edo-FMX',
-    label: 'Edo-FMX (+ cross)',
+    label: 'Edo-FMX (+ cruz)',
     sAlignment: 7,
     cols: 6,
     rows: 3,
@@ -73,7 +73,7 @@ export const DENTAL_SERIES: readonly DentalSeries[] = [
   },
   {
     key: '4-BWW',
-    label: '4-BWW (posterior bitewings)',
+    label: '4-BWW (aletas posteriores)',
     sAlignment: 6,
     cols: 4,
     rows: 1,

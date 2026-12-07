@@ -258,14 +258,14 @@ export default function OdontogramBar({
   }
 
   return (
-    <section className={ODONTOGRAM_BAR_CLASSES} aria-label="Odontogram">
+    <section className={ODONTOGRAM_BAR_CLASSES} aria-label="Odontograma">
       <div className={ODONTOGRAM_PARTS_CLASSES}>
         <div className={ODONTOGRAM_ARCH_CLASSES}>
           <svg
             viewBox={`0 0 ${ANATOMICAL_VIEWBOX.width} ${ANATOMICAL_VIEWBOX.height}`}
             className="h-auto max-h-[96px] w-full rounded-xl"
             role="group"
-            aria-label="Tooth arch"
+            aria-label="Arcada dental"
           >
             <defs>
               <linearGradient id="ds-enamel" x1="0" y1="0" x2="0" y2="1">
@@ -306,7 +306,7 @@ export default function OdontogramBar({
           </svg>
         </div>
 
-        <div className={ODONTOGRAM_MATRIX_CLASSES} role="group" aria-label="Tooth number matrix">
+        <div className={ODONTOGRAM_MATRIX_CLASSES} role="group" aria-label="Matriz de numeración dental">
           <div className="mb-1 flex items-center justify-between gap-2">
             <h2 className="text-[0.65rem] font-bold uppercase tracking-[0.12em] text-clinical-ink">
               {NOTATION_LABELS[notation]}
@@ -314,7 +314,7 @@ export default function OdontogramBar({
             <div
               className="ds-rim inline-flex shrink-0 rounded-md p-0.5"
               role="group"
-              aria-label="Tooth notation"
+              aria-label="Notación dental"
             >
               {NOTATIONS.map(option => (
                 <button

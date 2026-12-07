@@ -91,13 +91,13 @@ export default function DeleteStudyModal({
       setSaving(false);
       setMessage(
         mode === 'remote'
-          ? 'Study and its images soft-deleted locally; queued for sync.'
-          : 'Study and its images soft-deleted locally.',
+          ? 'Estudio e imágenes eliminados localmente; en cola para sincronizar.'
+          : 'Estudio e imágenes eliminados localmente.',
       );
       onStudyDeleted();
     } catch (cause) {
       setSaving(false);
-      setMessage(`Could not soft-delete study — ${cause instanceof Error ? cause.message : 'unknown error'}.`);
+      setMessage(`No se pudo eliminar el estudio — ${cause instanceof Error ? cause.message : 'error desconocido'}.`);
     }
   }
 
@@ -106,14 +106,14 @@ export default function DeleteStudyModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="Delete study"
+      aria-label="Eliminar estudio"
     >
       <div className="ds-glass ds-rim flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
           <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">Delete Study</h2>
+            <h2 className="text-sm font-semibold text-clinical-ink">Eliminar Estudio</h2>
             <p className="ds-floating-label">
-              {study.patientName || study.patientNo} · {images.length} image(s)
+              {study.patientName || study.patientNo} · {images.length} {images.length === 1 ? 'imagen' : 'imágenes'}
             </p>
           </div>
           <button
@@ -121,7 +121,7 @@ export default function DeleteStudyModal({
             onClick={onClose}
             className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
           >
-            Cancel
+            Cancelar
           </button>
         </div>
 
@@ -129,18 +129,18 @@ export default function DeleteStudyModal({
           {!confirmed ? (
             <>
               <p className="text-xs text-clinical-ink">
-                This soft-deletes the study and all {images.length} of its
-                images by setting `is_deleted = true` in the local mirror and
-                in Supabase `dental_studies` / `dental_images`.
+                Esto elimina lógicamente el estudio y sus {images.length} imágenes
+                al establecer `is_deleted = true` en el espejo local y en Supabase
+                `dental_studies` / `dental_images`.
               </p>
               <p className="text-xs text-clinical-ink">
-                No rows are deleted from `patients`, and no image bytes are
-                removed from Storage.
+                No se elimina ninguna fila de `patients` y no se quitan bytes de
+                imagen del almacenamiento.
               </p>
               <div className="mt-4 rounded-lg bg-clinical-surface/40 p-3 text-xs text-clinical-muted">
-                <div><strong>Study:</strong> {study.sDescription || '—'}</div>
-                <div><strong>Patient:</strong> {study.patientName || study.patientNo}</div>
-                <div><strong>Images to soft-delete:</strong> {images.length}</div>
+                <div><strong>Estudio:</strong> {study.sDescription || '—'}</div>
+                <div><strong>Paciente:</strong> {study.patientName || study.patientNo}</div>
+                <div><strong>Imágenes a eliminar lógicamente:</strong> {images.length}</div>
               </div>
               <div className="mt-4 flex items-center gap-2">
                 <input
@@ -151,13 +151,13 @@ export default function DeleteStudyModal({
                   className="accent-clinical-accent h-4 w-4"
                 />
                 <label htmlFor="confirm-delete" className="text-xs text-clinical-ink ml-1">
-                  I confirm, soft-delete this study
+                  Confirmo, eliminar lógicamente este estudio
                 </label>
               </div>
             </>
           ) : (
             <>
-              <p className="text-xs text-clinical-ink">Soft-deleting… this cannot be undone from this view.</p>
+              <p className="text-xs text-clinical-ink">Eliminando lógicamente… no se puede deshacer desde esta vista.</p>
               {message && <p className="ds-floating-label mt-2 min-h-4" aria-live="polite">{message}</p>}
             </>
           )}
@@ -165,12 +165,12 @@ export default function DeleteStudyModal({
 
         <div className="border-t border-clinical-rim/30 px-3 py-2 flex items-center justify-between gap-2">
           <p className="ds-floating-label text-xs text-clinical-muted">
-            Soft-delete only — writes `is_deleted = true` to `dental_studies` /
-            `dental_images`, never `patients`.
+            Solo borrado lógico — escribe `is_deleted = true` en `dental_studies` /
+            `dental_images`, nunca en `patients`.
           </p>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClose} disabled={saving} className={BUTTON_CLASSES}>
-              Cancel
+              Cancelar
             </button>
             <button
               type="button"
@@ -178,7 +178,7 @@ export default function DeleteStudyModal({
               disabled={saving || !confirmed}
               className={PRIMARY_CLASSES}
             >
-              {saving ? 'Deleting…' : 'Soft-delete study'}
+              {saving ? 'Eliminando…' : 'Eliminar estudio'}
             </button>
           </div>
         </div>

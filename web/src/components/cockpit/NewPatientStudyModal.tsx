@@ -60,7 +60,7 @@ export default function NewPatientStudyModal({
     }
   }, [modeKind]);
 
-  const patientName = `${firstName} ${lastName}`.trim() || patientNo || 'Patient';
+  const patientName = `${firstName} ${lastName}`.trim() || patientNo || 'Paciente';
 
   async function createStudy(): Promise<void> {
     const legacyPatientId =
@@ -114,8 +114,8 @@ export default function NewPatientStudyModal({
     setSaving(false);
     setMessage(
       mode === 'remote'
-        ? 'Study created locally; queued for sync.'
-        : 'Study created locally.',
+        ? 'Estudio creado localmente; en cola para sincronizar.'
+        : 'Estudio creado localmente.',
     );
     onStudyCreated(created);
   }
@@ -124,7 +124,7 @@ export default function NewPatientStudyModal({
     event.preventDefault();
     if (saving) return;
     if (!patientNo) {
-      setMessage('Enter a patient number (or pick an existing patient).');
+      setMessage('Ingrese un número de paciente (o elija un paciente existente).');
       return;
     }
     setSaving(true);
@@ -139,14 +139,14 @@ export default function NewPatientStudyModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="New patient / study"
+      aria-label="Nuevo paciente / estudio"
     >
       <div className="ds-glass ds-rim flex max-h-full w-full max-w-2xl flex-col overflow-hidden overflow-x-hidden rounded-2xl p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
           <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">New Patient / Study</h2>
+            <h2 className="text-sm font-semibold text-clinical-ink">Nuevo Paciente / Estudio</h2>
             <p className="ds-floating-label">
-              {mode === 'local' ? 'Local fixture mode' : 'Synced workstation'}
+              {mode === 'local' ? 'Modo local de prueba' : 'Estación sincronizada'}
             </p>
           </div>
           <button
@@ -154,14 +154,14 @@ export default function NewPatientStudyModal({
             onClick={onClose}
             className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
           >
-            Close
+            Cerrar
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 space-y-3">
           <fieldset className="ds-rim rounded-lg p-2 border border-clinical-rim/30">
             <legend className="px-2 text-[0.6rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Patient
+              Paciente
             </legend>
             <div className="mt-2 space-y-2">
               {/* Compact segmented mode toggle */}
@@ -177,7 +177,7 @@ export default function NewPatientStudyModal({
                     className="accent-clinical-accent shrink-0"
                     readOnly
                   />
-                  Existing
+                  Existente
                 </label>
                 <label
                   className="flex items-center gap-1.5 px-2 py-1 text-xs text-clinical-ink cursor-pointer rounded-md transition hover:bg-white/10"
@@ -190,14 +190,14 @@ export default function NewPatientStudyModal({
                     className="accent-clinical-accent shrink-0"
                     readOnly
                   />
-                  New
+                  Nuevo
                 </label>
               </div>
 
               {modeKind === 'existing' && patients.length > 0 && (
                 <div className="mt-2">
                   <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                    Select existing patient
+                    Seleccionar paciente existente
                   </label>
                   <select
                     value={selectedPatient?.legacyPatientId.toString() ?? ''}
@@ -207,7 +207,7 @@ export default function NewPatientStudyModal({
                     }}
                     className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                   >
-                    <option value="">-- Pick a patient --</option>
+                    <option value="">-- Elegir un paciente --</option>
                     {patients.map(p => (
                       <option key={p.legacyPatientId} value={String(p.legacyPatientId)}>
                         {p.patientName || p.patientNo} · {p.patientNo}
@@ -221,45 +221,45 @@ export default function NewPatientStudyModal({
                 <div className="mt-2 grid gap-2.5 sm:grid-cols-[1fr_1fr_1.4fr]">
                   <div>
                     <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                      Last name
+                      Apellido
                     </label>
                     <input
                       type="text"
                       value={lastName}
                       onChange={event => setLastName(event.target.value)}
-                      placeholder="Last"
+                      placeholder="Apellido"
                       className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                     />
                   </div>
                   <div>
                     <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                      First name
+                      Nombre
                     </label>
                     <input
                       type="text"
                       value={firstName}
                       onChange={event => setFirstName(event.target.value)}
-                      placeholder="First"
+                      placeholder="Nombre"
                       className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                     />
                   </div>
                   <div>
                     <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                      Patient ID
+                      ID de Paciente
                     </label>
                     <div className="flex items-end gap-1.5">
                       <input
                         type="text"
                         value={patientNo}
                         onChange={event => setPatientNo(event.target.value)}
-                        placeholder="e.g. 0001-0002-00003"
+                        placeholder="p. ej. 0001-0002-00003"
                         className="min-w-0 flex-1 ds-rim rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                       />
                       <button
                         type="button"
                         onClick={() => setPatientNo(`AUTO-${Date.now()}`)}
                         className="ds-rim rounded-lg px-2.5 py-1.5 text-xs text-clinical-ink outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-clinical-accent"
-                        aria-label="Auto ID"
+                        aria-label="ID automático"
                       >
                         Auto
                       </button>
@@ -272,12 +272,12 @@ export default function NewPatientStudyModal({
 
           <fieldset className="ds-rim rounded-lg p-2 border border-clinical-rim/30">
             <legend className="px-2 text-[0.6rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Study
+              Estudio
             </legend>
             <div className="mt-2 space-y-2">
               <div>
                 <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                  Layout template (SAlignment)
+                  Plantilla de diseño (SAlignment)
                 </label>
                 <DentalSeriesSelector
                   value={sAlignment}
@@ -296,7 +296,7 @@ export default function NewPatientStudyModal({
               </div>
               <div>
                 <label className="ds-floating-label text-[0.6rem] text-clinical-muted block mb-1">
-                  Study description
+                  Descripción del estudio
                 </label>
                 <input
                   type="text"
@@ -309,7 +309,7 @@ export default function NewPatientStudyModal({
                       setLastAutoFilledLabel(null);
                     }
                   }}
-                  placeholder="e.g. Periapical, Bitewing, FMX"
+                  placeholder="p. ej. Periapical, Aleta de mordida, FMX"
                   className="ds-rim w-full rounded-lg bg-clinical-surface/60 px-2.5 py-1.5 text-xs text-clinical-ink outline-none focus:ring-2 focus-visible:ring-clinical-accent"
                 />
               </div>
@@ -325,14 +325,14 @@ export default function NewPatientStudyModal({
 
         <div className="border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2">
           <p className="ds-floating-label text-xs text-clinical-muted">
-            Writes to local Dexie and `dental_studies` only — never to `patients`.
+            Escribe solo en Dexie local y `dental_studies` — nunca en `patients`.
           </p>
           <div className="flex items-center gap-2">
             <button type="button" onClick={onClose} disabled={saving} className={BUTTON_CLASSES}>
-              Cancel
+              Cancelar
             </button>
             <button type="button" onClick={handleSubmit} disabled={saving} className={PRIMARY_CLASSES}>
-              {saving ? 'Creating…' : 'Create study'}
+              {saving ? 'Creando…' : 'Crear estudio'}
             </button>
           </div>
         </div>

@@ -43,11 +43,11 @@ export default function FilterPresetsModal({
       } else {
         await queueAnnotationSave(db, image.imageId, next);
       }
-      setMessage(`Applied "${preset.name}" — saved to this image's annotations.`);
+      setMessage(`Se aplicó «${preset.name}» — guardado en las anotaciones de esta imagen.`);
       onPresetApplied?.(preset.name);
     } catch (cause) {
       setMessage(
-        `Could not apply preset — ${cause instanceof Error ? cause.message : 'unknown error'}.`,
+        `No se pudo aplicar el preestablecido — ${cause instanceof Error ? cause.message : 'error desconocido'}.`,
       );
     } finally {
       setApplying(false);
@@ -59,14 +59,14 @@ export default function FilterPresetsModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:p-6"
       role="dialog"
       aria-modal="true"
-      aria-label="Filter presets"
+      aria-label="Filtros preestablecidos"
     >
       <div className="ds-glass ds-rim flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-3 py-2">
           <div>
-            <h2 className="text-sm font-semibold text-clinical-ink">Filter Presets</h2>
+            <h2 className="text-sm font-semibold text-clinical-ink">Filtros Preestablecidos</h2>
             <p className="ds-floating-label">
-              Non-destructive clinical presets — applied to the viewport only.
+              Preestablecidos clínicos no destructivos — aplicados solo al visor.
             </p>
           </div>
           <button
@@ -74,14 +74,14 @@ export default function FilterPresetsModal({
             onClick={onClose}
             className="ds-rim rounded-lg px-3 py-1 text-xs text-clinical-ink outline-none hover:border-clinical-accent"
           >
-            Close
+            Cerrar
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
           <fieldset className="ds-rim rounded-lg p-3 border border-clinical-rim/30">
             <legend className="px-2 text-[0.65rem] font-semibold uppercase tracking-widest text-clinical-muted">
-              Clinical preset
+              Preestablecido clínico
             </legend>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {CLINICAL_PRESETS.map(preset => (
@@ -98,7 +98,7 @@ export default function FilterPresetsModal({
                 >
                   <span className="font-semibold">{preset.name}</span>
                   <span className="text-[0.55rem] text-clinical-muted leading-none">
-                    {`γ ${preset.gamma.toFixed(2)} · C ${preset.contrast.toFixed(2)} · B ${preset.brightness}`}{preset.clahe ? ' · CLAHE' : ''}{preset.sharpen ? ' · Sharpen' : ''}{preset.invert ? ' · Invert' : ''}
+                    {`γ ${preset.gamma.toFixed(2)} · C ${preset.contrast.toFixed(2)} · B ${preset.brightness}`}{preset.clahe ? ' · CLAHE' : ''}{preset.sharpen ? ' · Nitidez' : ''}{preset.invert ? ' · Negativo' : ''}
                   </span>
                 </button>
               ))}
@@ -112,10 +112,10 @@ export default function FilterPresetsModal({
 
         <div className="border-t border-clinical-rim/30 px-3 py-2 flex items-center justify-between gap-2">
           <p className="ds-floating-label text-xs text-clinical-muted">
-            Preset is appended to `annotations_json`; raw image bytes are unchanged.
+            El preestablecido se agrega a `annotations_json`; los bytes originales de la imagen no cambian.
           </p>
           <button type="button" onClick={onClose} disabled={applying} className={PRIMARY_CLASSES}>
-            {applying ? 'Applying…' : 'Done'}
+            {applying ? 'Aplicando…' : 'Listo'}
           </button>
         </div>
       </div>
