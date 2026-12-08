@@ -46,11 +46,13 @@ test('menu bar renders active checkmarks with fixed column', () => {
   assert.ok(s.includes('aria-checked'));
 });
 
-test('viewport shows select-all toggle and selection counter', () => {
-  const s = source('./StudyViewport.tsx');
+test('viewport shows select-all toggle and selection counter inside radiograph card', () => {
+  const s = source('../fmx/StudyGrid.tsx');
   assert.ok(s.includes('Seleccionar todo'));
   assert.ok(s.includes('Deseleccionar todo'));
   assert.ok(s.includes('seleccionada'));
   assert.ok(s.includes('seleccionadas'));
   assert.ok(s.includes('aria-live="polite"'));
+  assert.ok(s.includes('flex min-h-0 flex-col'));
+  assert.ok(s.includes('px-3 pb-1.5 pt-2.5'));
 });

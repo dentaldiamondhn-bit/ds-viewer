@@ -74,33 +74,8 @@ export default function StudyViewport({
     );
   }
 
-  const selectableIds = images.map((image) => image.imageId);
-  const selectedCount = selectableIds.filter((id) => selectedImageIds.has(id)).length;
-  const allSelected = selectableIds.length > 0 && selectedCount === selectableIds.length;
-  const countLabel = `${selectedCount} ${selectedCount === 1 ? 'seleccionada' : 'seleccionadas'}`;
-
   return (
     <section className={STUDY_VIEWPORT_CLASSES} aria-label="Visor de estudios">
-      {images.length > 0 && (
-        <div className="ds-glass ds-rim mb-2 flex h-7 items-center justify-between rounded-lg px-3 text-xs text-clinical-ink">
-          <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap">
-            <input
-              type="checkbox"
-              checked={allSelected}
-              onChange={() => onSelectMultiple(allSelected ? new Set() : new Set(selectableIds))}
-              className="h-4 w-4 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
-              aria-label={allSelected ? 'Deseleccionar todo' : 'Seleccionar todo'}
-            />
-            <span>{allSelected ? 'Deseleccionar todo' : 'Seleccionar todo'}</span>
-          </label>
-          <span
-            className={`ds-rim rounded-md px-2 py-0.5 whitespace-nowrap ${selectedCount > 0 ? 'bg-clinical-accent/15 text-clinical-ink border-clinical-accent/40' : 'text-clinical-muted'}`}
-            aria-live="polite"
-          >
-            {countLabel}
-          </span>
-        </div>
-      )}
       <StudyGrid
         study={study}
         images={images}

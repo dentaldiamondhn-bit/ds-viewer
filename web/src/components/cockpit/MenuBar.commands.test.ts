@@ -6,16 +6,16 @@ import { MENUS } from './MenuBar.commands.ts';
 const REQUIRED_LABELS = [
   'Nuevo Paciente / Estudio', 'Buscar Paciente', 'Editar Paciente', 'Eliminar Estudio',
   'Papelera de Reciclaje', 'Pretratamiento', 'Filtros Preestablecidos',
-  'Sensor de Rayos X Intraoral', 'C?mara de Video', 'SCAN', 'Panor?mica',
+  'Sensor de Rayos X Intraoral', 'Cámara de Video', 'SCAN', 'Panorámica',
   'Mostrar/Ocultar ?rbol Izquierdo', 'Mostrar/Ocultar Info de Imagen',
   'Mostrar/Ocultar Odontograma', 'Restablecer Vista',
-  'Calibraci?n', 'Notaci?n Predeterminada', 'Tema', 'Atajos e Informaci?n',
+  'Calibración', 'Notación Predeterminada', 'Tema', 'Atajos e Información',
   'Acerca de DS Viewer',
 ];
 
 test('menu bar exposes the six DS Viewer menus in order', () => {
   assert.deepEqual(MENUS.map(menu => menu.label), [
-    'Operaci?n', 'Operaci?n de Imagen', 'Fuente de Imagen', 'Ver', 'Herramientas', 'Ayuda',
+    'Operación', 'Operación de Imagen', 'Fuente de Imagen', 'Ver', 'Herramientas', 'Ayuda',
   ]);
 });
 
@@ -42,20 +42,20 @@ test('menu bar keeps the exact clinical item labels visible', () => {
 test('Tools options are flat items under an Options heading', () => {
   const tools = MENUS.find(menu => menu.label === 'Herramientas');
   assert.ok(tools, 'Tools menu should exist');
-  assert.deepEqual(tools.items.map(item => item.label), ['Calibraci?n', 'Notaci?n Predeterminada', 'Tema']);
+  assert.deepEqual(tools.items.map(item => item.label), ['Calibración', 'Notación Predeterminada', 'Tema']);
   for (const item of tools.items) {
     assert.equal(item.section, 'Opciones');
   }
 });
 
 test('Operation and Image Source keep their exact item order', () => {
-  const operation = MENUS.find(menu => menu.label === 'Operaci?n');
+  const operation = MENUS.find(menu => menu.label === 'Operación');
   const source = MENUS.find(menu => menu.label === 'Fuente de Imagen');
   assert.deepEqual(operation?.items.map(item => item.label), [
     'Nuevo Paciente / Estudio', 'Buscar Paciente', 'Editar Paciente', 'Eliminar Estudio',
     'Papelera de Reciclaje',
   ]);
   assert.deepEqual(source?.items.map(item => item.label), [
-    'Sensor de Rayos X Intraoral', 'C?mara de Video', 'SCAN', 'Panor?mica',
+    'Sensor de Rayos X Intraoral', 'Cámara de Video', 'SCAN', 'Panorámica',
   ]);
 });

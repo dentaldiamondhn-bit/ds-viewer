@@ -38,18 +38,42 @@ export default function StudyGrid({
     gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))`,
     gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
   };
+  const selectableIds = images.map((image) => image.imageId);
+  const selectedCount = selectableIds.filter((id) => selectedImageIds.has(id)).length;
+  const allSelected = selectableIds.length > 0 && selectedCount === selectableIds.length;
+  const countLabel = `${selectedCount} ${selectedCount === 1 ? 'seleccionada' : 'seleccionadas'}`;
 
   const tileBase = 'ds-radiograph h-full w-full min-h-0 flex items-center justify-center overflow-hidden text-center text-white';
 
   return (
-    <section className={className} aria-label="Imágenes del estudio">
+    <section className={`${className} flex min-h-0 flex-col`} aria-label="Imágenes del estudio">
+      {selectableIds.length > 0 && (
+        <div className="flex items-center justify-between px-3 pb-1.5 pt-2.5 text-xs text-clinical-ink">
+          <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={() => onSelectMultiple(allSelected ? new Set() : new Set(selectableIds))}
+              className="h-4 w-4 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
+              aria-label={allSelected ? 'Deseleccionar todo' : 'Seleccionar todo'}
+            />
+            <span>{allSelected ? 'Deseleccionar todo' : 'Seleccionar todo'}</span>
+          </label>
+          <span
+            className={`ds-rim rounded-md px-2 py-0.5 whitespace-nowrap ${selectedCount > 0 ? 'border-clinical-accent/40 bg-clinical-accent/15 text-clinical-ink' : 'text-clinical-muted'}`}
+            aria-live="polite"
+          >
+            {countLabel}
+          </span>
+        </div>
+      )}
       {slots.length === 0 ? (
         <p className="ds-rim mt-4 rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-muted">
           Aún no hay imágenes disponibles para este estudio.
         </p>
       ) : (
         <div
-          className={`mt-4 grid h-full min-h-0 ${tileLayout ? 'gap-2' : 'gap-3'} ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
+          className={`mt-4 grid min-h-0 flex-1 ${tileLayout ? 'gap-2' : 'gap-3'} ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
           style={gridStyle}
         >
           {slots.map((slot, index) => {

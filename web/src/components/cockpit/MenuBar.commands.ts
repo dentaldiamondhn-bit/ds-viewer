@@ -13,7 +13,7 @@ export interface MenuDefinition {
 
 export const MENUS: readonly MenuDefinition[] = [
   {
-    label: 'Operaci?n',
+    label: 'Operación',
     items: [
       { label: 'Nuevo Paciente / Estudio', actionId: 'new-study' },
       { label: 'Buscar Paciente', actionId: 'search' },
@@ -23,10 +23,10 @@ export const MENUS: readonly MenuDefinition[] = [
     ],
   },
   {
-    label: 'Operaci?n de Imagen',
+    label: 'Operación de Imagen',
     items: [
-      { label: 'Cuadr?cula', actionId: 'tile-grid' },
-      { label: 'Reproducir Presentaci?n', actionId: 'slideshow' },
+      { label: 'Cuadrícula', actionId: 'tile-grid' },
+      { label: 'Reproducir Presentación', actionId: 'slideshow' },
       { label: 'Editar Imagen', actionId: 'edit-image' },
       { label: 'Eliminar Imagen', actionId: 'delete-selected' },
       { label: 'Importar', actionId: 'import' },
@@ -45,9 +45,9 @@ export const MENUS: readonly MenuDefinition[] = [
     label: 'Fuente de Imagen',
     items: [
       { label: 'Sensor de Rayos X Intraoral', actionId: 'capture-sensor' },
-      { label: 'C?mara de Video', actionId: 'capture-camera' },
+      { label: 'Cámara de Video', actionId: 'capture-camera' },
       { label: 'SCAN', actionId: 'capture-scan' },
-      { label: 'Panor?mica', actionId: 'capture-panorama' },
+      { label: 'Panorámica', actionId: 'capture-panorama' },
     ],
   },
   {
@@ -62,15 +62,15 @@ export const MENUS: readonly MenuDefinition[] = [
   {
     label: 'Herramientas',
     items: [
-      { label: 'Calibraci?n', actionId: 'options-calibration', section: 'Opciones' },
-      { label: 'Notaci?n Predeterminada', actionId: 'options-notation', section: 'Opciones' },
+      { label: 'Calibración', actionId: 'options-calibration', section: 'Opciones' },
+      { label: 'Notación Predeterminada', actionId: 'options-notation', section: 'Opciones' },
       { label: 'Tema', actionId: 'options-theme', section: 'Opciones' },
     ],
   },
   {
     label: 'Ayuda',
     items: [
-      { label: 'Atajos e Informaci?n', actionId: 'help-shortcuts' },
+      { label: 'Atajos e Información', actionId: 'help-shortcuts' },
       { label: 'Acerca de DS Viewer', actionId: 'help-about' },
     ],
   },
