@@ -2297,7 +2297,8 @@ def test_verify_only_mode_performs_no_writes(tmp_path, monkeypatch):
 
     remote_studies = [_reconcile_remote_study()]
     remote_images = [_reconcile_remote_image()]
-    object_path = _image_object_path(249, 359, 2953)
+    list_path = "/storage/v1/object/list/diamond_xrays"
+    list_only_fields = {"prefix", "limit", "offset", "sortBy"}
 
     def responder(request):
         method = request.method
@@ -2309,24 +2310,16 @@ def test_verify_only_mode_performs_no_writes(tmp_path, monkeypatch):
                 return Response(json.dumps(remote_images).encode("utf-8"))
             if path == "/rest/v1/patients":
                 return Response(b"[]", headers={"Content-Range": "*/661"})
+            if path == list_path:
+                # GET listing unsupported: force the read-only POST-listing path.
+                return Response(b"", status=404, headers={})
             return Response(b"[]")
         if method == "HEAD":
             return Response(b"", headers={"Content-Length": str(len(payload))})
         if method == "POST":
-            # Supabase Storage list (read-only listing), only reached for bucket walk
-            if path == "/storage/v1/object/list/diamond_xrays":
-                body = json.loads(request.data.decode("utf-8")) if request.data else {}
-                prefix = body.get("prefix", "")
-                if prefix == "":
-                    return Response(json.dumps([{"name": "249", "id": None}]).encode("utf-8"))
-                if prefix == "249/":
-                    return Response(json.dumps([{"name": "359", "id": None}]).encode("utf-8"))
-                if prefix == "249/359/":
-                    return Response(
-                        json.dumps([{"name": "249-359-2953.jpg", "id": "x"}]).encode("utf-8")
-                    )
+            if path == list_path:
                 return Response(b"[]")
-            raise AssertionError(f"unexpected POST {path}")
+            return Response(b"")
         return Response(b"")
 
     client, attempts = make_client(monkeypatch, responder)
@@ -2334,8 +2327,24 @@ def test_verify_only_mode_performs_no_writes(tmp_path, monkeypatch):
     report = admin.verify_reconciliation(client, db_path=db_path, images_root=images_root)
 
     assert isinstance(report, dict)
-    methods = {request.method for request in attempts}
-    assert methods <= {"GET", "HEAD"}, f"non-read-only methods recorded: {methods}"
+    assert attempts, "expected requests"
+
+    saw_post_listing = False
+    for request in attempts:
+        method = request.method
+        # No object POST/PUT/PATCH/DELETE anywhere; POST only read-only listing.
+        assert method not in {"PUT", "PATCH", "DELETE"}
+        if method == "POST":
+            saw_post_listing = True
+            assert parsed_url(request).path == list_path, f"non-list POST {request.full_url}"
+            body = json.loads(request.data.decode("utf-8")) if request.data else {}
+            assert isinstance(body, dict)
+            assert set(body) == list_only_fields, body
+            assert isinstance(body["prefix"], str)
+            assert isinstance(body["limit"], int)
+            assert isinstance(body["offset"], int)
+            assert isinstance(body["sortBy"], dict)
+    assert saw_post_listing, "POST listing path was not exercised"
 
 
 # ---------------------------------------------------------------------------
