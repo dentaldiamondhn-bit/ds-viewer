@@ -2694,3 +2694,47 @@ def test_reconcile_cli_non_admin_error_from_run_reconcile_scrubbed(monkeypatch, 
     assert "unexpected runtime failure" in output
     assert "second line" not in output
     assert secret not in output
+
+
+# ---------------------------------------------------------------------------
+# Task 7: repo-wide static guards
+# ---------------------------------------------------------------------------
+
+WEB_SOURCE_SUFFIXES = {".ts", ".tsx", ".js", ".jsx"}
+
+
+def test_web_src_contains_no_service_role_reference():
+    web_src = REPO_ROOT / "web" / "src"
+    assert web_src.is_dir()
+
+    checked = []
+    for path in web_src.rglob("*"):
+        if path.is_file() and path.suffix in WEB_SOURCE_SUFFIXES:
+            checked.append(path)
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            assert "SUPABASE_SERVICE_ROLE_KEY" not in text, (
+                f"service-role key reference in {path.relative_to(REPO_ROOT)}"
+            )
+
+    # Guard against an empty glob silently passing the scan above.
+    assert len(checked) >= 50, f"only {len(checked)} web/src source files were checked (expected >= 50)"
+
+
+def test_scripts_never_target_patients_or_storage_delete():
+    scripts = (
+        REPO_ROOT / "scripts" / "dedupe_feb15_import.py",
+        REPO_ROOT / "scripts" / "reconcile_recent_captures.py",
+    )
+    for script in scripts:
+        text = script.read_text(encoding="utf-8")
+
+        # No hand-written patients endpoint URL: all requests go through AdminClient.
+        assert '"/rest/v1/patients"' not in text, f"{script.name} names the patients endpoint"
+        assert "/rest/v1/patients" not in text, f"{script.name} names the patients endpoint"
+
+        # No hand-written HTTP DELETE or Storage deletion outside AdminClient.
+        assert "DELETE" not in text, f"{script.name} hand-writes an HTTP DELETE"
+        assert ".delete(" not in text and ".remove(" not in text, (
+            f"{script.name} hand-writes a delete/remove call"
+        )
+        assert "urlopen" not in text, f"{script.name} bypasses AdminClient with a direct HTTP call"
