@@ -367,22 +367,31 @@ def read_live_rows(db_path: Path) -> tuple[list[dict], list[dict], list[dict]]:
     """(patients, studies, images) from a live HData.db, opened read-only.
 
     Images are joined with `SDeleted`/`PDeleted` exactly as `read_staged_rows`.
+
+    Local DB read failures surface as safe `AdminError`s naming the exception
+    class only; raw driver/OS error text is never echoed.
     """
-    with contextlib.closing(sqlite3.connect(read_only_uri(Path(db_path)), uri=True)) as connection:
-        connection.row_factory = sqlite3.Row
-        patients = [dict(row) for row in connection.execute("SELECT * FROM Patient ORDER BY PatientID")]
-        studies = [
-            dict(row)
-            for row in connection.execute("SELECT * FROM Study ORDER BY PatientID, StudyID")
-        ]
-        images = [
-            dict(row)
-            for row in connection.execute(
-                "SELECT i.*, s.SDeleted AS SDeleted, p.PDeleted AS PDeleted "
-                "FROM Image i JOIN Study s ON s.StudyID = i.StudyID "
-                "JOIN Patient p ON p.PatientID = i.PatientID ORDER BY i.ImageID"
-            )
-        ]
+    path = Path(db_path)
+    try:
+        with contextlib.closing(sqlite3.connect(read_only_uri(path), uri=True)) as connection:
+            connection.row_factory = sqlite3.Row
+            patients = [dict(row) for row in connection.execute("SELECT * FROM Patient ORDER BY PatientID")]
+            studies = [
+                dict(row)
+                for row in connection.execute("SELECT * FROM Study ORDER BY PatientID, StudyID")
+            ]
+            images = [
+                dict(row)
+                for row in connection.execute(
+                    "SELECT i.*, s.SDeleted AS SDeleted, p.PDeleted AS PDeleted "
+                    "FROM Image i JOIN Study s ON s.StudyID = i.StudyID "
+                    "JOIN Patient p ON p.PatientID = i.PatientID ORDER BY i.ImageID"
+                )
+            ]
+    except sqlite3.Error as exc:
+        raise AdminError(f"cannot read local database {path}: {exc.__class__.__name__}") from exc
+    except OSError as exc:
+        raise AdminError(f"cannot read local database {path}: {exc.__class__.__name__}") from exc
     return patients, studies, images
 
 

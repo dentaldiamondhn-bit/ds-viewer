@@ -2767,3 +2767,66 @@ def test_dedupe_cli_argparse_errors_scrubbed(monkeypatch, capsys):
     captured = capsys.readouterr()
     output = captured.out + captured.err
     assert secret not in output
+
+def test_dedupe_cli_corrupt_db_dry_run_exit1_scrubbed(monkeypatch, tmp_path, capsys):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    corrupt_db = tmp_path / "corrupt.db"
+    corrupt_db.write_bytes(b"not sqlite " + secret.encode("utf-8"))
+
+    remote_studies, remote_images = _verified_remote()
+    client, _attempts = make_client(monkeypatch, _canned_responder(remote_studies, remote_images))
+    monkeypatch.setattr(admin, "AdminClient", lambda *args, **kwargs: client)
+    monkeypatch.setattr(admin, "DEFAULT_LOCAL_DB_PATH", corrupt_db)
+
+    result = module.main(["--dry-run", "--backup-dir", str(tmp_path / "backups")])
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert result == 1
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "Traceback" not in output
+    assert secret not in output
+
+
+def test_load_local_verification_inputs_corrupt_db_raises_safe_admin_error(tmp_path):
+    corrupt_db = tmp_path / "corrupt.db"
+    corrupt_db.write_text("not sqlite", encoding="utf-8")
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin._load_local_verification_inputs(corrupt_db)
+
+    message = str(excinfo.value)
+    assert "DatabaseError" in message
+    assert "file is not a database" not in message
+
+
+def test_dedupe_cli_non_admin_error_from_run_dedupe_scrubbed(monkeypatch, tmp_path, capsys):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    class FakeAdminClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_run_dedupe(client, **kwargs):
+        raise RuntimeError(f"unexpected runtime failure {secret}\nsecond line {secret}")
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_dedupe", fake_run_dedupe)
+
+    result = module.main(["--dry-run", "--backup-dir", str(tmp_path / "backups")])
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert result == 1
+    assert secret not in output
+    assert "Traceback" not in output
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "unexpected runtime failure" in output
+    assert "second line" not in output
