@@ -1171,6 +1171,7 @@ def test_run_dedupe_apply_orders_backup_then_copies_then_deletes(tmp_path, monke
     first_patch_idx = min(patch_indices)
     first_delete_idx = min(delete_indices)
     assert backup_idx < first_patch_idx < first_delete_idx, events
+    assert max(patch_indices) < min(delete_indices), events
 
     # content-copy PATCHes (study + image) precede repoint PATCHes; image deletes precede study deletes
     mutations = [
