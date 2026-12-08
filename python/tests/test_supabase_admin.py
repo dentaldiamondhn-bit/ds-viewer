@@ -1810,6 +1810,7 @@ RECONCILE_SUMMARY_KEYS = {
     "uploads_needed",
     "objects_uploaded",
     "objects_already_present",
+    "object_repairs",
     "skipped_deleted_images",
     "skipped_deleted_studies",
     "post_counts",
@@ -2830,3 +2831,204 @@ def test_dedupe_cli_non_admin_error_from_run_dedupe_scrubbed(monkeypatch, tmp_pa
     assert len(output.strip().splitlines()) == 1
     assert "unexpected runtime failure" in output
     assert "second line" not in output
+
+# ---------------------------------------------------------------------------
+# I3: remote-present object repair
+# ---------------------------------------------------------------------------
+
+
+def _remote_present_image_db_and_image(tmp_path, payload: bytes):
+    db_path = _make_reconcile_db(tmp_path / "HData.db", images=[_reconcile_image()])
+    images_root = tmp_path / "Images"
+    _make_image_file(images_root, payload=payload)
+    return db_path, images_root
+
+
+def _storage_object_posts(attempts):
+    storage_prefix = f"/storage/v1/object/{admin.REQUIRED_BUCKET}/"
+    return [
+        request
+        for request in attempts
+        if request.method == "POST" and parsed_url(request).path.startswith(storage_prefix)
+    ]
+
+
+def _dental_image_upserts(attempts):
+    return [
+        request
+        for request in attempts
+        if request.method == "POST" and parsed_url(request).path == "/rest/v1/dental_images"
+    ]
+
+
+def test_reconcile_repairs_remote_present_image_when_object_missing(tmp_path, monkeypatch):
+    payload = b"repair-me"
+    db_path, images_root = _remote_present_image_db_and_image(tmp_path, payload)
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder(
+            [_reconcile_remote_study()],
+            [_reconcile_remote_image()],
+            object_present=False,
+        ),
+    )
+
+    summary = admin.run_reconcile(
+        client, apply=True, db_path=db_path, images_root=images_root, base_url=""
+    )
+
+    storage_posts = _storage_object_posts(attempts)
+    assert len(storage_posts) == 1
+    expected_path = _image_object_path(249, 359, 2953)
+    assert parsed_url(storage_posts[0]).path == f"/storage/v1/object/diamond_xrays/{expected_path}"
+    assert storage_posts[0].data == payload
+    assert _dental_image_upserts(attempts) == []
+    assert summary["images_to_insert"] == 0
+    assert summary["uploads_needed"] == 1
+    assert summary["objects_uploaded"] == 1
+    assert summary["object_repairs"] == 1
+
+
+def test_reconcile_repairs_remote_present_image_when_size_mismatched(tmp_path, monkeypatch):
+    payload = b"repair-me-too"
+    db_path, images_root = _remote_present_image_db_and_image(tmp_path, payload)
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder(
+            [_reconcile_remote_study()],
+            [_reconcile_remote_image()],
+            object_present=True,
+            object_size=len(payload) + 1,
+        ),
+    )
+
+    summary = admin.run_reconcile(
+        client, apply=True, db_path=db_path, images_root=images_root, base_url=""
+    )
+
+    storage_posts = _storage_object_posts(attempts)
+    assert len(storage_posts) == 1
+    assert storage_posts[0].data == payload
+    assert _dental_image_upserts(attempts) == []
+    assert summary["uploads_needed"] == 1
+    assert summary["objects_uploaded"] == 1
+    assert summary["object_repairs"] == 1
+
+
+def test_reconcile_remote_present_image_with_matching_size_needs_nothing(tmp_path, monkeypatch):
+    payload = b"already-matching"
+    db_path, images_root = _remote_present_image_db_and_image(tmp_path, payload)
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder(
+            [_reconcile_remote_study()],
+            [_reconcile_remote_image()],
+            object_present=True,
+            object_size=len(payload),
+        ),
+    )
+
+    summary = admin.run_reconcile(
+        client, apply=True, db_path=db_path, images_root=images_root, base_url=""
+    )
+
+    assert _storage_object_posts(attempts) == []
+    assert _dental_image_upserts(attempts) == []
+    assert summary["uploads_needed"] == 0
+    assert summary["objects_uploaded"] == 0
+    assert summary["object_repairs"] == 0
+
+
+def test_reconcile_verify_style_missing_object_converges_after_apply(tmp_path, monkeypatch):
+    payload = b"converge"
+    db_path, images_root = _remote_present_image_db_and_image(tmp_path, payload)
+
+    remote_studies = [_reconcile_remote_study()]
+    remote_images = [_reconcile_remote_image()]
+    object_path = _image_object_path(249, 359, 2953)
+    storage_prefix = f"/storage/v1/object/{admin.REQUIRED_BUCKET}/"
+    list_path = f"/storage/v1/object/list/{admin.REQUIRED_BUCKET}"
+    uploaded: dict[str, int] = {}
+
+    def children(prefix: str) -> list[dict]:
+        entries: list[dict] = []
+        seen_dirs: set[str] = set()
+        for key in sorted(uploaded):
+            if not key.startswith(prefix):
+                continue
+            rest = key[len(prefix) :]
+            if not rest:
+                continue
+            name, sep, _tail = rest.partition("/")
+            if sep:
+                if name not in seen_dirs:
+                    seen_dirs.add(name)
+                    entries.append({"name": name, "id": None})
+            else:
+                entries.append({"name": name, "id": "x"})
+        return entries
+
+    def responder(request):
+        method = request.method
+        path = parsed_url(request).path
+        if method == "GET":
+            if path == "/rest/v1/dental_studies":
+                return Response(json.dumps(remote_studies).encode("utf-8"))
+            if path == "/rest/v1/dental_images":
+                return Response(json.dumps(remote_images).encode("utf-8"))
+            if path == "/rest/v1/patients":
+                return Response(b"[]", headers={"Content-Range": "*/661"})
+            if path == list_path:
+                return Response(b"", status=404, headers={})
+            return Response(b"[]")
+        if method == "HEAD":
+            key = path[len(storage_prefix) :] if path.startswith(storage_prefix) else ""
+            if key not in uploaded:
+                return Response(b"", status=404, headers={})
+            return Response(b"", headers={"Content-Length": str(uploaded[key])})
+        if method == "POST":
+            if path == list_path:
+                body = json.loads(request.data.decode("utf-8")) if request.data else {}
+                prefix = body.get("prefix", "")
+                return Response(json.dumps(children(prefix)).encode("utf-8"))
+            if path.startswith(storage_prefix):
+                key = path[len(storage_prefix) :]
+                uploaded[key] = len(request.data or b"")
+                return Response(b"", status=201)
+        return Response(b"")
+
+    client, _attempts = make_client(monkeypatch, responder)
+
+    before = admin.verify_reconciliation(client, db_path=db_path, images_root=images_root)
+    assert before["missing_active_images"] == 1
+    assert object_path not in uploaded
+
+    summary = admin.run_reconcile(
+        client, apply=True, db_path=db_path, images_root=images_root, base_url=""
+    )
+    assert summary["object_repairs"] == 1
+    assert uploaded[object_path] == len(payload)
+
+    after = admin.verify_reconciliation(client, db_path=db_path, images_root=images_root)
+    assert after["missing_active_images"] == 0
+
+
+def test_reconcile_does_not_recreate_or_repair_purged_remote_image(tmp_path, monkeypatch):
+    payload = b"purged"
+    db_path, images_root = _remote_present_image_db_and_image(tmp_path, payload)
+    remote_image = _reconcile_remote_image()
+    remote_image["is_deleted"] = True
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder([_reconcile_remote_study()], [remote_image], object_present=False),
+    )
+
+    summary = admin.run_reconcile(
+        client, apply=True, db_path=db_path, images_root=images_root, base_url=""
+    )
+
+    mutating = [request for request in attempts if request.method in {"POST", "PATCH", "DELETE", "PUT"}]
+    assert mutating == []
+    assert summary["uploads_needed"] == 0
+    assert summary["objects_uploaded"] == 0
+    assert summary["object_repairs"] == 0

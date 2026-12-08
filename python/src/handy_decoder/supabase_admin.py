@@ -908,6 +908,38 @@ def _batches(rows: Sequence[Mapping[str, Any]], batch_size: int) -> list[list[Ma
     return [list(rows[start : start + batch_size]) for start in range(0, len(rows), batch_size)]
 
 
+def _remote_present_repair_jobs(
+    images: Sequence[Mapping[str, Any]],
+    remote_images: Sequence[Mapping[str, Any]],
+    *,
+    images_root: Path,
+) -> list[tuple[Mapping[str, Any], Path]]:
+    """ACTIVE local images whose remote key exists but whose object may need repair.
+
+    Purged remote rows (`is_deleted`) are left untouched; locally deleted images
+    are never revived. Object checks happen in `run_reconcile`.
+    """
+    remote_images_by_key: dict[str, dict] = {}
+    for remote_image in remote_images:
+        image_key = _norm_component(remote_image.get("legacy_image_id"))
+        if image_key:
+            remote_images_by_key[image_key] = dict(remote_image)
+
+    repair_jobs: list[tuple[Mapping[str, Any], Path]] = []
+    for image in images:
+        _patient_id, _study_id, image_id = _image_identifiers(image)
+        image_key = _norm_component(image_id)
+        remote_image = remote_images_by_key.get(image_key)
+        if remote_image is None:
+            continue
+        if not _image_is_active(image):
+            continue
+        if _as_bool(remote_image.get("is_deleted")):
+            continue
+        repair_jobs.append((image, _image_local_path(image, images_root)))
+    return repair_jobs
+
+
 def build_reconcile_plan(
     patients: Sequence[Mapping[str, Any]],
     studies: Sequence[Mapping[str, Any]],
@@ -990,6 +1022,7 @@ def run_reconcile(
     study_rows = [dict(row) for row in plan.study_rows]
     image_jobs = list(plan.image_jobs)
     images_to_insert = len(image_jobs)
+    repair_jobs = _remote_present_repair_jobs(images, remote_images, images_root=images_root)
 
     summary: dict[str, Any] = {
         "studies_to_insert": len(study_rows),
@@ -997,6 +1030,7 @@ def run_reconcile(
         "uploads_needed": images_to_insert,
         "objects_uploaded": 0,
         "objects_already_present": 0,
+        "object_repairs": 0,
         "skipped_deleted_images": plan.skipped_deleted_images,
         "skipped_deleted_studies": plan.skipped_deleted_studies,
         "post_counts": {},
@@ -1006,6 +1040,7 @@ def run_reconcile(
         # Read-only accuracy where possible; nothing is uploaded or written.
         uploads_needed = 0
         objects_already_present = 0
+        object_repairs = 0
         for image_row, local_path in image_jobs:
             object_path = _image_object_path(image_row)
             try:
@@ -1018,8 +1053,20 @@ def run_reconcile(
                 uploads_needed += 1
             else:
                 objects_already_present += 1
+        # Remote-present active images only need an object repair check.
+        for image_row, local_path in repair_jobs:
+            object_path = _image_object_path(image_row)
+            try:
+                file_size = local_path.stat().st_size
+            except OSError as exc:
+                raise AdminError(_local_image_error("stat", local_path, exc)) from exc
+            head = client.head_object(object_path)
+            if head is None or _as_int(getattr(head, "size", None)) != file_size:
+                uploads_needed += 1
+                object_repairs += 1
         summary["uploads_needed"] = uploads_needed
         summary["objects_already_present"] = objects_already_present
+        summary["object_repairs"] = object_repairs
         return summary
 
     study_uuid_by_key = _remote_study_uuid_map(remote_studies)
@@ -1032,6 +1079,7 @@ def run_reconcile(
     uploads_needed = 0
     objects_uploaded = 0
     objects_already_present = 0
+    object_repairs = 0
 
     for image_row, local_path in image_jobs:
         patient_id, study_id, _image_id = _image_identifiers(image_row)
@@ -1069,6 +1117,25 @@ def run_reconcile(
             )
         )
 
+    # Remote-present active images: repair a missing/size-mismatched object
+    # without re-upserting the (already keyed) image row.
+    for image_row, local_path in repair_jobs:
+        object_path = _image_object_path(image_row)
+        try:
+            file_size = local_path.stat().st_size
+        except OSError as exc:
+            raise AdminError(_local_image_error("stat", local_path, exc)) from exc
+        head = client.head_object(object_path)
+        if head is None or _as_int(getattr(head, "size", None)) != file_size:
+            uploads_needed += 1
+            object_repairs += 1
+            try:
+                payload = local_path.read_bytes()
+            except OSError as exc:
+                raise AdminError(_local_image_error("read", local_path, exc)) from exc
+            client.upload_object(object_path, payload, "image/jpeg")
+            objects_uploaded += 1
+
     for batch in _batches(image_rows_to_upsert, UPSERT_BATCH_SIZE):
         if batch:
             client.upsert_images(batch)
@@ -1080,6 +1147,7 @@ def run_reconcile(
             "uploads_needed": uploads_needed,
             "objects_uploaded": objects_uploaded,
             "objects_already_present": objects_already_present,
+            "object_repairs": object_repairs,
             "post_counts": {
                 "dental_studies": len(post_studies),
                 "dental_images": len(post_images),

@@ -30,6 +30,7 @@ RUN_COUNT_KEYS = (
     "uploads_needed",
     "objects_uploaded",
     "objects_already_present",
+    "object_repairs",
     "skipped_deleted_images",
     "skipped_deleted_studies",
 )
