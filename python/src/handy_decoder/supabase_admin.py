@@ -1456,7 +1456,7 @@ def write_backup(
     backup_dir.mkdir(parents=True, exist_ok=True)
     created = now if now is not None else datetime.now(timezone.utc)
     stamp = created.strftime("%Y%m%dT%H%M%SZ")
-    path = backup_dir / f"{label}-{stamp}.json"
+    base_path = backup_dir / f"{label}-{stamp}.json"
     payload = {
         "createdAt": created.isoformat(),
         "tables": {
@@ -1464,8 +1464,19 @@ def write_backup(
             for name, rows in tables.items()
         },
     }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return path
+    rendered = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+
+    # Exclusive create + unique suffix: never silently overwrite an existing backup.
+    candidate = base_path
+    suffix = 1
+    while True:
+        try:
+            with candidate.open("x", encoding="utf-8") as handle:
+                handle.write(rendered)
+            return candidate
+        except FileExistsError:
+            candidate = base_path.with_name(f"{base_path.stem}-{suffix}{base_path.suffix}")
+            suffix += 1
 
 
 # ---------------------------------------------------------------------------

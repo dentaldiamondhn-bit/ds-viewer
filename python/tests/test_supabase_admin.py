@@ -3408,3 +3408,27 @@ def test_run_dedupe_rejects_duplicate_plan_ids_before_backup_and_mutations(tmp_p
     assert _files_under(backup_dir) == []
     mutating = [request for request in attempts if request.method in {"PATCH", "DELETE"}]
     assert mutating == []
+
+def test_write_backup_same_label_and_now_does_not_overwrite(tmp_path):
+    backup_dir = tmp_path / "backups"
+    now = datetime(2026, 12, 8, 16, 9, 35, tzinfo=timezone.utc)
+
+    first = admin.write_backup(
+        backup_dir,
+        label="dedupe",
+        tables={"dental_studies": [{"id": U1, "s_comments": "original"}]},
+        now=now,
+    )
+    first_bytes = first.read_bytes()
+    second = admin.write_backup(
+        backup_dir,
+        label="dedupe",
+        tables={"dental_studies": [{"id": U1, "s_comments": "replacement"}]},
+        now=now,
+    )
+
+    assert first != second
+    assert first.exists() and second.exists()
+    assert first.read_bytes() == first_bytes  # first backup unmodified
+    second_payload = json.loads(second.read_text(encoding="utf-8"))
+    assert second_payload["tables"]["dental_studies"][0]["s_comments"] == "replacement"
