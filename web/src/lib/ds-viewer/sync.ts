@@ -269,16 +269,20 @@ export async function pullMetadata(
     // 1. Not already merged, AND
     // 2. Legacy key not present on server (truly local-only), AND
     // 3. Not a duplicate of a matched legacy key (i.e., not a stale Feb 15 row)
+    // 4. Has NO remoteId (if it has a remoteId, it was previously synced and should be handled by the pruning logic below)
+    const hasRemoteId = Boolean(localStudy.remoteId);
     const isDuplicateOfMatched = matchedLegacyKeys.has(key) && !mergedStudyIds.has(localStudy.studyId);
-    if (!mergedStudyIds.has(localStudy.studyId) && !remoteLegacyKeys.has(key) && !isDuplicateOfMatched) {
+    if (!hasRemoteId && !mergedStudyIds.has(localStudy.studyId) && !remoteLegacyKeys.has(key) && !isDuplicateOfMatched) {
       mergedStudies.push(localStudy);
       mergedStudyIds.add(localStudy.studyId);
     }
   }
 
-  // Prune local studies that have a remoteId but are no longer on Supabase.
-  // Only prune if they have NO pending local mutations (pendingSync !== true)
-  // and are not protected local captures' parent studies.
+  // Prune local studies that are no longer on Supabase.
+  // A study is stale if:
+  // - It has a remoteId that is NOT in remoteStudyIds (deleted from Supabase), OR
+  // - It was matched by legacy key but is a duplicate (another local study already claimed that legacy key)
+  // Only keep stale studies if they have pendingSync or are protected parents.
   const protectedStudyIds = new Set(protectedLocals.map(img => img.studyId));
   for (const localStudy of existingStudies) {
     const hasRemoteId = Boolean(localStudy.remoteId);
@@ -286,8 +290,13 @@ export async function pullMetadata(
     const hasPendingSync = localStudy.pendingSync === true;
     const isProtectedParent = protectedStudyIds.has(localStudy.studyId);
 
-    if (isGoneFromRemote && !hasPendingSync && !isProtectedParent) {
-      // This study was deleted on Supabase and has no local pending changes — drop it.
+    // Also check if this study is a duplicate of a legacy key that was already matched
+    const legacyKey = `${localStudy.legacyPatientId}:${localStudy.legacyStudyId}`;
+    const isDuplicateOfMatched = matchedLegacyKeys.has(legacyKey) && !mergedStudyIds.has(localStudy.studyId);
+
+    if ((isGoneFromRemote || isDuplicateOfMatched) && !hasPendingSync && !isProtectedParent) {
+      // This study was deleted on Supabase (or is a duplicate of a matched legacy key)
+      // and has no local pending changes — drop it.
       // Do NOT add to mergedStudies; it will be removed by the clear+bulkPut swap.
     } else if (!mergedStudyIds.has(localStudy.studyId)) {
       // Keep local studies that don't match remote but aren't gone-from-remote
