@@ -16,7 +16,7 @@ DROP POLICY IF EXISTS ds_viewer_user_preferences_select ON ds_viewer_user_prefer
 DROP POLICY IF EXISTS ds_viewer_user_preferences_insert ON ds_viewer_user_preferences;
 DROP POLICY IF EXISTS ds_viewer_user_preferences_update ON ds_viewer_user_preferences;
 
-DO 
+DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies
     WHERE schemaname = 'public' AND tablename = 'ds_viewer_user_preferences'
@@ -42,4 +42,4 @@ BEGIN
       USING (auth.role() = 'authenticated' AND user_id = (auth.jwt() ->> 'sub'))
       WITH CHECK (auth.role() = 'authenticated' AND user_id = (auth.jwt() ->> 'sub'));
   END IF;
-END ;
+END $$;
