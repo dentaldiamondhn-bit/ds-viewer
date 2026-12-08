@@ -41,20 +41,33 @@ function compareGroups(a: PatientGroup, b: PatientGroup): number {
 }
 
 /**
- * Build a canonical patient key from study fields.
- * Normalizes across legacyPatientId, patientNo, and patientName so studies
- * belonging to the same person merge into one Historial Reciente entry.
+ * Normalize patient name for cross-linking: uppercase, trim, collapse spaces,
+ * remove diacritics (basic ASCII folding).
  */
-function canonicalPatientKey(study: ClinicStudy): string {
-  // Prefer legacyPatientId if valid (>0), else fall back to patientNo, else normalized name
-  if (study.legacyPatientId > 0) return `legacy-${study.legacyPatientId}`;
-  if (study.patientNo && study.patientNo.trim()) return `no-${study.patientNo.trim().toLowerCase()}`;
-  const name = (study.patientName || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  if (name) return `name-${name}`;
-  return `unknown-${study.studyId}`;
+function normalizePatientName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '') // strip diacritics
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, ' ');
 }
 
-/** Group by canonical patient key; pinned groups and studies float to the top. */
+/**
+ * Build a canonical patient key from study fields.
+ * Priority: legacyPatientId > normalized patientNo > normalized patientName.
+ * Returns null if no identifying info exists (study will be grouped separately).
+ */
+function canonicalPatientKey(study: ClinicStudy): string | null {
+  if (study.legacyPatientId > 0) return `legacy-${study.legacyPatientId}`;
+  const pno = study.patientNo?.trim().toLowerCase();
+  if (pno) return `no-${pno}`;
+  const name = normalizePatientName(study.patientName || '');
+  if (name) return `name-${name}`;
+  return null; // No identifying info - will be handled separately
+}
+
+/** Group by canonical patient key with cross-linking; pinned groups/studies float to top. */
 export function buildPatientTree(
   studies: readonly ClinicStudy[],
   fixtureStudyIds: readonly string[],
@@ -62,28 +75,66 @@ export function buildPatientTree(
 ): PatientGroup[] {
   const pinned = new Set(fixtureStudyIds);
   const groups = new Map<string, PatientGroup>();
+  const keyToGroup = new Map<string, PatientGroup>(); // Tracks all keys mapping to same group
 
+  // First pass: build groups by primary key, track all aliases
   for (const study of studies) {
-    const key = canonicalPatientKey(study);
-    let group = groups.get(key);
+    const primaryKey = canonicalPatientKey(study);
+    const aliases = new Set<string>();
+    if (primaryKey) aliases.add(primaryKey);
+    if (study.legacyPatientId > 0) aliases.add(`legacy-${study.legacyPatientId}`);
+    const pno = study.patientNo?.trim().toLowerCase();
+    if (pno) aliases.add(`no-${pno}`);
+    const name = normalizePatientName(study.patientName || '');
+    if (name) aliases.add(`name-${name}`);
+
+    // Find existing group via any alias
+    let group: PatientGroup | undefined;
+    for (const alias of aliases) {
+      group = keyToGroup.get(alias);
+      if (group) break;
+    }
+
     if (!group) {
-      // Use the first study's legacyPatientId as the group's representative ID
+      // Create new group
       const repLegacyId = study.legacyPatientId > 0 ? study.legacyPatientId : 0;
+      const label = study.patientName || study.patientNo || `Patient ${study.legacyPatientId || study.studyId}`;
       group = {
-        key,
+        key: primaryKey ?? `singleton-${study.studyId}`, // fallback only for truly anonymous
         legacyPatientId: repLegacyId,
-        label: study.patientName || study.patientNo || `Patient ${study.legacyPatientId || study.studyId}`,
-        patientNo: study.patientNo,
+        label,
+        patientNo: study.patientNo || '',
         studies: [],
         fixtureCount: 0,
       };
-      groups.set(key, group);
+      // Register all aliases to this group
+      for (const alias of aliases) {
+        keyToGroup.set(alias, group);
+      }
+    } else {
+      // Merge into existing group - update label if this study has better info
+      if (study.patientName && !group.label.includes(study.patientName)) {
+        group.label = study.patientName;
+      }
+      if (study.patientNo && !group.patientNo) {
+        group.patientNo = study.patientNo;
+      }
+      if (study.legacyPatientId > 0 && group.legacyPatientId === 0) {
+        group.legacyPatientId = study.legacyPatientId;
+      }
+      // Register any new aliases
+      for (const alias of aliases) {
+        keyToGroup.set(alias, group);
+      }
     }
     group.studies.push(study);
     if (pinned.has(study.studyId)) group.fixtureCount += 1;
   }
 
-  return [...groups.values()]
+  // Deduplicate groups (same group may be referenced by multiple keys)
+  const uniqueGroups = [...new Set(keyToGroup.values())];
+
+  return uniqueGroups
     .map(group => ({
       ...group,
       studies: [...group.studies].sort(compareStudies(pinned, reverseOrder)),

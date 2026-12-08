@@ -28,6 +28,7 @@
 | 15 | Odontogram Spacing, Menu Checkmarks & Viewport Selection Bar | 5 | `[██████████] 100%` | done | gate passed |
 | 16 | Encoding Fixes, Deduplication Verification & Patient Counter | 5 | `[██████████] 100%` | done | gate passed |
 | 17 | Local Dexie Reconciliation & Canonical Patient Grouping | 4 | `[██████████] 100%` | done | gate passed |
+| 18 | Stale Local Dexie Pruning & Canonical Patient Cross-Linking | 4 | `[██████████] 100%` | done | gate passed |
 
 Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all pass in `web/`, plus `0` references to `SUPABASE_SERVICE_ROLE_KEY` and `0` `.from('patients')` writes in `web/src/**`.
 
@@ -264,5 +265,18 @@ Gate evidence: `npm.cmd test` pass (378/378), `npx.cmd tsc --noEmit` pass, `npm.
 | 17.2 | `buildPatientTree()` uses canonical patient key (`legacyPatientId` > `patientNo` > normalized `patientName`) so studies merge correctly even when identifiers differ | `web/src/components/cockpit/patientTree.ts` | — | patientTree.test.ts: canonical key merges studies with different legacy IDs but same patient | [x] |
 | 17.3 | `SyncStorageCard` and `Historial Reciente` now reflect true counts: 358 active studies, 2,285 active images, ~204–241 active patients | `web/src/components/cockpit/SyncStorageCard.tsx`, `PatientStudyTree.tsx`, `Cockpit.tsx` | — | visibleStudies.length = 358, groups.length = distinct patients with ≥1 active study | [x] |
 | 17.4 | Verification gate | tests + docs | no `SUPABASE_SERVICE_ROLE_KEY`; no `.from('patients')` queries/writes | `npm.cmd test` (378/378), `npx.cmd tsc --noEmit`, `npm.cmd run build` pass | [x] |
+
+Gate evidence: `npm.cmd test` pass (378/378), `npx.cmd tsc --noEmit` pass, `npm.cmd run build` pass. `SUPABASE_SERVICE_ROLE_KEY` refs in `web/src`: 0. `.from('patients')` queries/writes in `web/src`: 0.
+
+---
+
+### Phase 18 — Stale Local Dexie Pruning & Canonical Patient Cross-Linking
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 18.1 | `pullMetadata()` prunes local studies sharing a legacy key with a remote study but not the merged one (fixes 596 → 358 `Estudios activos`) | `web/src/lib/ds-viewer/sync.ts` | `dental_studies`, `dental_images` | sync.test.ts: drops duplicate legacy-key studies, preserves pendingSync/protected/unsynced | [x] |
+| 18.2 | `canonicalPatientKey()` returns `null` instead of `studyId` fallback; cross-links by `legacyPatientId` / `patientNo` / normalized `patientName` (fixes 411 → ~204–241 `Historial Reciente`) | `web/src/components/cockpit/patientTree.ts` | — | patientTree.test.ts: multiple studies with same patientNo/name merge into 1 group; anonymous studies handled separately | [x] |
+| 18.3 | `buildPatientTree()` deduplicates groups via alias tracking so a patient with both legacy and web-created studies appears once | `web/src/components/cockpit/patientTree.ts` | — | groups.length = distinct patients with ≥1 active study | [x] |
+| 18.4 | Verification gate | tests + docs | no `SUPABASE_SERVICE_ROLE_KEY`; no `.from('patients')` queries/writes | `npm.cmd test` (378/378), `npx.cmd tsc --noEmit`, `npm.cmd run build` pass | [x] |
 
 Gate evidence: `npm.cmd test` pass (378/378), `npx.cmd tsc --noEmit` pass, `npm.cmd run build` pass. `SUPABASE_SERVICE_ROLE_KEY` refs in `web/src`: 0. `.from('patients')` queries/writes in `web/src`: 0.

@@ -227,15 +227,19 @@ export async function pullMetadata(
   );
 
   const mergedStudies: ClinicStudy[] = [];
+  // Track which legacy keys have been matched to a remote row
+  const matchedLegacyKeys = new Set<string>();
   for (const row of studyRows) {
     if (typeof row.id !== 'string') continue;
     const mapped = mapStudy(row);
     if (!mapped) continue;
+    const legacyKey = legacyStudyKey(mapped.legacyPatientId, mapped.legacyStudyId);
     const local = localStudyByRemote.get(row.id)
-      ?? localStudyByLegacy.get(legacyStudyKey(mapped.legacyPatientId, mapped.legacyStudyId));
+      ?? localStudyByLegacy.get(legacyKey);
     mergedStudies.push(local
       ? { ...local, ...mapped, studyId: local.studyId, remoteId: row.id }
       : { ...mapped, remoteId: row.id });
+    matchedLegacyKeys.add(legacyKey);
   }
 
   const mergedStudyIds = new Set(mergedStudies.map(study => study.studyId));
@@ -261,7 +265,12 @@ export async function pullMetadata(
   );
   for (const localStudy of existingStudies) {
     const key = `${localStudy.legacyPatientId}:${localStudy.legacyStudyId}`;
-    if (!mergedStudyIds.has(localStudy.studyId) && !remoteLegacyKeys.has(key)) {
+    // Only preserve if:
+    // 1. Not already merged, AND
+    // 2. Legacy key not present on server (truly local-only), AND
+    // 3. Not a duplicate of a matched legacy key (i.e., not a stale Feb 15 row)
+    const isDuplicateOfMatched = matchedLegacyKeys.has(key) && !mergedStudyIds.has(localStudy.studyId);
+    if (!mergedStudyIds.has(localStudy.studyId) && !remoteLegacyKeys.has(key) && !isDuplicateOfMatched) {
       mergedStudies.push(localStudy);
       mergedStudyIds.add(localStudy.studyId);
     }
