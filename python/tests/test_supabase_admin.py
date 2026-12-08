@@ -3204,3 +3204,45 @@ def test_parse_image_path_rejects_malformed_paths(path):
 
 def test_parse_image_path_accepts_valid_control():
     assert admin._parse_image_path("1/1/1-1-1.jpg") == ("1", "1")
+
+# ---------------------------------------------------------------------------
+# T5: mixed valid/invalid image paths
+# ---------------------------------------------------------------------------
+
+
+def _mixed_paths_verify(image_paths, legacy_keys):
+    return admin.verify_feb_study(
+        {"id": U1, "paciente_id": "nope", "study_number": "nope"},
+        paths_by_uuid={U1: image_paths},
+        legacy_keys=legacy_keys,
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+
+
+def test_verify_feb_study_one_valid_plus_malformed_path_still_verifies():
+    result = _mixed_paths_verify(
+        ["1/1/1-1-1.jpg", "malformed"],
+        {("1", "1")},
+    )
+
+    assert result == "path"
+
+
+def test_verify_feb_study_two_distinct_valid_keys_unverified():
+    result = _mixed_paths_verify(
+        ["1/1/1-1-1.jpg", "2/2/2-2-2.jpg"],
+        {("1", "1"), ("2", "2")},
+    )
+
+    assert result == "unverified"
+
+
+def test_verify_feb_study_one_valid_malformed_and_another_valid_unverified():
+    result = _mixed_paths_verify(
+        ["1/1/1-1-1.jpg", "malformed", "2/2/2-2-2.jpg"],
+        {("1", "1"), ("2", "2")},
+    )
+
+    assert result == "unverified"
