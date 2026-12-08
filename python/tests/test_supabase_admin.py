@@ -3128,3 +3128,57 @@ def test_write_backup_created_at_is_injected_now_isoformat(tmp_path):
 
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["createdAt"] == now.isoformat()
+
+# ---------------------------------------------------------------------------
+# T3: study_patches s_comments copy
+# ---------------------------------------------------------------------------
+
+
+def _study_comment_plan(canonical_comment):
+    canonical_study = _uuid_n(1)
+    feb_study = _uuid_n(2)
+    feb_image = _uuid_n(4)
+    image_path = "1/10/1-10-1.jpg"
+    remote_studies = [
+        {
+            "id": canonical_study,
+            "legacy_patient_id": "1",
+            "legacy_study_id": "10",
+            "study_number": "legacy-10",
+            "s_comments": canonical_comment,
+        },
+        {
+            "id": feb_study,
+            "legacy_study_id": None,
+            "study_number": "x",
+            "paciente_id": "nope",
+            "s_comments": "feb comment",
+        },
+    ]
+    remote_images = [
+        {
+            "id": feb_image,
+            "legacy_image_id": None,
+            "study_id": feb_study,
+            "image_path": image_path,
+        }
+    ]
+    return admin.build_dedupe_plan(
+        remote_studies,
+        remote_images,
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+
+
+def test_study_patches_copies_s_comments_when_canonical_empty():
+    plan = _study_comment_plan("")
+
+    assert plan.study_patches == ((_uuid_n(1), {"s_comments": "feb comment"}),)
+
+
+def test_study_patches_leaves_s_comments_when_canonical_already_populated():
+    plan = _study_comment_plan("already here")
+
+    assert plan.study_patches == ()
