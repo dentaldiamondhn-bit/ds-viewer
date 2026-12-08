@@ -842,6 +842,22 @@ def _remote_image_key_set(remote_images: Sequence[Mapping[str, Any]]) -> set[str
     return keys
 
 
+def _local_image_error(action: str, local_path: Path, exc: OSError) -> str:
+    """Safe local-JPEG error text: path + exception class, never raw OSError details."""
+    return f"cannot {action} local JPEG {local_path}: {exc.__class__.__name__}"
+
+
+def _read_reconcile_live_rows(db_path: Path) -> tuple[list[dict], list[dict], list[dict]]:
+    """Read local reconciliation rows; convert local DB failures to safe AdminErrors."""
+    path = Path(db_path)
+    try:
+        return read_live_rows(path)
+    except sqlite3.Error as exc:
+        raise AdminError(f"cannot read local database {path}: {exc.__class__.__name__}") from exc
+    except OSError as exc:
+        raise AdminError(f"cannot read local database {path}: {exc.__class__.__name__}") from exc
+
+
 def _image_identifiers(row: Mapping[str, Any]) -> tuple[int, int, int]:
     patient_id = _as_int(row.get("PatientID"))
     study_id = _as_int(row.get("StudyID"))
@@ -948,7 +964,7 @@ def run_reconcile(
     """Insert only locally-active captures with no remote legacy key. Never touches `patients`."""
     db_path = Path(db_path)
     images_root = Path(images_root)
-    patients, studies, images = read_live_rows(db_path)
+    patients, studies, images = _read_reconcile_live_rows(db_path)
 
     remote_studies = client.select_rows("dental_studies")
     remote_images = client.select_rows("dental_images")
@@ -1019,11 +1035,17 @@ def run_reconcile(
             )
 
         object_path = _image_object_path(image_row)
-        file_size = local_path.stat().st_size
+        try:
+            file_size = local_path.stat().st_size
+        except OSError as exc:
+            raise AdminError(_local_image_error("stat", local_path, exc)) from exc
         head = client.head_object(object_path)
         if head is None or _as_int(getattr(head, "size", None)) != file_size:
             uploads_needed += 1
-            payload = local_path.read_bytes()
+            try:
+                payload = local_path.read_bytes()
+            except OSError as exc:
+                raise AdminError(_local_image_error("read", local_path, exc)) from exc
             client.upload_object(object_path, payload, "image/jpeg")
             objects_uploaded += 1
         else:
@@ -1271,7 +1293,7 @@ def verify_reconciliation(
     db_path = Path(db_path)
     images_root = Path(images_root)
 
-    patients, studies, images = read_live_rows(db_path)
+    patients, studies, images = _read_reconcile_live_rows(db_path)
     remote_studies = client.select_rows("dental_studies")
     remote_images = client.select_rows("dental_images")
 

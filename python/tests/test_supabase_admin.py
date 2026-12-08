@@ -2552,3 +2552,145 @@ def test_reconcile_cli_error_output_scrubbed(monkeypatch, capsys):
     assert secret not in output
     assert "Traceback" not in output
     assert len(output.strip().splitlines()) == 1
+
+
+def test_reconcile_cli_missing_jpeg_apply_exit1_scrubbed(monkeypatch, tmp_path, capsys):
+    module = _load_reconcile_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    db_path = _make_reconcile_db(
+        tmp_path / "HData.db",
+        patients=[_reconcile_patient(249)],
+        studies=[_reconcile_study(359, 249)],
+        images=[_reconcile_image(2953, 249, 359)],
+    )
+    images_root = tmp_path / "Images"
+    missing_file = images_root / "249" / "359" / "249-359-2953.jpg"
+    assert not missing_file.exists()
+
+    client, _attempts = make_client(
+        monkeypatch,
+        _reconcile_responder([_reconcile_remote_study("249", "359")], []),
+    )
+    monkeypatch.setattr(admin, "AdminClient", lambda *args, **kwargs: client)
+
+    result = module.main(
+        [
+            "--apply",
+            "--db",
+            str(db_path),
+            "--images-root",
+            str(images_root),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert result == 1
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "Traceback" not in output
+    assert secret not in output
+    assert str(missing_file) in output or missing_file.name in output
+    assert missing_file.name in output
+
+
+def test_reconcile_cli_missing_db_dry_run_exit1_scrubbed(monkeypatch, tmp_path, capsys):
+    module = _load_reconcile_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    missing_db = tmp_path / secret / "HData.db"
+    images_root = tmp_path / "Images"
+
+    class FakeAdminClient(_FakeReconcileClient):
+        pass
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+
+    result = module.main(
+        [
+            "--dry-run",
+            "--db",
+            str(missing_db),
+            "--images-root",
+            str(images_root),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert result == 1
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "Traceback" not in output
+    assert secret not in output
+
+
+def test_reconcile_cli_corrupt_db_verify_only_exit1_scrubbed(monkeypatch, tmp_path, capsys):
+    module = _load_reconcile_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    corrupt_db = tmp_path / "corrupt.db"
+    corrupt_db.write_text(f"not sqlite {secret}", encoding="utf-8")
+
+    class FakeAdminClient(_FakeReconcileClient):
+        pass
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+
+    result = module.main(
+        [
+            "--verify-only",
+            "--db",
+            str(corrupt_db),
+            "--images-root",
+            str(tmp_path / "Images"),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert result == 1
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "Traceback" not in output
+    assert secret not in output
+
+
+def test_reconcile_cli_non_admin_error_from_run_reconcile_scrubbed(monkeypatch, tmp_path, capsys):
+    module = _load_reconcile_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    class FakeAdminClient(_FakeReconcileClient):
+        pass
+
+    def fake_run_reconcile(client, **kwargs):
+        raise RuntimeError(f"unexpected runtime failure {secret}\nsecond line {secret}")
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_reconcile", fake_run_reconcile)
+
+    result = module.main(
+        [
+            "--apply",
+            "--db",
+            str(tmp_path / "HData.db"),
+            "--images-root",
+            str(tmp_path / "Images"),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert result == 1
+    assert secret not in output
+    assert "Traceback" not in output
+    assert output.strip().startswith("error: ")
+    assert len(output.strip().splitlines()) == 1
+    assert "unexpected runtime failure" in output
+    assert "second line" not in output
+    assert secret not in output

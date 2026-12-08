@@ -198,12 +198,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             images_root=args.images_root,
             base_url=os.environ["SUPABASE_URL"].rstrip("/"),
         )
-    except (supabase_admin.AdminError, supabase_admin.RemoteError) as exc:
+        mode = "apply" if apply else "dry-run"
+        _print_summary(summary, mode=mode, count_keys=RUN_COUNT_KEYS)
+        return 0
+    except Exception as exc:
+        # CLI boundary: no traceback, raw repr, or unscrubbed runtime output.
         return _fail(_error_headline(exc), code=1)
-
-    mode = "apply" if apply else "dry-run"
-    _print_summary(summary, mode=mode, count_keys=RUN_COUNT_KEYS)
-    return 0
 
 
 if __name__ == "__main__":
