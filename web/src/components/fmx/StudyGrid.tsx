@@ -48,19 +48,19 @@ export default function StudyGrid({
   return (
     <section className={`${className} flex min-h-0 flex-col`} aria-label="Imágenes del estudio">
       {selectableIds.length > 0 && (
-        <div className="flex items-center justify-between px-3 pb-1.5 pt-2.5 text-xs text-clinical-ink">
-          <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap">
+        <div className="flex items-center justify-between px-2.5 py-1 h-6 min-h-0 text-[11px] leading-none text-clinical-ink">
+          <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap">
             <input
               type="checkbox"
               checked={allSelected}
               onChange={() => onSelectMultiple(allSelected ? new Set() : new Set(selectableIds))}
-              className="h-4 w-4 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
+              className="h-3.5 w-3.5 rounded border-white/30 bg-white/10 text-clinical-accent focus:ring-2 focus:ring-clinical-accent"
               aria-label={allSelected ? 'Deseleccionar todo' : 'Seleccionar todo'}
             />
             <span>{allSelected ? 'Deseleccionar todo' : 'Seleccionar todo'}</span>
           </label>
           <span
-            className={`ds-rim rounded-md px-2 py-0.5 whitespace-nowrap ${selectedCount > 0 ? 'border-clinical-accent/40 bg-clinical-accent/15 text-clinical-ink' : 'text-clinical-muted'}`}
+            className={`ds-rim rounded-md px-1.5 py-0 whitespace-nowrap ${selectedCount > 0 ? 'border-clinical-accent/40 bg-clinical-accent/15 text-clinical-ink' : 'text-clinical-muted'}`}
             aria-live="polite"
           >
             {countLabel}
@@ -73,7 +73,7 @@ export default function StudyGrid({
         </p>
       ) : (
         <div
-          className={`mt-4 grid min-h-0 flex-1 ${tileLayout ? 'gap-2' : 'gap-3'} ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
+          className={`mt-1 grid min-h-0 flex-1 ${tileLayout ? 'gap-2' : 'gap-3'} ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
           style={gridStyle}
         >
           {slots.map((slot, index) => {

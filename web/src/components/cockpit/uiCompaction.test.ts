@@ -54,5 +54,8 @@ test('viewport shows select-all toggle and selection counter inside radiograph c
   assert.ok(s.includes('seleccionadas'));
   assert.ok(s.includes('aria-live="polite"'));
   assert.ok(s.includes('flex min-h-0 flex-col'));
-  assert.ok(s.includes('px-3 pb-1.5 pt-2.5'));
+  assert.ok(s.includes('px-2.5 py-1 h-6 min-h-0'));
+  assert.ok(s.includes('text-[11px] leading-none'));
+  assert.ok(s.includes('h-3.5 w-3.5'));
+  assert.ok(s.includes('px-1.5 py-0'));
 });
