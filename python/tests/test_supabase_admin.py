@@ -2738,3 +2738,32 @@ def test_scripts_never_target_patients_or_storage_delete():
             f"{script.name} hand-writes a delete/remove call"
         )
         assert "urlopen" not in text, f"{script.name} bypasses AdminClient with a direct HTTP call"
+
+
+# ---------------------------------------------------------------------------
+# Final whole-branch review fixes: I1..I4, T1..T8, M1..M3
+# ---------------------------------------------------------------------------
+
+
+def test_dedupe_cli_argparse_errors_scrubbed(monkeypatch, capsys):
+    module = _load_dedupe_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+    monkeypatch.setenv("SUPABASE_URL", f"https://example.invalid/{secret}")
+    monkeypatch.setenv("SUPABASE_KEY", secret)
+
+    # invalid int value
+    with pytest.raises(SystemExit) as excinfo:
+        module.main(["--max-retries", "not-an-int"])
+    assert excinfo.value.code == 2
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output
+
+    # unrecognized arguments containing a sensitive value
+    with pytest.raises(SystemExit) as excinfo:
+        module.main(["--apply", secret])
+    assert excinfo.value.code == 2
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output

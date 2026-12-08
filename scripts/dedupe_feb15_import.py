@@ -38,8 +38,23 @@ DEFAULT_BACKUP_DIR = Path("scripts/backups/")
 DEFAULT_MAX_RETRIES = 3
 
 
+class _ScrubArgumentParser(argparse.ArgumentParser):
+    """Argparse output is rendered only after scrubbing sensitive env values."""
+
+    def _print_message(self, message: str, file=None, color=None) -> None:  # type: ignore[override]
+        if not message:
+            return
+        if file is None:
+            file = sys.stderr
+        file.write(_scrub_env_values(message))
+
+    def error(self, message: str) -> None:
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {_scrub_env_values(message)}\n")
+
+
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = _ScrubArgumentParser(description=__doc__)
     mode = parser.add_argument_group("mode")
     mode.add_argument("--apply", action="store_true", help="write changes; default is dry-run")
     mode.add_argument("--dry-run", action="store_true", help="read-only check; mutually exclusive with --apply")
