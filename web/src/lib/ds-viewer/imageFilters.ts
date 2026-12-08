@@ -129,6 +129,38 @@ export function applyInvert(data: Uint8ClampedArray): Uint8ClampedArray {
   return out;
 }
 
+/** Sensor windowing: map 12-bit [f38..f34] range to 8-bit [0..255].
+ *  Input data is 8-bit grayscale (0..255) from JPEG.
+ *  Scale to 12-bit (×16), apply window, clamp to [0,255].
+ */
+export function applySensorWindow(
+  data: Uint8ClampedArray,
+  f34: number,
+  f38: number,
+): Uint8ClampedArray {
+  // Neutral window (no-op): f34=0, f38=4095
+  if (f34 === 0 && f38 === 4095) return data;
+
+  const out = new Uint8ClampedArray(data.length);
+  const windowMin = Math.max(0, Math.min(4095, f38));
+  const windowMax = Math.max(0, Math.min(4095, f34));
+  if (windowMax <= windowMin) return data; // invalid window, no-op
+
+  const scale = 255 / (windowMax - windowMin);
+  for (let i = 0; i < data.length; i += 4) {
+    // Scale 8-bit to 12-bit (×16)
+    const val12 = data[i] * 16;
+    // Apply window: (val12 - windowMin) * scale
+    const val = (val12 - windowMin) * scale;
+    const clamped = val <= 0 ? 0 : val >= 255 ? 255 : Math.round(val);
+    out[i] = clamped;
+    out[i + 1] = clamped;
+    out[i + 2] = clamped;
+    out[i + 3] = data[i + 3];
+  }
+  return out;
+}
+
 /** Contrast-limited adaptive histogram equalization (CLAHE). */
 export function applyClahe(
   data: Uint8ClampedArray,
@@ -459,6 +491,9 @@ export interface FilterState {
   colorR: number;
   colorG: number;
   colorB: number;
+  // Sensor windowing (12-bit 0..4095 mapped to 8-bit 0..255)
+  f34: number;
+  f38: number;
   // Clinical filters (legacy Procesamiento de Imagen)
   colorize: boolean;
   embossment: boolean;
@@ -476,6 +511,8 @@ function isFilterStateNeutral(state: FilterState): boolean {
     state.colorR === 0 &&
     state.colorG === 0 &&
     state.colorB === 0 &&
+    state.f34 === 0 &&
+    state.f38 === 4095 &&
     !state.clahe &&
     !state.sharpen &&
     !state.invert &&
@@ -498,8 +535,11 @@ export function applyImageFilters(
     return data;
   }
   
+  // Sensor windowing first: map 12-bit [f38..f34] to 8-bit [0..255]
+  let out = applySensorWindow(data, state.f34, state.f38);
+  
   // FPN suppression before high-gain stages to prevent column artifacts
-  let out = suppressColumnFPN(data, width, height);
+  out = suppressColumnFPN(out, width, height);
   
   out = applyBrightnessContrast(out, state.brightness, state.contrast);
   out = applyGamma(out, state.gamma);

@@ -58,7 +58,7 @@ test('X-ray editor modal is wide three-pane workstation with no footer strip', (
   assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[94vh] max-h-[94vh]'), 'modal is wide and full height');
   assert.ok(text.includes('w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20'), 'left pane is photo list');
   assert.ok(text.includes('flex-1 min-w-0 flex flex-col overflow-hidden bg-black'), 'center pane fills center');
-  assert.ok(text.includes('w-80 min-w-80 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5'), 'right pane is function area');
+  assert.ok(text.includes('w-[272px] shrink-0 min-w-[272px] max-w-[272px] min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5'), 'right pane is function area');
   assert.ok(text.includes('Mover'), 'pan mode button present');
   assert.ok(text.includes('Regla'), 'ruler mode button present');
   assert.ok(text.includes('Calibrar'), 'calibrate mode button present');
@@ -115,7 +115,7 @@ test('radiograph tiles are centered with dark mount background', () => {
 test('X-ray editor modal is wide three-pane workstation', () => {
   const text = source('../../components/cockpit/EditorDrawer.tsx');
   assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[94vh] max-h-[94vh]'), 'modal is wide');
-  assert.ok(text.includes('w-80 min-w-80 flex-1 min-h-0 overflow-y-auto overflow-x-hidden'), 'right pane Function Area');
+  assert.ok(text.includes('w-[272px] shrink-0 min-w-[272px] max-w-[272px] min-h-0 h-full overflow-y-auto overflow-x-hidden'), 'right pane Function Area');
   assert.ok(text.includes('flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2'), 'center canvas fills full height');
   assert.ok(text.includes('Rojo'), 'Color Adjust red slider present');
   assert.ok(text.includes('Verde'), 'Color Adjust green slider present');
@@ -570,7 +570,7 @@ test('Partition and Relocation are icon dropdowns wired to flips through XrayCan
     'locate() un-flips the pointer into source pixels',
   );
   assert.ok(canvas.includes('stageRect, flipH, flipV)'), 'sourceToStage maps with flips');
-  assert.ok(canvas.includes('colorB, colorize, embossment, normalize, denoise, soft, turns, flipH, flipV]'), 'filter chain re-runs on flips');
+  assert.ok(canvas.includes('colorB, colorize, embossment, normalize, denoise, soft, f34, f38, turns, flipH, flipV]'), 'filter chain re-runs on flips');
   assert.ok(canvas.includes('strokeVersion, flipH, flipV'), 'overlay re-maps on flips');
   assert.ok(canvas.includes('mode, zoom, flipH, flipV]'), 'loupe re-samples on flips');
 });

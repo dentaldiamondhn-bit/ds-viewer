@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import XrayCanvas from '../editor/XrayCanvas.tsx';
-import { openViewerDb } from '../../lib/ds-viewer/db.ts';
+import { openViewerDb, getSensorFrame } from '../../lib/ds-viewer/db.ts';
+import type { StoredSensorFrame } from '../../lib/ds-viewer/db.ts';
 import { saveImageAnnotations } from '../../lib/ds-viewer/localFixtures.ts';
 import { queueAnnotationSave } from '../../lib/ds-viewer/syncAnnotations.ts';
 import { applyClinicalPreset, CLINICAL_PRESETS } from '../../lib/ds-viewer/clinicalPresets.ts';
@@ -294,6 +295,7 @@ export default function EditorDrawer({
   const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis' | 'text'>('pan');
   const [f34, setF34] = useState(0);
   const [f38, setF38] = useState(4095);
+  const [sensorFrame, setSensorFrame] = useState<StoredSensorFrame | null>(null);
   const [colorR, setColorR] = useState(0);
   const [colorG, setColorG] = useState(0);
   const [colorB, setColorB] = useState(0);
@@ -585,6 +587,22 @@ export default function EditorDrawer({
     const found = studyImages.find(img => img.imageId === paneId);
     if (found) switchImage(found);
   }, [partitionSlots, activePaneIndex, activeImageId]);
+
+  // Fetch sensor frame for the active image (for auto-window button)
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSensorFrame() {
+      const db = openViewerDb();
+      try {
+        const frame = await getSensorFrame(db, activeImage.imageId);
+        if (!cancelled) setSensorFrame(frame ?? null);
+      } catch {
+        if (!cancelled) setSensorFrame(null);
+      }
+    }
+    loadSensorFrame();
+    return () => { cancelled = true; };
+  }, [activeImage.imageId]);
 
   // Keep the active thumbnail visible as the Photo List selection moves.
   useEffect(() => {
@@ -1181,6 +1199,7 @@ export default function EditorDrawer({
                 f38={f38}
                 onF34Change={setF34}
                 onF38Change={setF38}
+                sensorFrame={sensorFrame}
                 zoom={zoom}
                 pan={pan}
                 turns={turns}
@@ -1264,7 +1283,6 @@ export default function EditorDrawer({
                 onPartitionChange={view => {
                   setMessage(`Vista de partición ${view}.`);
                 }}
-                sensorFrame={undefined}
               />
                       ) : paneImage && paneImage.publicUrl ? (
                         <img
@@ -1836,7 +1854,7 @@ export default function EditorDrawer({
           </div>
 
           {/* Right pane — Function Area */}
-          <div className="w-80 min-w-80 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-2">
+          <div className="w-[272px] shrink-0 min-w-[272px] max-w-[272px] min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-2">
             {/* Color Adjust */}
             <div className="space-y-2">
               <label className="block text-xs font-medium text-clinical-muted">
@@ -1941,12 +1959,19 @@ export default function EditorDrawer({
                 </label>
                 <button
                   type="button"
+                  disabled={!sensorFrame}
                   onClick={() => {
-                    setF34(0);
-                    setF38(4095);
-                    setGamma(1);
+                    if (sensorFrame) {
+                      setF34(sensorFrame.autoWindow.f34);
+                      setF38(sensorFrame.autoWindow.f38);
+                      setGamma(sensorFrame.gamma);
+                    } else {
+                      setF34(0);
+                      setF38(4095);
+                      setGamma(1);
+                    }
                   }}
-                  className="mt-1 text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink">
+                  className="mt-1 text-[0.7rem] text-clinical-muted underline decoration-dotted outline-none hover:text-clinical-ink disabled:opacity-50 disabled:cursor-not-allowed">
                   Restablecer Ventana Automática
                 </button>
               </div>

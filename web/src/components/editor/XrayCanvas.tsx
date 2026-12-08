@@ -355,10 +355,11 @@ export default function XrayCanvas({
       try {
         const frame = await getSensorFrame(db, image.imageId);
         if (frame && !cancelled) {
+          // Sensor frame exists: use it but keep neutral window (f34=0, f38=4095)
+          // so isFilterStateNeutral() returns true and we draw the raw frame directly.
+          // User can click "Restablecer Ventana Automática" to apply auto-window.
           const defaults = sensorWindowDefaults(frame);
-          onF34Change(defaults.f34);
-          onF38Change(defaults.f38);
-          setSource(toneMapSensorFrame(frame, defaults.f34, defaults.f38));
+          setSource(toneMapSensorFrame(frame, 0, 4095));
           setStatus('ready');
           return;
         }
@@ -495,6 +496,8 @@ export default function XrayCanvas({
       normalize,
       denoise,
       soft,
+      f34,
+      f38,
     } as FilterState);
 
     let width = source.width;
@@ -538,7 +541,7 @@ export default function XrayCanvas({
     context.scale(flipH ? -1 : 1, flipV ? -1 : 1);
     context.drawImage(scratch, flipH ? -width : 0, flipV ? -height : 0);
     context.restore();
-  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, colorize, embossment, normalize, denoise, soft, turns, flipH, flipV]);
+  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, colorize, embossment, normalize, denoise, soft, f34, f38, turns, flipH, flipV]);
 
   // Observe the stage container so the DOM loupe lens (`lensPx`) stays correct
   // through drawer resizes without measuring during render.
