@@ -1611,10 +1611,22 @@ def run_dedupe(client: AdminClient, *, apply: bool, backup_dir: Path) -> dict[st
             client.patch_row("dental_images", image_id, {"study_id": canonical_study_id})
 
         # Delete image rows first, then study rows; `delete_rows` chunks internally.
+        # Server-reported counts must match the plan exactly; image phase must
+        # succeed before any study delete runs.
         if image_delete_ids:
-            client.delete_rows("dental_images", image_delete_ids)
+            deleted_images = client.delete_rows("dental_images", image_delete_ids)
+            if deleted_images != len(image_delete_ids):
+                raise AdminError(
+                    "image delete count shortfall: "
+                    f"expected {len(image_delete_ids)}, server reported {deleted_images}"
+                )
         if study_delete_ids:
-            client.delete_rows("dental_studies", study_delete_ids)
+            deleted_studies = client.delete_rows("dental_studies", study_delete_ids)
+            if deleted_studies != len(study_delete_ids):
+                raise AdminError(
+                    "study delete count shortfall: "
+                    f"expected {len(study_delete_ids)}, server reported {deleted_studies}"
+                )
 
     # Re-select for post-check counts.
     post_studies = client.select_rows("dental_studies")

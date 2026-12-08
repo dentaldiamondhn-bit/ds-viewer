@@ -3032,3 +3032,63 @@ def test_reconcile_does_not_recreate_or_repair_purged_remote_image(tmp_path, mon
     assert summary["uploads_needed"] == 0
     assert summary["objects_uploaded"] == 0
     assert summary["object_repairs"] == 0
+
+# ---------------------------------------------------------------------------
+# I4: server-reported delete counts
+# ---------------------------------------------------------------------------
+
+
+def _short_count_responder(remote_studies, remote_images, short_table: str):
+    canned = _canned_responder(remote_studies, remote_images)
+
+    def responder(request):
+        if request.method == "DELETE" and parsed_url(request).path == f"/rest/v1/{short_table}":
+            token = query(request).get("id", [""])[0]
+            if token.startswith("in.(") and token.endswith(")"):
+                inner = token[len("in.(") : -1]
+                ids = inner.split(",") if inner else []
+            elif token.startswith("eq."):
+                ids = [token[len("eq.") :]]
+            else:
+                ids = []
+            return Response(json.dumps([{"id": i} for i in ids[:-1]]).encode("utf-8"))
+        return canned(request)
+
+    return responder
+
+
+def test_run_dedupe_image_short_count_aborts_before_study_deletes(tmp_path, monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    client, attempts = make_client(
+        monkeypatch, _short_count_responder(remote_studies, remote_images, "dental_images")
+    )
+
+    with pytest.raises(admin.AdminError):
+        admin.run_dedupe(client, apply=True, backup_dir=tmp_path / "backups")
+
+    delete_paths = [
+        parsed_url(request).path
+        for request in attempts
+        if request.method == "DELETE"
+    ]
+    assert "/rest/v1/dental_images" in delete_paths
+    assert "/rest/v1/dental_studies" not in delete_paths
+
+
+def test_run_dedupe_study_short_count_raises_admin_error(tmp_path, monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    client, attempts = make_client(
+        monkeypatch, _short_count_responder(remote_studies, remote_images, "dental_studies")
+    )
+
+    with pytest.raises(admin.AdminError):
+        admin.run_dedupe(client, apply=True, backup_dir=tmp_path / "backups")
+
+    delete_tables = [
+        parsed_url(request).path
+        for request in attempts
+        if request.method == "DELETE"
+    ]
+    # image phase succeeded; study phase issued and failed count verification
+    assert "/rest/v1/dental_images" in delete_tables
+    assert "/rest/v1/dental_studies" in delete_tables
