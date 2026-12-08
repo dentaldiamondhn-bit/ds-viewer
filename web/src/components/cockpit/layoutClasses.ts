@@ -147,7 +147,7 @@ export const STUDY_VIEWPORT_CLASSES =
   'flex min-w-0 flex-col gap-2 lg:min-h-[340px] lg:min-w-[520px] lg:flex-1';
 
 export const RADIOGRAPH_CARD_CLASSES =
-  'ds-glass rounded-2xl p-5 sm:p-6 lg:min-h-0 lg:flex-1 lg:overflow-hidden';
+  'ds-glass rounded-2xl pt-1.5 px-3 pb-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden';
 
 export const INSPECTOR_CLASSES =
   'ds-glass rounded-2xl p-4 lg:h-full lg:overflow-y-auto';

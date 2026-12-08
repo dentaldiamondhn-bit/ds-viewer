@@ -28,7 +28,7 @@ export default function StudyGrid({
   onSelect,
   onSelectMultiple,
   onEdit,
-  className = 'ds-glass rounded-2xl p-5 sm:p-6',
+  className = 'ds-glass rounded-2xl pt-1.5 px-3 pb-3',
   tileLayout = false,
 }: StudyGridProps) {
   const layout = resolveLayout(study.sAlignment);
@@ -48,7 +48,7 @@ export default function StudyGrid({
   return (
     <section className={`${className} flex min-h-0 flex-col`} aria-label="Imágenes del estudio">
       {selectableIds.length > 0 && (
-        <div className="flex items-center justify-between px-2.5 py-1 h-6 min-h-0 text-[11px] leading-none text-clinical-ink">
+        <div className="flex items-center justify-between px-2.5 h-5 min-h-0 py-0 mb-1 text-[11px] leading-none text-clinical-ink">
           <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap">
             <input
               type="checkbox"
@@ -73,7 +73,7 @@ export default function StudyGrid({
         </p>
       ) : (
         <div
-          className={`mt-1 grid min-h-0 flex-1 ${tileLayout ? 'gap-2' : 'gap-3'} ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
+          className={`grid min-h-0 flex-1 ${tileLayout ? 'gap-2' : 'gap-3'} ${responsive ? 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]' : ''}`}
           style={gridStyle}
         >
           {slots.map((slot, index) => {
