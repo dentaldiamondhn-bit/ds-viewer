@@ -228,7 +228,7 @@ class AdminClient(HttpSupabaseClient):
         if verb == "PATCH":
             self._assert_patch_payload(url, payload)
         return super()._request(
-            method,
+            verb,
             url,
             key,
             payload=payload,

@@ -3092,3 +3092,25 @@ def test_run_dedupe_study_short_count_raises_admin_error(tmp_path, monkeypatch):
     # image phase succeeded; study phase issued and failed count verification
     assert "/rest/v1/dental_images" in delete_tables
     assert "/rest/v1/dental_studies" in delete_tables
+
+# ---------------------------------------------------------------------------
+# T1: lowercase verb passthrough
+# ---------------------------------------------------------------------------
+
+
+def test_admin_client_lowercase_get_allowed_and_normalized(monkeypatch):
+    client, attempts = make_client(monkeypatch, fixed_responder(b"[]"))
+
+    status, _, _ = client._request("get", f"{BASE}/rest/v1/dental_images?select=id", KEY)
+
+    assert status == 200
+    assert attempts[-1].method == "GET"
+
+
+def test_admin_client_lowercase_blocked_method_fails_closed(monkeypatch):
+    client, attempts = make_client(monkeypatch, fixed_responder(b"{}"))
+
+    with pytest.raises(migrate.RemoteError):
+        client._request("put", f"{BASE}/rest/v1/dental_images?id=eq.{U1}", KEY, payload=b"{}")
+
+    assert attempts == []
