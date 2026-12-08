@@ -6,10 +6,10 @@ import { MENUS } from './MenuBar.commands.ts';
 const REQUIRED_LABELS = [
   'Nuevo Paciente / Estudio', 'Buscar Paciente', 'Editar Paciente', 'Eliminar Estudio',
   'Papelera de Reciclaje', 'Pretratamiento', 'Filtros Preestablecidos',
-  'Sensor de Rayos X Intraoral', 'Cámara de Video', 'SCAN', 'Panorámica',
-  'Mostrar/Ocultar ?rbol Izquierdo', 'Mostrar/Ocultar Info de Imagen',
+  'Sensor de Rayos X Intraoral', 'C\u00e1mara de Video', 'SCAN', 'Panor\u00e1mica',
+  'Mostrar/Ocultar \u00c1rbol Izquierdo', 'Mostrar/Ocultar Info de Imagen',
   'Mostrar/Ocultar Odontograma', 'Restablecer Vista',
-  'Calibración', 'Notación Predeterminada', 'Tema', 'Atajos e Información',
+  'Calibraci\u00f3n', 'Notaci\u00f3n Predeterminada', 'Tema', 'Atajos e Informaci\u00f3n',
   'Acerca de DS Viewer',
 ];
 
@@ -34,7 +34,7 @@ test('menu bar keeps the exact clinical item labels visible', () => {
   for (const label of REQUIRED_LABELS) {
     assert.ok(labels.includes(label), `${label} should be visible`);
   }
-  for (const preset of ['Original', 'Endo Alto Contraste', 'Detalle ?seo Perio', 'Dentina / Caries', 'Invertir', 'Enfocar']) {
+  for (const preset of ['Original', 'Endo Alto Contraste', 'Detalle \u00d3seo Perio', 'Dentina / Caries', 'Invertir', 'Enfocar']) {
     assert.ok(labels.includes(preset), `${preset} preset should be visible`);
   }
 });

@@ -35,7 +35,7 @@ export const MENUS: readonly MenuDefinition[] = [
       { label: 'Filtros Preestablecidos', actionId: 'filter-presets' },
       { label: 'Original', actionId: 'preset:Original', section: 'Preset' },
       { label: 'Endo Alto Contraste', actionId: 'preset:Endodoncia Alto Contraste', section: 'Preset' },
-      { label: 'Detalle ?seo Perio', actionId: 'preset:Detalle ?seo Periodontal', section: 'Preset' },
+      { label: 'Detalle \u00d3seo Perio', actionId: 'preset:Detalle \u00d3seo Periodontal', section: 'Preset' },
       { label: 'Dentina / Caries', actionId: 'preset:Dentina / Caries', section: 'Preset' },
       { label: 'Invertir', actionId: 'preset:Negativo', section: 'Preset' },
       { label: 'Enfocar', actionId: 'preset:Nitidez', section: 'Preset' },
@@ -53,7 +53,7 @@ export const MENUS: readonly MenuDefinition[] = [
   {
     label: 'Ver',
     items: [
-      { label: 'Mostrar/Ocultar ?rbol Izquierdo', actionId: 'toggle-left' },
+      { label: 'Mostrar/Ocultar \u00c1rbol Izquierdo', actionId: 'toggle-left' },
       { label: 'Mostrar/Ocultar Info de Imagen', actionId: 'toggle-right' },
       { label: 'Mostrar/Ocultar Odontograma', actionId: 'toggle-odontogram' },
       { label: 'Restablecer Vista', actionId: 'reset-view' },

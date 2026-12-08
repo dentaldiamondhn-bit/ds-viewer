@@ -41,7 +41,7 @@ test('odontogram bar uses Spanish dentition labels and DENTICION header', () => 
 test('menu bar renders active checkmarks with fixed column', () => {
   const s = source('./MenuBar.tsx');
   assert.ok(s.includes('activeActionIds'));
-  assert.ok(s.includes("checked ? '?' : ''"));
+  assert.ok(s.includes("checked ? '\\u2713' : ''"));
   assert.ok(s.includes('w-4'));
   assert.ok(s.includes('aria-checked'));
 });

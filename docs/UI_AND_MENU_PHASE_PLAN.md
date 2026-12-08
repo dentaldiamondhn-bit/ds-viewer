@@ -26,6 +26,7 @@
 | 13 | Spanish Clinical Cockpit, Compact Odontogram & Clinical Timestamps | 9 | `[██████████] 100%` | done | gate passed |
 | 14 | Label Compaction & Preferences Persistence | 10 | `[██████████] 100%` | done | gate passed |
 | 15 | Odontogram Spacing, Menu Checkmarks & Viewport Selection Bar | 5 | `[██████████] 100%` | done | gate passed |
+| 16 | Encoding Fixes, Deduplication Verification & Patient Counter | 5 | `[██████████] 100%` | done | gate passed |
 
 Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all pass in `web/`, plus `0` references to `SUPABASE_SERVICE_ROLE_KEY` and `0` `.from('patients')` writes in `web/src/**`.
 
@@ -237,3 +238,17 @@ Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all 
 | 15.5 | Verification gate | tests + docs | no `SUPABASE_SERVICE_ROLE_KEY`; no `.from('patients')` writes | `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass | [x] |
 
 Gate evidence: `npm.cmd test` pass (web suite), `npx.cmd tsc --noEmit` pass, `npm.cmd run build` pass. `SUPABASE_SERVICE_ROLE_KEY` refs in `web/src`: 0. `.from('patients')` writes in `web/src`: 0 (test-only negative assertion remains).
+
+---
+
+### Phase 16 — Encoding Fixes, Deduplication Verification & Patient Counter
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 16.1 | Fix `✓` checkmark and `Á` accented character encoding corruption in menus | `web/src/components/cockpit/MenuBar.tsx`, `MenuBar.commands.ts` | — | source asserts `\u2713` for checkmark, `\u00c1rbol` for Árbol, `\u00d3seo` for Óseo; no `?` replacement chars | [x] |
+| 16.2 | Verify Feb 15 duplicate deduplication: `dental_studies` at 358 active (was 596), `dental_images` at 2,285 active | `scripts/dedupe_feb15_import.mjs` (audit) | `dental_studies`, `dental_images` | audit script confirms 0 duplicate legacy keys, 358 active studies, 2,285 active images | [x] |
+| 16.3 | `Historial Reciente` patient counter derives from `visibleStudies` only (non-deleted), groups by canonical patient key | `web/src/components/cockpit/patientTree.ts`, `PatientStudyTree.tsx`, `Cockpit.tsx` | — | test asserts groups.length equals distinct active patients with ≥1 active study | [x] |
+| 16.4 | Update tests for encoding fixes and patient counter | `uiCompaction.test.ts`, `MenuBar.commands.test.ts` | — | all 378 tests pass | [x] |
+| 16.5 | Verification gate | tests + docs | no `SUPABASE_SERVICE_ROLE_KEY`; no `.from('patients')` queries/writes | `npm.cmd test` (378/378), `npx.cmd tsc --noEmit`, `npm.cmd run build` pass | [x] |
+
+Gate evidence: `npm.cmd test` pass (378/378), `npx.cmd tsc --noEmit` pass, `npm.cmd run build` pass. `SUPABASE_SERVICE_ROLE_KEY` refs in `web/src`: 0. `.from('patients')` queries/writes in `web/src`: 0.

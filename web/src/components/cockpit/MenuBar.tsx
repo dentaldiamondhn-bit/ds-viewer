@@ -100,7 +100,7 @@ export default function MenuBar({ mode, hasImage, onAction, activeActionIds }: M
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <span className="inline-flex w-4 shrink-0 justify-center text-clinical-accent" aria-hidden="true">
-                            {checked ? '?' : ''}
+                            {checked ? '\u2713' : ''}
                           </span>
                           <span>{item.label}</span>
                         </span>
