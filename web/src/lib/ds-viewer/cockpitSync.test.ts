@@ -1,4 +1,4 @@
-import test from 'node:test';
+﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -42,8 +42,11 @@ test('authenticated cockpit threads the capture outbox into the cockpit', () => 
 
 test('SyncStorageCard docks the outbox badge with a manual retry button', () => {
   const text = syncStorageCard();
-  assert.match(text, /Reintentar Sincronización/);
-  assert.match(text, /pendientes/);
+  assert.match(text, /Reintentar sincronizaci/);
+  assert.match(text, /en cola/);
   assert.match(text, /fallidas/);
   assert.match(text, /Sincronizando/);
+  assert.match(text, /Sincronizaci/);
+  assert.match(text, /Estudios activos/);
+  assert.match(text, /Im.*genes activas/);
 });

@@ -51,11 +51,11 @@ export default function PatientStudyTree({
 
   return (
     <section className={HISTORY_CARD_CLASSES} aria-label="Historial reciente">
-      <div className={HISTORY_HEADER_CLASSES}>
-        <h2 className="text-sm font-semibold text-clinical-ink">
+      <div className={`${HISTORY_HEADER_CLASSES} min-w-0`}>
+        <h2 className="truncate whitespace-nowrap text-sm font-semibold text-clinical-ink">
           Historial Reciente ({groups.length})
         </h2>
-        <span className="ds-floating-label">Datos del Paciente</span>
+        <span className="ds-floating-label shrink-0 whitespace-nowrap">Datos del paciente</span>
       </div>
 
       <div className={HISTORY_LIST_CLASSES}>
@@ -129,11 +129,7 @@ function StudyRow({
     >
       <span className="block truncate font-medium">{formatClinicalDateTime(study.studyDate) || 'Fecha no disponible'}</span>
       <span className="ds-floating-label block truncate">
-        {resolveLayout(study.sAlignment).label}
-        {pinned ? ' · Datos locales listos' : ''}
-      </span>
-      <span className="ds-floating-label block truncate">
-        {studyCardDescription(study.sDescription, imageCount)}
+        {pinned ? 'Datos locales listos ? ' : ''}{studyCardDescription(study.sDescription, imageCount)}
       </span>
     </button>
   );

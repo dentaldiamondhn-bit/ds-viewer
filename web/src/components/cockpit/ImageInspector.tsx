@@ -13,11 +13,19 @@ export interface ImageInspectorProps {
   image: ClinicImage | null;
   onEdit: () => void;
   onSaved?: (comments: string) => void;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
 }
 
 /** Right pane: study metadata, editable local comments and `-- Insert` snippets. */
-export default function ImageInspector({ study, image, onEdit, onSaved }: ImageInspectorProps) {
-  const [collapsed, setCollapsed] = useState(false);
+export default function ImageInspector({ study, image, onEdit, onSaved, collapsed: collapsedProp, onCollapsedChange }: ImageInspectorProps) {
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const collapsed = collapsedProp ?? localCollapsed;
+  const setCollapsed = (next: boolean | ((v: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(collapsed) : next;
+    if (onCollapsedChange) onCollapsedChange(value);
+    else setLocalCollapsed(value);
+  };
   const [draft, setDraft] = useState(image?.iComments ?? '');
   const [insertKey, setInsertKey] = useState('');
   const [message, setMessage] = useState('');
@@ -45,14 +53,14 @@ export default function ImageInspector({ study, image, onEdit, onSaved }: ImageI
   }
 
   return (
-    <section className={INSPECTOR_CLASSES} aria-label="Información de Imagen">
+    <section className={INSPECTOR_CLASSES} aria-label="Info de Imagen">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-clinical-ink">Información de Imagen</h2>
+        <h2 className="whitespace-nowrap text-sm font-semibold text-clinical-ink">Info de Imagen</h2>
         <button
           type="button"
           onClick={() => setCollapsed(value => !value)}
           aria-expanded={!collapsed}
-          className="ds-rim rounded-lg px-2 py-1 text-xs text-clinical-muted outline-none hover:text-clinical-ink"
+          className="ds-rim shrink-0 whitespace-nowrap rounded-lg px-2 py-1 text-xs text-clinical-muted outline-none hover:text-clinical-ink"
         >
           {collapsed ? 'Expandir' : 'Contraer'}
         </button>

@@ -720,6 +720,17 @@ test('history study rows show the description fallback with image counts', () =>
   assert.ok(tree.includes('imageCounts'), 'tree receives per-study image counts');
   assert.ok(tree.includes('studyCardDescription(study.sDescription, imageCount)'), 'description falls back to the radiograph count');
   assert.ok(tree.includes("Historial Reciente ("), 'history header is Spanish');
+  assert.ok(tree.includes('truncate whitespace-nowrap'), 'history header does not wrap');
+  assert.ok(tree.includes('Datos del paciente'), 'patient data label compact');
+});
+
+test('history study rows show the description fallback with image counts', () => {
+  const tree = source('../../components/cockpit/PatientStudyTree.tsx');
+  assert.ok(tree.includes('imageCounts'), 'tree receives per-study image counts');
+  assert.ok(tree.includes('studyCardDescription(study.sDescription, imageCount)'), 'description falls back to the radiograph count');
+  assert.ok(tree.includes("Historial Reciente ("), 'history header is Spanish');
+  assert.ok(tree.includes('truncate whitespace-nowrap text-sm font-semibold'), 'header stays one line');
+  assert.ok(tree.includes('Datos del paciente'), 'patient data label compact Spanish');
 });
 
 test('empty viewport shows the PWA icon instead of the DS monogram', () => {

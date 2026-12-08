@@ -47,7 +47,7 @@ export default function StudyViewport({
         </div>
         <h2 className="mt-4 text-base font-semibold text-clinical-ink">Visor clínico de radiografías</h2>
         <p className="ds-floating-label mt-1 max-w-md">
-          Abra un estudio del Historial Reciente para revisar sus radiografías, el odontograma y las notas de imagen.
+          Abra un estudio del Historial reciente para revisar sus radiografías, el odontograma y las notas de imagen.
         </p>
         <button
           type="button"

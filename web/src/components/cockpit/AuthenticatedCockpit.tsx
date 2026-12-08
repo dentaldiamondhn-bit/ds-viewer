@@ -8,6 +8,7 @@ import { pullMetadata, subscribeToRealtimeSync } from '../../lib/ds-viewer/sync.
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Cockpit from './Cockpit.tsx';
 import { useCaptureOutbox } from './useCaptureOutbox.ts';
+import { loadUserPreferences, readStoredPreferences, type UserPreferences } from '../../lib/ds-viewer/preferences.ts';
 
 type SyncState =
   | { kind: 'idle' | 'syncing' }
@@ -34,12 +35,22 @@ function syncMessage(state: SyncState): string {
 
 /** Signed-in shell: mirrors RLS-visible metadata before rendering the cockpit. */
 export default function AuthenticatedCockpit() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
   const outbox = useCaptureOutbox(true);
   const [sync, setSync] = useState<SyncState>({ kind: 'idle' });
   const [refreshKey, setRefreshKey] = useState(0);
   const [studies, setStudies] = useState<ClinicStudy[]>([]);
   const [images, setImages] = useState<ClinicImage[]>([]);
+  const [preferences, setPreferences] = useState<UserPreferences>(readStoredPreferences());
+  const supabase = createDentalClient();
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadUserPreferences(supabase, userId).then((prefs) => {
+      if (!cancelled) setPreferences(prefs);
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
 
   useEffect(() => {
     const db = openViewerDb();
@@ -127,6 +138,9 @@ export default function AuthenticatedCockpit() {
           syncing: outbox.syncing,
           onRetry: outbox.retry,
         }}
+        initialPreferences={preferences}
+        preferencesClient={supabase}
+        preferencesUserId={userId ?? null}
       />
     </div>
   );

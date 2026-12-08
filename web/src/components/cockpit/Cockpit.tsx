@@ -59,6 +59,15 @@ import SyncStorageCard from './SyncStorageCard.tsx';
 import RecycleBinView from './RecycleBinView.tsx';
 import Splitter from './Splitter.tsx';
 import { statusMessageFor, toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
+import {
+  PREFERENCES_DEBOUNCE_MS,
+  createPreferencesSaver,
+  defaultPreferences,
+  readStoredPreferences,
+  type UserPreferences,
+} from '../../lib/ds-viewer/preferences.ts';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { applyTheme } from './theme.ts';
 
 export interface CockpitProps {
   mode: CockpitMode;
@@ -74,6 +83,9 @@ export interface CockpitProps {
     syncing: boolean;
     onRetry: () => void;
   };
+  initialPreferences?: UserPreferences;
+  preferencesClient?: SupabaseClient | null;
+  preferencesUserId?: string | null;
 }
 
 export default function Cockpit({
@@ -84,13 +96,17 @@ export default function Cockpit({
   syncMessage,
   onRefresh,
   outbox,
+  initialPreferences,
+  preferencesClient = null,
+  preferencesUserId = null,
 }: CockpitProps) {
+  const initialPrefs = initialPreferences ?? readStoredPreferences();
   const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [selectedImageIds, setSelectedImageIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
-  const [notation, setNotation] = useState<ToothNotation>('fdi');
-  const [dentition, setDentition] = useState<Dentition>('permanent');
+  const [notation, setNotation] = useState<ToothNotation>(initialPrefs.viewSettings.notation);
+  const [dentition, setDentition] = useState<Dentition>(initialPrefs.viewSettings.dentition);
   const [toothOverrides, setToothOverrides] = useState<Record<string, string>>({});
   const [annotationOverrides, setAnnotationOverrides] = useState<Record<string, ImageAnnotations>>({});
   const [commentOverrides, setCommentOverrides] = useState<Record<string, string>>({});
@@ -100,11 +116,12 @@ export default function Cockpit({
   const [captureOpen, setCaptureOpen] = useState(false);
   const [slideshow, setSlideshow] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
-  const [leftVisible, setLeftVisible] = useState(true);
-  const [rightVisible, setRightVisible] = useState(true);
-  const [odontogramVisible, setOdontogramVisible] = useState(true);
-  const [reverseOrder, setReverseOrder] = useState(false);
-  const [tiled, setTiled] = useState(false);
+  const [leftVisible, setLeftVisible] = useState(initialPrefs.viewSettings.leftVisible);
+  const [rightVisible, setRightVisible] = useState(initialPrefs.viewSettings.rightVisible);
+  const [odontogramVisible, setOdontogramVisible] = useState(initialPrefs.viewSettings.odontogramVisible);
+  const [reverseOrder, setReverseOrder] = useState(initialPrefs.viewSettings.reverseOrder);
+  const [tiled, setTiled] = useState(initialPrefs.viewSettings.tiled);
+  const [imageInspectorCollapsed, setImageInspectorCollapsed] = useState(initialPrefs.viewSettings.imageInspectorCollapsed);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [newStudyOpen, setNewStudyOpen] = useState(false);
   const [editStudyOpen, setEditStudyOpen] = useState(false);
@@ -120,30 +137,62 @@ export default function Cockpit({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Panel sizes restore after mount to avoid an SSR/client hydration mismatch,
-  // then persist under a versioned key.
-  const [panelSizes, setPanelSizes] = useState<PanelSizes>(DEFAULT_PANEL_SIZES);
+  // then persist under a versioned key and mirror to Supabase.
+  const [panelSizes, setPanelSizes] = useState<PanelSizes>(initialPrefs.panelSizes);
   const skipFirstSave = useRef(true);
+  const prefsSaverRef = useRef(createPreferencesSaver(preferencesClient, preferencesUserId));
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(PANEL_STORAGE_KEY);
-      if (stored) setPanelSizes(parsePanelSizes(stored));
-    } catch {
-      /* storage unavailable: keep defaults */
-    }
-  }, []);
+    prefsSaverRef.current = createPreferencesSaver(preferencesClient, preferencesUserId);
+  }, [preferencesClient, preferencesUserId]);
+
+  useEffect(() => {
+    setPanelSizes(initialPrefs.panelSizes);
+    setNotation(initialPrefs.viewSettings.notation);
+    setDentition(initialPrefs.viewSettings.dentition);
+    setReverseOrder(initialPrefs.viewSettings.reverseOrder);
+    setLeftVisible(initialPrefs.viewSettings.leftVisible);
+    setRightVisible(initialPrefs.viewSettings.rightVisible);
+    setOdontogramVisible(initialPrefs.viewSettings.odontogramVisible);
+    setTiled(initialPrefs.viewSettings.tiled);
+    setImageInspectorCollapsed(initialPrefs.viewSettings.imageInspectorCollapsed);
+    applyTheme(initialPrefs.viewSettings.theme);
+  }, [initialPreferences]);
 
   useEffect(() => {
     if (skipFirstSave.current) {
       skipFirstSave.current = false;
       return;
     }
-    try {
-      localStorage.setItem(PANEL_STORAGE_KEY, JSON.stringify(panelSizes));
-    } catch {
-      /* storage unavailable: sizes stay session-only */
-    }
-  }, [panelSizes]);
+    const prefs: UserPreferences = {
+      viewSettings: {
+        theme: (typeof window !== 'undefined' && window.localStorage.getItem('ds-viewer-theme') === 'light') ? 'light' : 'dark',
+        reverseOrder,
+        notation,
+        dentition,
+        imageInspectorCollapsed,
+        leftVisible,
+        rightVisible,
+        odontogramVisible,
+        tiled,
+      },
+      panelSizes,
+    };
+    prefsSaverRef.current.schedule(prefs);
+  }, [panelSizes, reverseOrder, notation, dentition, imageInspectorCollapsed, leftVisible, rightVisible, odontogramVisible, tiled]);
+
+  useEffect(() => {
+    const onTheme = () => {
+      const theme = (typeof window !== 'undefined' && window.localStorage.getItem('ds-viewer-theme') === 'light') ? 'light' : 'dark';
+      const prefs: UserPreferences = {
+        viewSettings: { theme, reverseOrder, notation, dentition, imageInspectorCollapsed, leftVisible, rightVisible, odontogramVisible, tiled },
+        panelSizes,
+      };
+      prefsSaverRef.current.schedule(prefs);
+    };
+    window.addEventListener('ds-viewer-theme-changed', onTheme);
+    return () => window.removeEventListener('ds-viewer-theme-changed', onTheme);
+  }, [panelSizes, reverseOrder, notation, dentition, imageInspectorCollapsed, leftVisible, rightVisible, odontogramVisible, tiled]);
 
   const clampToViewport = (panel: 'left' | 'right', size: number) => {
     const limits = PANEL_LIMITS[panel];
@@ -566,6 +615,8 @@ export default function Cockpit({
       onSaved={(comments) => {
         if (activeImage) setCommentOverrides(current => ({ ...current, [activeImage.imageId]: comments }));
       }}
+      collapsed={imageInspectorCollapsed}
+      onCollapsedChange={setImageInspectorCollapsed}
     />
   );
 
@@ -609,7 +660,7 @@ export default function Cockpit({
               onClick={() => setLeftDrawerOpen(true)}
               className="ds-glass ds-rim flex-1 rounded-lg px-3 py-2 text-xs text-clinical-ink"
             >
-              Historial Reciente
+              Historial reciente
             </button>
             <button
               type="button"
@@ -707,7 +758,7 @@ export default function Cockpit({
         </div>
       </div>
 
-      <Drawer side="left" open={leftDrawerOpen} title="Historial Reciente" onClose={() => setLeftDrawerOpen(false)}>
+      <Drawer side="left" open={leftDrawerOpen} title="Historial reciente" onClose={() => setLeftDrawerOpen(false)}>
         {historyPanel}
       </Drawer>
       <Drawer side="right" open={rightDrawerOpen} title="Información de Imagen" onClose={() => setRightDrawerOpen(false)}>

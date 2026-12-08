@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ANATOMICAL_VIEWBOX,
+  TOOTH_PITCH,
   anatomicalArch,
   anatomicalTooth,
   crownBounds,
@@ -117,4 +118,33 @@ test('deciduous arch lays out ten primary teeth per arch with matching keys', ()
   assert.deepEqual(lower.map(placement => placement.key), matrix.lower.map(cell => cell.key));
   assert.ok(upper.every(placement => placement.shape === 'incisor' || placement.shape === 'canine' || placement.shape === 'molar'));
   assert.ok(upper[0]!.shape === 'molar' && upper[4]!.shape === 'incisor');
+});
+
+
+test('all tooth anchors use uniform horizontal pitch matching molar gap', () => {
+  const permanent = quadrantMatrix('fdi', 'permanent');
+  const upper = anatomicalArch(permanent.upper, 'upper');
+  const lower = anatomicalArch(permanent.lower, 'lower');
+  const xsUpper = upper.map(p => p.x);
+  const xsLower = lower.map(p => p.x);
+  const stepUpper = xsUpper.slice(1).map((x, i) => +(x - xsUpper[i]).toFixed(2));
+  const stepLower = xsLower.slice(1).map((x, i) => +(x - xsLower[i]).toFixed(2));
+  assert.ok(stepUpper.every(v => v === stepUpper[0]));
+  assert.ok(stepLower.every(v => v === stepLower[0]));
+  assert.equal(stepUpper[0], TOOTH_PITCH);
+  assert.equal(stepLower[0], TOOTH_PITCH);
+  // midline centered between right and left quadrants
+  const midUpper = (xsUpper[7] + xsUpper[8]) / 2;
+  const midLower = (xsLower[7] + xsLower[8]) / 2;
+  assert.ok(Math.abs(midUpper - 320) < 0.01);
+  assert.ok(Math.abs(midLower - 320) < 0.01);
+});
+
+test('deciduous arch also uses uniform horizontal pitch', () => {
+  const matrix = quadrantMatrix('fdi', 'deciduous');
+  const upper = anatomicalArch(matrix.upper, 'upper');
+  const xs = upper.map(p => p.x);
+  const steps = xs.slice(1).map((x, i) => +(x - xs[i]).toFixed(2));
+  assert.ok(steps.every(v => v === TOOTH_PITCH));
+  assert.ok(Math.abs((xs[4] + xs[5]) / 2 - 320) < 0.01);
 });

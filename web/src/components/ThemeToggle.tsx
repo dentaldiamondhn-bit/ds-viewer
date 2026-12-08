@@ -14,7 +14,9 @@ export default function ThemeToggle() {
   }, []);
 
   function toggle() {
-    setTheme(toggleStoredTheme());
+    const next = toggleStoredTheme();
+    setTheme(next);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('ds-viewer-theme-changed', { detail: next }));
   }
 
   return (

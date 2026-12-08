@@ -134,14 +134,16 @@ export function crownBounds(placement: AnatomicalPlacement): VerticalBounds {
 }
 
 /** Anchors are mirrored around x=320 and curve toward the occlusal line at the incisors. */
+export const TOOTH_PITCH = CROWN_WIDTHS.molar + 4;
+
+/** Uniform horizontal pitch for every tooth (molar gap), centered; midline stays between quadrants. */
 export function anatomicalArch(
   cells: readonly AnatomyCell[],
   arch: 'upper' | 'lower',
 ): AnatomicalPlacement[] {
-  const margin = cells.length > 12 ? 20 : 40;
-  const step = cells.length > 1
-    ? (ANATOMICAL_VIEWBOX.width - margin * 2) / (cells.length - 1)
-    : 0;
+  const step = TOOTH_PITCH;
+  const span = cells.length > 1 ? (cells.length - 1) * step : 0;
+  const margin = (ANATOMICAL_VIEWBOX.width - span) / 2;
   const middle = (cells.length - 1) / 2;
 
   return cells.map((cell, index) => {
