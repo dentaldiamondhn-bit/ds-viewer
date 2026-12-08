@@ -234,6 +234,11 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   clahe={clahe}
                   sharpen={sharpen}
                   invert={invert}
+                  colorize={false}
+                  embossment={false}
+                  normalize={false}
+                  denoise={false}
+                  soft={false}
                   colorR={colorR}
                   colorG={colorG}
                   colorB={colorB}
@@ -243,6 +248,11 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   onClaheChange={setClahe}
                   onSharpenChange={setSharpen}
                   onInvertChange={setInvert}
+                  onColorizeChange={() => {}}
+                  onEmbossmentChange={() => {}}
+                  onNormalizeChange={() => {}}
+                  onDenoiseChange={() => {}}
+                  onSoftChange={() => {}}
                   onColorRChange={setColorR}
                   onColorGChange={setColorG}
                   onColorBChange={setColorB}

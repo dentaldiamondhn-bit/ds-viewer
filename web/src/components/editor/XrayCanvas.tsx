@@ -36,12 +36,23 @@ export interface XrayCanvasProps {
   clahe: boolean;
   sharpen: boolean;
   invert: boolean;
+  /** Clinical filters (legacy Procesamiento de Imagen). */
+  colorize: boolean;
+  embossment: boolean;
+  normalize: boolean;
+  denoise: boolean;
+  soft: boolean;
   onBrightnessChange: (v: number) => void;
   onContrastChange: (v: number) => void;
   onGammaChange: (v: number) => void;
   onClaheChange: (v: boolean) => void;
   onSharpenChange: (v: boolean) => void;
   onInvertChange: (v: boolean) => void;
+  onColorizeChange: (v: boolean) => void;
+  onEmbossmentChange: (v: boolean) => void;
+  onNormalizeChange: (v: boolean) => void;
+  onDenoiseChange: (v: boolean) => void;
+  onSoftChange: (v: boolean) => void;
   /** Color adjust RGB sliders (-100..100). */
   colorR: number;
   colorG: number;
@@ -184,12 +195,23 @@ export default function XrayCanvas({
   clahe,
   sharpen,
   invert,
+  // Clinical filters
+  colorize,
+  embossment,
+  normalize,
+  denoise,
+  soft,
   onBrightnessChange,
   onContrastChange,
   onGammaChange,
   onClaheChange,
   onSharpenChange,
   onInvertChange,
+  onColorizeChange,
+  onEmbossmentChange,
+  onNormalizeChange,
+  onDenoiseChange,
+  onSoftChange,
   colorR,
   colorG,
   colorB,
@@ -468,6 +490,11 @@ export default function XrayCanvas({
       colorR,
       colorG,
       colorB,
+      colorize,
+      embossment,
+      normalize,
+      denoise,
+      soft,
     } as FilterState);
 
     let width = source.width;
@@ -511,7 +538,7 @@ export default function XrayCanvas({
     context.scale(flipH ? -1 : 1, flipV ? -1 : 1);
     context.drawImage(scratch, flipH ? -width : 0, flipV ? -height : 0);
     context.restore();
-  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, turns, flipH, flipV]);
+  }, [source, status, brightness, contrast, gamma, clahe, sharpen, invert, colorR, colorG, colorB, colorize, embossment, normalize, denoise, soft, turns, flipH, flipV]);
 
   // Observe the stage container so the DOM loupe lens (`lensPx`) stays correct
   // through drawer resizes without measuring during render.

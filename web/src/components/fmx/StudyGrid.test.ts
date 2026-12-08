@@ -570,7 +570,7 @@ test('Partition and Relocation are icon dropdowns wired to flips through XrayCan
     'locate() un-flips the pointer into source pixels',
   );
   assert.ok(canvas.includes('stageRect, flipH, flipV)'), 'sourceToStage maps with flips');
-  assert.ok(canvas.includes('colorB, turns, flipH, flipV]'), 'filter chain re-runs on flips');
+  assert.ok(canvas.includes('colorB, colorize, embossment, normalize, denoise, soft, turns, flipH, flipV]'), 'filter chain re-runs on flips');
   assert.ok(canvas.includes('strokeVersion, flipH, flipV'), 'overlay re-maps on flips');
   assert.ok(canvas.includes('mode, zoom, flipH, flipV]'), 'loupe re-samples on flips');
 });

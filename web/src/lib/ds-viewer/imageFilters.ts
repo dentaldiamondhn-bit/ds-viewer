@@ -7,12 +7,62 @@
  *
  * Filter pipeline (applied in order inside XrayCanvas.tsx):
  *   brightness/contrast → gamma → RGB channel gain → CLAHE → unsharp mask → invert
+ * 
+ * Additional clinical filters (legacy Procesamiento de Imagen):
+ *   colorize, embossment, normalize, denoise, soft
+ * 
+ * FPN (Fixed-Pattern Noise) suppression: column-mean normalization is applied
+ * before high-gain stages (CLAHE, unsharp) to suppress sensor column streaks.
  */
 
 
 /** Clamp a value into [0, 255]. */
 function clamp(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+/** Column-mean normalization to suppress Fixed-Pattern Noise (FPN).
+ *  Computes per-column mean, then subtracts column mean and adds global mean.
+ *  This removes vertical streaks from CMOS sensor column gain variations
+ *  before high-gain stages (CLAHE, unsharp) amplify them into artifacts.
+ */
+export function suppressColumnFPN(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(data.length);
+  const columnSums = new Float64Array(width);
+  
+  // Compute per-column mean of luminance
+  for (let x = 0; x < width; x++) {
+    let sum = 0;
+    for (let y = 0; y < height; y++) {
+      const idx = (y * width + x) * 4;
+      sum += (data[idx] + data[idx + 1] + data[idx + 2]) / 3;
+    }
+    columnSums[x] = sum / height;
+  }
+  
+  // Global mean of column means
+  let globalSum = 0;
+  for (let x = 0; x < width; x++) globalSum += columnSums[x];
+  const globalMean = globalSum / width;
+  
+  // Apply correction: (pixel - columnMean) + globalMean
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const idx = (row + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const corrected = data[idx + c] - columnSums[x] + globalMean;
+        out[idx + c] = clamp(corrected);
+      }
+      out[idx + 3] = data[idx + 3];
+    }
+  }
+  
+  return out;
 }
 
 /** Brightness / contrast on a single luminance channel. */
@@ -409,6 +459,12 @@ export interface FilterState {
   colorR: number;
   colorG: number;
   colorB: number;
+  // Clinical filters (legacy Procesamiento de Imagen)
+  colorize: boolean;
+  embossment: boolean;
+  normalize: boolean;
+  denoise: boolean;
+  soft: boolean;
 }
 
 export function applyImageFilters(
@@ -417,12 +473,25 @@ export function applyImageFilters(
   height: number,
   state: FilterState,
 ): Uint8ClampedArray {
-  let out = applyBrightnessContrast(data, state.brightness, state.contrast);
+  // FPN suppression before high-gain stages to prevent column artifacts
+  let out = suppressColumnFPN(data, width, height);
+  
+  out = applyBrightnessContrast(out, state.brightness, state.contrast);
   out = applyGamma(out, state.gamma);
   out = applyColorAdjust(out, state.colorR, state.colorG, state.colorB);
+  
+  // Clinical filters applied in order
+  if (state.normalize) out = applyNormalize(out);
+  if (state.denoise) out = applyDenoise(out, width, height);
+  if (state.soft) out = applySoft(out, width, height);
+  if (state.embossment) out = applyEmbossment(out, width, height);
+  if (state.colorize) out = applyColorize(out);
+  
+  // High-gain stages after FPN suppression
   if (state.clahe) out = applyClahe(out, width, height);
   if (state.sharpen) out = applyUnsharpMask(out, width, height, 1, 1);
   if (state.invert) out = applyInvert(out);
+  
   return out;
 }
 

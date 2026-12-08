@@ -42,6 +42,11 @@ const baseState: FilterState = {
   clahe: false,
   sharpen: false,
   invert: false,
+  colorize: false,
+  embossment: false,
+  normalize: false,
+  denoise: false,
+  soft: false,
   colorR: 0,
   colorG: 0,
   colorB: 0,
@@ -598,7 +603,7 @@ test('XrayCanvas bakes relocation flips into the bitmap and maps pointers throug
   has('context.scale(flipH ? -1 : 1, flipV ? -1 : 1)'); // mirror transform on the main canvas
   has('displayToSource(u, v, turns, flipH, flipV)'); // locate() un-flips into source pixels
   has('stageRect, flipH, flipV)'); // sourceToStage maps annotations with flips
-  has('colorB, turns, flipH, flipV]'); // filter chain re-runs on flips
+  has('colorB, colorize, embossment, normalize, denoise, soft, turns, flipH, flipV]'); // filter chain re-runs on flips
   has('strokeVersion, flipH, flipV'); // overlay re-maps on flips
   has('mode, zoom, flipH, flipV]'); // loupe re-samples on flips
 });

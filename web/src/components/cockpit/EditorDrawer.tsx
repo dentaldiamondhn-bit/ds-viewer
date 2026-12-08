@@ -7,7 +7,7 @@ import { saveImageAnnotations } from '../../lib/ds-viewer/localFixtures.ts';
 import { queueAnnotationSave } from '../../lib/ds-viewer/syncAnnotations.ts';
 import { applyClinicalPreset, CLINICAL_PRESETS } from '../../lib/ds-viewer/clinicalPresets.ts';
 import { compareImageSlots } from '../../lib/ds-viewer/layouts.ts';
-import type { ClinicImage, DrawingShape, EnhancementPreset, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
+import type { ClinicImage, ClinicStudy, DrawingShape, EnhancementPreset, ImageAnnotations } from '../../lib/ds-viewer/types.ts';
 import type { CockpitMode } from './Toolbar.actions.ts';
 
 /** Compact option tables for the floating Draw settings pill. */
@@ -243,6 +243,7 @@ function DraggableFloatingCard({
 export interface EditorDrawerProps {
   image: ClinicImage;
   studyImages: ClinicImage[];
+  study: ClinicStudy | null;
   mode: CockpitMode;
   onClose: () => void;
   onSaved?: (annotations: ImageAnnotations, imageId: string) => void;
@@ -260,6 +261,7 @@ export interface EditorDrawerProps {
 export default function EditorDrawer({
   image,
   studyImages,
+  study,
   mode,
   onClose,
   onSaved,
@@ -276,6 +278,12 @@ export default function EditorDrawer({
   const [clahe, setClahe] = useState(false);
   const [sharpen, setSharpen] = useState(false);
   const [invert, setInvert] = useState(false);
+  // Clinical filters (legacy Procesamiento de Imagen)
+  const [colorize, setColorize] = useState(false);
+  const [embossment, setEmbossment] = useState(false);
+  const [normalize, setNormalize] = useState(false);
+  const [denoise, setDenoise] = useState(false);
+  const [soft, setSoft] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [turns, setTurns] = useState(0);
@@ -715,7 +723,7 @@ export default function EditorDrawer({
           <div>
             <h2 className="text-sm font-semibold text-clinical-ink">Editor de Rayos X</h2>
             <p className="ds-floating-label">
-              {activeImage.imageId} · {readOnly ? 'Solo vista previa' : mode === 'local' ? 'Modo local de prueba' : 'Estación sincronizada'}
+              {study?.patientName ?? 'Paciente desconocido'} · ID: {study?.patientNo ?? study?.legacyPatientId?.toString() ?? '—'} · Ranura {activeImage.iArrayPos ?? 0 + 1} · {readOnly ? 'Solo vista previa' : mode === 'local' ? 'Modo local de prueba' : 'Estación sincronizada'}
             </p>
           </div>
           <button
@@ -1147,6 +1155,11 @@ export default function EditorDrawer({
                 clahe={clahe}
                 sharpen={sharpen}
                 invert={invert}
+                colorize={colorize}
+                embossment={embossment}
+                normalize={normalize}
+                denoise={denoise}
+                soft={soft}
                 colorR={colorR}
                 colorG={colorG}
                 colorB={colorB}
@@ -1156,6 +1169,11 @@ export default function EditorDrawer({
                 onClaheChange={setClahe}
                 onSharpenChange={setSharpen}
                 onInvertChange={setInvert}
+                onColorizeChange={setColorize}
+                onEmbossmentChange={setEmbossment}
+                onNormalizeChange={setNormalize}
+                onDenoiseChange={setDenoise}
+                onSoftChange={setSoft}
                 onColorRChange={setColorR}
                 onColorGChange={setColorG}
                 onColorBChange={setColorB}
@@ -1212,6 +1230,11 @@ export default function EditorDrawer({
                   setClahe(false);
                   setSharpen(false);
                   setInvert(false);
+                  setColorize(false);
+                  setEmbossment(false);
+                  setNormalize(false);
+                  setDenoise(false);
+                  setSoft(false);
                   setColorR(0);
                   setColorG(0);
                   setColorB(0);
@@ -1944,7 +1967,7 @@ export default function EditorDrawer({
                       presets: [...annotations.presets, { name: 'Contraste Inteligente', brightness: 0, contrast: 1, gamma: 1, clahe: true, sharpen: false, invert: false }],
                     });
                   }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${clahe ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Contraste Inteligente
                 </button>
                 <button
@@ -1960,7 +1983,7 @@ export default function EditorDrawer({
                       ],
                     });
                   }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${sharpen ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Nitidez Inteligente
                 </button>
                 <button
@@ -1970,52 +1993,42 @@ export default function EditorDrawer({
                     setInvert(true);
                     onChange({ ...annotations, presets: [...annotations.presets, { name: 'Negativo', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: true }] });
                   }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${invert ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Negativo
                 </button>
                 <button
                   key="colorize"
                   type="button"
-                  onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Colorizar', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
-                  }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  onClick={() => setColorize(!colorize)}
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${colorize ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Colorizar
                 </button>
                 <button
                   key="embossment"
                   type="button"
-                  onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Relieve', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
-                  }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  onClick={() => setEmbossment(!embossment)}
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${embossment ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Relieve
                 </button>
                 <button
                   key="normalize"
                   type="button"
-                  onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Normalizar', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
-                  }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  onClick={() => setNormalize(!normalize)}
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${normalize ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Normalizar
                 </button>
                 <button
                   key="denoise"
                   type="button"
-                  onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Reducir Ruido', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
-                  }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  onClick={() => setDenoise(!denoise)}
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${denoise ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Reducir Ruido
                 </button>
                 <button
                   key="soft"
                   type="button"
-                  onClick={() => {
-                    onChange({ ...annotations, presets: [...annotations.presets, { name: 'Suavizar', brightness: 0, contrast: 1, gamma: 1, clahe: false, sharpen: false, invert: false }] });
-                  }}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  onClick={() => setSoft(!soft)}
+                  className={`rounded-lg border px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent ${soft ? 'border-clinical-accent bg-clinical-accent/20' : 'border-clinical-accent/40 bg-clinical-accent/10'}`}>
                   Suavizar
                 </button>
                 <button
@@ -2027,6 +2040,11 @@ export default function EditorDrawer({
                     setClahe(false);
                     setSharpen(false);
                     setInvert(false);
+                    setColorize(false);
+                    setEmbossment(false);
+                    setNormalize(false);
+                    setDenoise(false);
+                    setSoft(false);
                     setColorR(0);
                     setColorG(0);
                     setColorB(0);

@@ -812,6 +812,7 @@ export default function Cockpit({
         <EditorDrawer
           image={editorImage}
           studyImages={studyImages}
+          study={activeStudy}
           mode={mode}
           readOnly={previewUrl !== null}
           onClose={() => {

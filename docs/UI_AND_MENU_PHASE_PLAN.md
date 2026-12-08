@@ -30,6 +30,7 @@
 | 17 | Local Dexie Reconciliation & Canonical Patient Grouping | 4 | `[██████████] 100%` | done | gate passed |
 | 18 | Stale Local Dexie Pruning & Canonical Patient Cross-Linking | 4 | `[██████████] 100%` | done | gate passed |
 | 19 | Stale Null-Legacy-Key Study Pruning | 3 | `[██████████] 100%` | done | gate passed |
+| 20 | X-Ray Editor Filters, Diagnostic Simulation & Patient Header | 6 | `[██████████] 100%` | done | gate passed |
 
 Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all pass in `web/`, plus `0` references to `SUPABASE_SERVICE_ROLE_KEY` and `0` `.from('patients')` writes in `web/src/**`.
 
@@ -278,6 +279,21 @@ Gate evidence: `npm.cmd test` pass (378/378), `npx.cmd tsc --noEmit` pass, `npm.
 | 19.1 | `pullMetadata()` prunes local studies with `remoteId` absent from Supabase even when `legacyPatientId`/`legacyStudyId` are null (fixes 596 → 358 `Estudios activos` for 238 stale Feb 15 rows) | `web/src/lib/ds-viewer/sync.ts` | `dental_studies`, `dental_images` | sync.test.ts: drops stale studies with null legacy keys but valid remoteId | [x] |
 | 19.2 | Excludes studies with `remoteId` from "local-only" preservation logic to prevent incorrectly keeping previously-synced studies | `web/src/lib/ds-viewer/sync.ts` | — | local-only studies must have `!remoteId` to be preserved | [x] |
 | 19.3 | Verification gate | tests + docs | no `SUPABASE_SERVICE_ROLE_KEY`; no `.from('patients')` queries/writes | `npm.cmd test` (378/378), `npx.cmd tsc --noEmit`, `npm.cmd run build` pass | [x] |
+
+Gate evidence: `npm.cmd test` pass (378/378), `npx.cmd tsc --noEmit` pass, `npm.cmd run build` pass. `SUPABASE_SERVICE_ROLE_KEY` refs in `web/src`: 0. `.from('patients')` queries/writes in `web/src`: 0.
+
+---
+
+### Phase 20 — X-Ray Editor Filters, Diagnostic Simulation & Patient Header
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 20.1 | Replace raw image UUID in Editor header with `{patientName} · ID: {patientNo} · Ranura {slot}` (derived from active study, never touching `patients` table) | `web/src/components/cockpit/EditorDrawer.tsx`, `Cockpit.tsx` | — | header renders patientName, patientNo/legacyPatientId, iArrayPos+1 | [x] |
+| 20.2 | FPN suppression: column-mean normalization before CLAHE/unsharp to eliminate vertical line artifacts | `web/src/lib/ds-viewer/imageFilters.ts` (`suppressColumnFPN`) | — | imageFilters.test.ts: column artifacts suppressed on synthetic gradient | [x] |
+| 20.3 | Complete all 8 `Procesamiento de Imagen` filters + `Restablecer Filtros`: Contraste Inteligente, Nitidez Inteligente, Negativo, Colorizar, Relieve, Normalizar, Reducir Ruido, Suavizar — all toggle state, persist in annotations | `web/src/components/cockpit/EditorDrawer.tsx`, `XrayCanvas.tsx`, `imageFilters.ts` | `dental_images.annotations_json` | StudyGrid.test.ts: all 8 buttons present, active highlight, reset clears all | [x] |
+| 20.4 | Complete all 5 `Diagnóstico de Simulación` stamps: Caries, Conducto Radicular, Periodontal, Corona, Diagnóstico — placeable on canvas, persist in `diagnosisMarkers` | `web/src/components/cockpit/EditorDrawer.tsx`, `XrayCanvas.tsx` | `dental_images.annotations_json` | StudyGrid.test.ts: all 5 buttons present, place markers on click | [x] |
+| 20.5 | Right Function Area scrollable (`overflow-y-auto min-h-0`), no bottom clipping of Diagnóstico button | `web/src/components/cockpit/EditorDrawer.tsx` | — | right pane `min-h-0 overflow-y-auto`, all sections visible | [x] |
+| 20.6 | Verification gate | tests + docs | no `SUPABASE_SERVICE_ROLE_KEY`; no `.from('patients')` queries/writes | `npm.cmd test` (378/378), `npx.cmd tsc --noEmit`, `npm.cmd run build` pass | [x] |
 
 Gate evidence: `npm.cmd test` pass (378/378), `npx.cmd tsc --noEmit` pass, `npm.cmd run build` pass. `SUPABASE_SERVICE_ROLE_KEY` refs in `web/src`: 0. `.from('patients')` queries/writes in `web/src`: 0.
 
