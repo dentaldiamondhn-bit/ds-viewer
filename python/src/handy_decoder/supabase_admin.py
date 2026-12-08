@@ -1512,6 +1512,50 @@ def _load_local_verification_inputs(
     return local_keys, local_study_ids, patients_no_to_id
 
 
+def _validate_plan_ids(
+    *,
+    study_delete_ids: Sequence[str],
+    image_delete_ids: Sequence[str],
+    study_patches: Sequence[tuple[str, dict]],
+    image_patches: Sequence[tuple[str, dict]],
+    image_repoints: Sequence[tuple[str, str]],
+) -> None:
+    """Require well-formed, duplicate-free UUIDs for every mutation target."""
+    study_patch_ids = [row_id for row_id, _ in study_patches]
+    image_patch_ids = [row_id for row_id, _ in image_patches]
+    repoint_sources = [image_id for image_id, _ in image_repoints]
+    repoint_targets = [canonical_study_id for _, canonical_study_id in image_repoints]
+
+    groups: list[tuple[str, Sequence[Any]]] = [
+        ("feb study id", list(study_delete_ids)),
+        ("feb image id", list(image_delete_ids)),
+        ("canonical id", study_patch_ids),
+        ("patch target id", study_patch_ids),
+        ("canonical id", image_patch_ids),
+        ("patch target id", image_patch_ids),
+        ("repoint source id", repoint_sources),
+        ("repoint target id", repoint_targets),
+    ]
+    for context, values in groups:
+        for value in values:
+            if not _is_uuid(value):
+                raise AdminError(f"malformed uuid in dedupe plan: {context}")
+
+    uniqueness_groups: list[tuple[str, list[str]]] = [
+        ("feb study id", list(study_delete_ids)),
+        ("feb image id", list(image_delete_ids)),
+        ("study patch target id", study_patch_ids),
+        ("image patch target id", image_patch_ids),
+        ("repoint source id", repoint_sources),
+    ]
+    for context, values in uniqueness_groups:
+        if len(set(values)) != len(values):
+            raise AdminError(f"duplicate id in dedupe plan: {context}")
+
+    # A repoint target (canonical study id) may legitimately repeat across
+    # multiple canonical images; it only needs to be a well-formed uuid.
+
+
 def _render_unverified(unverified: Sequence[Mapping[str, Any]]) -> str:
     """Render unverified Feb rows for an AdminError message; nothing printed/logged."""
     rendered = json.dumps(list(unverified), ensure_ascii=False, indent=2, default=str)
@@ -1584,6 +1628,14 @@ def run_dedupe(client: AdminClient, *, apply: bool, backup_dir: Path) -> dict[st
     )
 
     if has_mutations:
+        _validate_plan_ids(
+            study_delete_ids=study_delete_ids,
+            image_delete_ids=image_delete_ids,
+            study_patches=study_patches,
+            image_patches=image_patches,
+            image_repoints=image_repoints,
+        )
+
         # Full original rows for everything to be deleted *and* patched.
         study_backup_ids = set(study_delete_ids) | {row_id for row_id, _ in study_patches}
         image_backup_ids = (

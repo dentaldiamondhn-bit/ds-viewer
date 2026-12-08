@@ -3354,3 +3354,57 @@ def test_verification_success_but_canonical_id_malformed_schedules_no_feb_ids(mo
     assert plan.study_patches == ()
     assert plan.image_patches == ()
     assert plan.image_repoints == ()
+
+# ---------------------------------------------------------------------------
+# M2: uuid prevalidation before backup + mutations
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "bad_plan",
+    [
+        admin.DedupePlan(study_delete_ids=("not-a-uuid",)),
+        admin.DedupePlan(image_delete_ids=("not-a-uuid",)),
+        admin.DedupePlan(study_patches=(("not-a-uuid", {"s_comments": "x"}),)),
+        admin.DedupePlan(image_patches=(("not-a-uuid", {"i_comments": "x"}),)),
+        admin.DedupePlan(image_repoints=(("not-a-uuid", U2),)),
+        admin.DedupePlan(image_repoints=((U1, "not-a-uuid"),)),
+    ],
+)
+def test_run_dedupe_rejects_malformed_plan_ids_before_backup_and_mutations(
+    tmp_path, monkeypatch, bad_plan
+):
+    remote_studies, remote_images = _verified_remote()
+    client, attempts = make_client(monkeypatch, _canned_responder(remote_studies, remote_images))
+    monkeypatch.setattr(admin, "build_dedupe_plan", lambda *args, **kwargs: bad_plan)
+    backup_dir = tmp_path / "backups"
+
+    with pytest.raises(admin.AdminError):
+        admin.run_dedupe(client, apply=True, backup_dir=backup_dir)
+
+    assert _files_under(backup_dir) == []
+    mutating = [request for request in attempts if request.method in {"PATCH", "DELETE"}]
+    assert mutating == []
+
+
+def test_run_dedupe_rejects_duplicate_plan_ids_before_backup_and_mutations(tmp_path, monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    client, attempts = make_client(monkeypatch, _canned_responder(remote_studies, remote_images))
+    monkeypatch.setattr(
+        admin,
+        "build_dedupe_plan",
+        lambda *args, **kwargs: admin.DedupePlan(
+            study_delete_ids=(U1, U1),
+            image_delete_ids=(U2, U2),
+            study_patches=((U1, {"s_comments": "x"}), (U1, {"s_comments": "y"})),
+            image_repoints=((U3, U4), (U3, U1)),
+        ),
+    )
+    backup_dir = tmp_path / "backups"
+
+    with pytest.raises(admin.AdminError):
+        admin.run_dedupe(client, apply=True, backup_dir=backup_dir)
+
+    assert _files_under(backup_dir) == []
+    mutating = [request for request in attempts if request.method in {"PATCH", "DELETE"}]
+    assert mutating == []
