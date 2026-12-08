@@ -2721,6 +2721,12 @@ def test_web_src_contains_no_service_role_reference():
     checked = []
     for path in web_src.rglob("*"):
         if path.is_file() and path.suffix in WEB_SOURCE_SUFFIXES:
+            # Test files are never bundled into the client build and may
+            # legitimately name the variable to assert its absence (e.g.
+            # web/src/lib/ds-viewer/preferences.test.ts). The guard covers
+            # shipped source only.
+            if any(mark in path.name for mark in (".test.", ".spec.")) or "__tests__" in path.parts:
+                continue
             checked.append(path)
             text = path.read_text(encoding="utf-8", errors="ignore")
             assert "SUPABASE_SERVICE_ROLE_KEY" not in text, (
