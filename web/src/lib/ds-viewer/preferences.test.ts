@@ -55,10 +55,10 @@ test('parseViewSettings tolerates bad json and clamps to known values', () => {
   assert.equal(parsed.tiled, true);
 });
 
-test('preferences module stays local-first and uses user_preferences mirror', () => {
+test('preferences module stays local-first and uses ds_viewer_user_preferences mirror', () => {
   const text = source('./preferences.ts');
   assert.ok(text.includes('localStorage'));
-  assert.ok(text.includes("from('user_preferences')"));
+  assert.ok(text.includes("from('ds_viewer_user_preferences')"));
   assert.ok(text.includes('upsert'));
   assert.ok(text.includes('PREFERENCES_DEBOUNCE_MS'));
   assert.ok(!text.includes('SUPABASE_SERVICE_ROLE_KEY'));

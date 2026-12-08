@@ -227,23 +227,23 @@ test('003 adds live-sync columns, reconciliation keys, and Clerk RLS idempotentl
 });
 
 test('008 adds per-user DS Viewer preferences with authenticated own-row RLS', () => {
-  const sql = readFileSync(new URL('./008_user_preferences_ds_viewer.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('./008_user_preferences_ds_viewer.sql', import.meta.url), 'utf8');;
   const names = applyMigrationSql(sql);
 
-  assert.match(sql, /CREATE TABLE IF NOT EXISTS user_preferences/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS ds_viewer_user_preferences/);
   assert.match(sql, /user_id text PRIMARY KEY/);
   assert.match(sql, /view_settings jsonb NOT NULL DEFAULT '\{\}'::jsonb/);
   assert.match(sql, /panel_sizes jsonb NOT NULL DEFAULT '\{\}'::jsonb/);
-  assert.match(sql, /ALTER TABLE user_preferences ENABLE ROW LEVEL SECURITY;/);
+  assert.match(sql, /ALTER TABLE ds_viewer_user_preferences ENABLE ROW LEVEL SECURITY;/);
   assert.doesNotMatch(sql, /\bpatients\b/);
 
   for (const action of ['select', 'insert', 'update'] as const) {
-    const policy = `user_preferences_${action}`;
+    const policy = `ds_viewer_user_preferences_${action}`;
     assert.ok(names.includes(policy), `${policy} must be created`);
-    assertPolicyClauses(sql, policy, 'user_preferences', action);
+    assertPolicyClauses(sql, policy, 'ds_viewer_user_preferences', action);
     const block = policyBlock(sql, policy);
     assert.match(block, /user_id = \(auth\.jwt\(\) ->> 'sub'\)/, `${policy} must scope to own row`);
-    assert.ok(sql.includes(`DROP POLICY IF EXISTS ${policy} ON user_preferences;`));
+    assert.ok(sql.includes(`DROP POLICY IF EXISTS ${policy} ON ds_viewer_user_preferences;`));
     assert.ok(sql.includes(`policyname = '${policy}'`), `${policy} must be guarded`);
   }
 });

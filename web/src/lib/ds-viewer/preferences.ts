@@ -121,7 +121,7 @@ export async function loadUserPreferences(
   const local = readStoredPreferences();
   if (!client || !userId) return local;
   const { data, error } = await client
-    .from('user_preferences')
+    .from('ds_viewer_user_preferences')
     .select('view_settings,panel_sizes')
     .eq('user_id', userId)
     .maybeSingle();
@@ -138,7 +138,7 @@ export async function saveUserPreferences(
 ): Promise<void> {
   writeStoredPreferences(prefs);
   if (!client || !userId) return;
-  await client.from('user_preferences').upsert({
+  await client.from('ds_viewer_user_preferences').upsert({
     user_id: userId,
     view_settings: prefs.viewSettings,
     panel_sizes: prefs.panelSizes,
