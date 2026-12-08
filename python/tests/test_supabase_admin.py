@@ -3300,3 +3300,57 @@ def test_unverified_no_images_feb_row_excluded_from_delete_sets():
     assert feb_id not in {target for _, target in plan.image_repoints}
     assert len(plan.unverified) == 1
     assert plan.unverified[0]["id"] == feb_id
+
+# ---------------------------------------------------------------------------
+# M1: Feb ids scheduled only after canonical resolution
+# ---------------------------------------------------------------------------
+
+
+def test_verification_success_but_canonical_resolution_none_schedules_no_feb_ids(monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    monkeypatch.setattr(admin, "_find_canonical_study", lambda *args, **kwargs: None)
+
+    plan = admin.build_dedupe_plan(
+        remote_studies,
+        remote_images,
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+
+    feb_study_id = _uuid_n(2)
+    feb_image_id = _uuid_n(4)
+    assert plan.unverified == ()  # verification itself succeeded
+    assert feb_study_id not in plan.study_delete_ids
+    assert feb_study_id not in plan.image_delete_ids
+    assert feb_image_id not in plan.study_delete_ids
+    assert feb_image_id not in plan.image_delete_ids
+    assert feb_image_id not in {row_id for row_id, _ in plan.study_patches}
+    assert feb_image_id not in {row_id for row_id, _ in plan.image_patches}
+    assert feb_image_id not in {source for source, _ in plan.image_repoints}
+    assert feb_image_id not in {target for _, target in plan.image_repoints}
+    assert feb_study_id not in {row_id for row_id, _ in plan.study_patches}
+    assert feb_study_id not in {row_id for row_id, _ in plan.image_patches}
+    assert feb_study_id not in {source for source, _ in plan.image_repoints}
+    assert feb_study_id not in {target for _, target in plan.image_repoints}
+    assert plan.study_delete_ids == ()
+    assert plan.image_delete_ids == ()
+
+
+def test_verification_success_but_canonical_id_malformed_schedules_no_feb_ids(monkeypatch):
+    remote_studies, remote_images = _verified_remote()
+    monkeypatch.setattr(admin, "_find_canonical_study", lambda *args, **kwargs: {"id": "not-a-uuid"})
+
+    plan = admin.build_dedupe_plan(
+        remote_studies,
+        remote_images,
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+
+    assert plan.study_delete_ids == ()
+    assert plan.image_delete_ids == ()
+    assert plan.study_patches == ()
+    assert plan.image_patches == ()
+    assert plan.image_repoints == ()

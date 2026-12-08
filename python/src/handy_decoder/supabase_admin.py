@@ -708,8 +708,6 @@ def build_dedupe_plan(
             continue
 
         feb_id = str(feb.get("id") or "")
-        verified_feb_ids.add(feb_id)
-        study_delete_ids.append(feb_id)
 
         canonical = _find_canonical_study(
             feb,
@@ -721,8 +719,12 @@ def build_dedupe_plan(
         if canonical is None:
             continue
         canonical_id = str(canonical.get("id") or "")
-        if not canonical_id:
+        if not _is_uuid(canonical_id):
             continue
+
+        # Nothing is scheduled for deletion until canonical resolution succeeds.
+        verified_feb_ids.add(feb_id)
+        study_delete_ids.append(feb_id)
         feb_to_canonical_study[feb_id] = canonical_id
 
         # content copy: Feb value fills a canonical field that currently lacks it
