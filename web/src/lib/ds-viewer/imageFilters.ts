@@ -467,12 +467,37 @@ export interface FilterState {
   soft: boolean;
 }
 
+/** Check if all filter controls are at their neutral/default state. */
+function isFilterStateNeutral(state: FilterState): boolean {
+  return (
+    state.brightness === 0 &&
+    state.contrast === 1 &&
+    state.gamma === 1 &&
+    state.colorR === 0 &&
+    state.colorG === 0 &&
+    state.colorB === 0 &&
+    !state.clahe &&
+    !state.sharpen &&
+    !state.invert &&
+    !state.colorize &&
+    !state.embossment &&
+    !state.normalize &&
+    !state.denoise &&
+    !state.soft
+  );
+}
+
 export function applyImageFilters(
   data: Uint8ClampedArray,
   width: number,
   height: number,
   state: FilterState,
 ): Uint8ClampedArray {
+  // Short-circuit: if all controls are neutral, return input unchanged
+  if (isFilterStateNeutral(state)) {
+    return data;
+  }
+  
   // FPN suppression before high-gain stages to prevent column artifacts
   let out = suppressColumnFPN(data, width, height);
   

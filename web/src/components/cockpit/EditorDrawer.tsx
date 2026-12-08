@@ -718,12 +718,12 @@ export default function EditorDrawer({
       aria-modal="true"
       aria-label={`Editor de rayos X: ${activeImage.imageId}`}>
       <div
-        className="ds-glass ds-rim w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh] flex flex-col overflow-hidden">
+        className="ds-glass ds-rim w-[95vw] max-w-[1440px] h-[94vh] max-h-[94vh] flex flex-col overflow-hidden">
         <div className="flex flex-nowrap items-center justify-between gap-2 border-b border-clinical-rim/30 px-4 py-3 h-9 shrink-0">
           <div>
             <h2 className="text-sm font-semibold text-clinical-ink">Editor de Rayos X</h2>
             <p className="ds-floating-label">
-              {study?.patientName ?? 'Paciente desconocido'} · ID: {study?.patientNo ?? study?.legacyPatientId?.toString() ?? '—'} · Ranura {activeImage.iArrayPos ?? 0 + 1} · {readOnly ? 'Solo vista previa' : mode === 'local' ? 'Modo local de prueba' : 'Estación sincronizada'}
+              {study?.patientName ?? 'Paciente desconocido'} · ID: {study?.patientNo ?? study?.legacyPatientId?.toString() ?? '—'} · Ranura {(activeImage.iArrayPos ?? 0) + 1} · {readOnly ? 'Solo vista previa' : mode === 'local' ? 'Modo local de prueba' : 'Estación sincronizada'}
             </p>
           </div>
           <button
@@ -1836,7 +1836,7 @@ export default function EditorDrawer({
           </div>
 
           {/* Right pane — Function Area */}
-          <div className="w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 space-y-2.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-2">
+          <div className="w-80 min-w-80 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-2">
             {/* Color Adjust */}
             <div className="space-y-2">
               <label className="block text-xs font-medium text-clinical-muted">

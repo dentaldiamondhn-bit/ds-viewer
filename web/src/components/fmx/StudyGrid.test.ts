@@ -55,10 +55,10 @@ test('radiograph images are centered in tiles with dark mount background', () =>
 
 test('X-ray editor modal is wide three-pane workstation with no footer strip', () => {
   const text = source('../../components/cockpit/EditorDrawer.tsx');
-  assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh]'), 'modal is wide and full height');
+  assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[94vh] max-h-[94vh]'), 'modal is wide and full height');
   assert.ok(text.includes('w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20'), 'left pane is photo list');
   assert.ok(text.includes('flex-1 min-w-0 flex flex-col overflow-hidden bg-black'), 'center pane fills center');
-  assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is function area');
+  assert.ok(text.includes('w-80 min-w-80 flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5'), 'right pane is function area');
   assert.ok(text.includes('Mover'), 'pan mode button present');
   assert.ok(text.includes('Regla'), 'ruler mode button present');
   assert.ok(text.includes('Calibrar'), 'calibrate mode button present');
@@ -114,8 +114,8 @@ test('radiograph tiles are centered with dark mount background', () => {
 
 test('X-ray editor modal is wide three-pane workstation', () => {
   const text = source('../../components/cockpit/EditorDrawer.tsx');
-  assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[90vh] max-h-[90vh]'), 'modal is wide');
-  assert.ok(text.includes('w-80 min-w-80 min-h-0 h-full overflow-y-auto overflow-x-hidden'), 'right pane Function Area');
+  assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[94vh] max-h-[94vh]'), 'modal is wide');
+  assert.ok(text.includes('w-80 min-w-80 flex-1 min-h-0 overflow-y-auto overflow-x-hidden'), 'right pane Function Area');
   assert.ok(text.includes('flex-1 min-h-0 w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-2'), 'center canvas fills full height');
   assert.ok(text.includes('Rojo'), 'Color Adjust red slider present');
   assert.ok(text.includes('Verde'), 'Color Adjust green slider present');
@@ -140,7 +140,7 @@ test('X-ray editor modal is wide three-pane workstation', () => {
   assert.ok(text.includes('Calibrar'), 'Calibrate tool button present');
   assert.ok(text.includes('Guardar'), 'Save button present');
   assert.ok(text.includes('Restablecer Filtros'), 'Reset filters button present');
-  assert.ok(text.includes('overflow-y-auto overflow-x-hidden pr-1 space-y-2.5'), 'right pane is scrollable');
+  assert.ok(text.includes('overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5'), 'right pane is scrollable');
   assert.ok(!text.includes('Preview only — not saved'), 'no bottom footer strip');
 });
 

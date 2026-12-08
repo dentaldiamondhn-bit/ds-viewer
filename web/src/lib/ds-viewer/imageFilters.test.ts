@@ -52,10 +52,10 @@ const baseState: FilterState = {
   colorB: 0,
 };
 
-test('applyImageFilters returns a new buffer with same length', () => {
+test('applyImageFilters returns input unchanged when all filters neutral', () => {
   const data = grayImage(128);
   const out = applyImageFilters(data, 4, 4, baseState);
-  assert.notStrictEqual(out, data);
+  assert.strictEqual(out, data, 'should return same reference when all filters neutral');
   assert.strictEqual(out.length, data.length);
 });
 
@@ -825,3 +825,64 @@ test('XrayCanvas text labels are hit-testable, highlighted and draggable', () =>
   // Selection clears when the pointer tool changes (mode-watch effect).
   has('setSelectedTextId(null)');
 });
+// Regression test: applyImageFilters must not introduce vertical striping artifacts
+// on smooth gradients when any filter is enabled individually.
+
+function createHorizontalGradient(width: number, height: number): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const value = Math.round((x / (width - 1)) * 255);
+      data[idx] = value;
+      data[idx + 1] = value;
+      data[idx + 2] = value;
+      data[idx + 3] = 255;
+    }
+  }
+  return data;
+}
+
+function assertNoVerticalStriping(data: Uint8ClampedArray, width: number, height: number): void {
+  // Check interior region only (skip 1-pixel border where filters may not apply)
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 2; x++) {
+      const idx1 = (y * width + x) * 4;
+      const idx2 = (y * width + (x + 1)) * 4;
+      const val1 = data[idx1];
+      const val2 = data[idx2];
+      const delta = val2 - val1;
+      if (delta < -5 || delta > 10) {
+        throw new Error(`Vertical striping detected at (${x},${y}): delta=${delta}`);
+      }
+    }
+  }
+}
+
+test('applyImageFilters with neutral settings returns identical pixels', () => {
+  const data = createHorizontalGradient(64, 64);
+  const original = data.slice();
+  const out = applyImageFilters(data, 64, 64, baseState);
+  assert.strictEqual(out, data, 'neutral state should return same reference');
+  for (let i = 0; i < data.length; i++) {
+    assert.strictEqual(out[i], original[i], `pixel ${i} should be unchanged`);
+  }
+});
+
+for (const filterName of [
+  'clahe',
+  'sharpen',
+  'invert',
+  'colorize',
+  'embossment',
+  'normalize',
+  'denoise',
+  'soft',
+] as const) {
+  test(`applyImageFilters with ${filterName} enabled has no vertical striping`, () => {
+    const state: FilterState = { ...baseState, [filterName]: true };
+    const data = createHorizontalGradient(64, 64);
+    const out = applyImageFilters(data, 64, 64, state);
+    assertNoVerticalStriping(out, 64, 64);
+  });
+}
