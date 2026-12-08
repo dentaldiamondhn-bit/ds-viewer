@@ -3182,3 +3182,25 @@ def test_study_patches_leaves_s_comments_when_canonical_already_populated():
     plan = _study_comment_plan("already here")
 
     assert plan.study_patches == ()
+
+# ---------------------------------------------------------------------------
+# T4: malformed image paths
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "1/1",
+        "1/1/1-1",
+        "1/1/1-1-1",
+        "1/1/1-1-1/extra",
+        "1/1/2-1-1.jpg",
+    ],
+)
+def test_parse_image_path_rejects_malformed_paths(path):
+    assert admin._parse_image_path(path) is None
+
+
+def test_parse_image_path_accepts_valid_control():
+    assert admin._parse_image_path("1/1/1-1-1.jpg") == ("1", "1")

@@ -498,8 +498,12 @@ def _parse_image_path(raw: Any) -> tuple[str, str] | None:
     match = _IMAGE_PATH_RE.fullmatch(raw.strip())
     if not match:
         return None
-    patient_id = str(int(match.group(1)))
-    study_id = str(int(match.group(2)))
+    dir_patient, dir_study, name_patient, name_study, _image_id = match.groups()
+    patient_id = str(int(dir_patient))
+    study_id = str(int(dir_study))
+    # Canonical layout: `<patient>/<study>/<patient>-<study>-<image>.jpg`.
+    if int(name_patient) != int(patient_id) or int(name_study) != int(study_id):
+        return None
     return patient_id, study_id
 
 
