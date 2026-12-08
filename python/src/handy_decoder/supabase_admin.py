@@ -1498,10 +1498,14 @@ def _load_local_verification_inputs(
     keys mirror `build_dedupe_plan`'s normalization inputs.
     """
     path = Path(db_path) if db_path is not None else DEFAULT_LOCAL_DB_PATH
-    if not path.is_file():
+    try:
+        db_present = path.is_file()
+    except OSError as exc:
+        raise AdminError(f"cannot read local database {path}: {exc.__class__.__name__}") from exc
+    if not db_present:
         return set(), set(), {}
 
-    patients, studies, _images = read_live_rows(path)
+    patients, studies, _images = _read_reconcile_live_rows(path)
 
     local_keys: set[tuple[str, str]] = set()
     local_study_ids: set[int] = set()

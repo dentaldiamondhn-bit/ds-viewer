@@ -3432,3 +3432,36 @@ def test_write_backup_same_label_and_now_does_not_overwrite(tmp_path):
     assert first.read_bytes() == first_bytes  # first backup unmodified
     second_payload = json.loads(second.read_text(encoding="utf-8"))
     assert second_payload["tables"]["dental_studies"][0]["s_comments"] == "replacement"
+
+def test_load_local_verification_inputs_converts_db_errors_to_safe_admin_error(tmp_path, monkeypatch):
+    db_path = tmp_path / "locked.db"
+    db_path.write_bytes(b"")
+
+    def raise_db_error(_path):
+        raise sqlite3.OperationalError("raw secret-bearing detail")
+
+    monkeypatch.setattr(admin, "read_live_rows", raise_db_error)
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin._load_local_verification_inputs(db_path)
+
+    message = str(excinfo.value)
+    assert "OperationalError" in message
+    assert "raw secret-bearing detail" not in message
+
+
+def test_load_local_verification_inputs_converts_os_errors_to_safe_admin_error(tmp_path, monkeypatch):
+    db_path = tmp_path / "unreadable.db"
+    db_path.write_bytes(b"")
+
+    def raise_os_error(_path):
+        raise OSError("raw secret-bearing detail")
+
+    monkeypatch.setattr(admin, "read_live_rows", raise_os_error)
+
+    with pytest.raises(admin.AdminError) as excinfo:
+        admin._load_local_verification_inputs(db_path)
+
+    message = str(excinfo.value)
+    assert "OSError" in message
+    assert "raw secret-bearing detail" not in message
