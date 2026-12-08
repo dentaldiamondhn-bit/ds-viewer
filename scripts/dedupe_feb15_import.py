@@ -172,12 +172,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             apply=apply,
             backup_dir=args.backup_dir,
         )
+        _print_summary(summary, apply=apply)
+        return 0
     except Exception as exc:
         # CLI boundary: no traceback, raw repr, or unscrubbed runtime output.
         return _fail(_error_headline(exc), code=1)
-
-    _print_summary(summary, apply=apply)
-    return 0
 
 
 if __name__ == "__main__":
