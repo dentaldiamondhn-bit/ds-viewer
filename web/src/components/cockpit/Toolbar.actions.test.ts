@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { allCommands, statusMessageFor, toolbarActions } from './Toolbar.actions.ts';
 
 const TOOLBAR_IDS = [
-  'new-study', 'delete', 'search', 'edit-patient', 'flip-order',
-  'tile-grid', 'slideshow', 'edit-image', 'delete-image', 'import', 'export', 'refresh',
+  'new-study', 'delete', 'edit-patient', 'flip-order',
+  'tile-grid', 'slideshow', 'edit-image', 'delete-selected', 'import', 'export', 'refresh',
   'capture-camera', 'capture-sensor', 'capture-twain', 'capture-panorama', 'print',
 ];
 const LOCAL_DISABLED = [
-  'new-study', 'edit-patient', 'delete', 'delete-image',
-  'capture-camera', 'capture-twain', 'capture-panorama',
+  'delete-selected',
+  'capture-twain',
 ];
 
 test('toolbar exposes the seventeen grouped clinical actions in order', () => {
@@ -29,7 +29,7 @@ test('local fixture mode disables backend and destructive actions', () => {
     const action = actions.find(item => item.id === id);
     assert.ok(action, `${id} should exist`);
     assert.equal(action.disabled, true, `${id} should be disabled locally`);
-    assert.match(action.title, /local fixture mode/i);
+    assert.match(action.title, /modo local de prueba/i);
   }
 });
 
@@ -56,9 +56,9 @@ test('edit-image is enabled once a radiograph is selected', () => {
   assert.equal(toolbarActions('remote', true).find(a => a.id === 'edit-image')?.disabled, false);
 });
 
-test('delete-image needs a selection in remote mode', () => {
-  assert.equal(toolbarActions('remote', false).find(a => a.id === 'delete-image')?.disabled, true);
-  assert.equal(toolbarActions('remote', true).find(a => a.id === 'delete-image')?.disabled, false);
+test('delete-selected needs a selection in remote mode', () => {
+  assert.equal(toolbarActions('remote', false).find(a => a.id === 'delete-selected')?.disabled, true);
+  assert.equal(toolbarActions('remote', true).find(a => a.id === 'delete-selected')?.disabled, false);
 });
 
 test('all commands include the menu-only clinical workflows', () => {
@@ -73,8 +73,9 @@ test('all commands include the menu-only clinical workflows', () => {
 });
 
 test('implemented commands have no unavailable status message', () => {
-  for (const id of ['search', 'slideshow', 'edit-image', 'print', 'refresh', 'tile-grid', 'flip-order']) {
+  for (const id of ['search', 'slideshow', 'edit-image', 'print', 'refresh', 'tile-grid', 'flip-order', 'pretreatment', 'filter-presets', 'new-study', 'edit-patient', 'delete', 'help-shortcuts', 'help-about']) {
     assert.equal(statusMessageFor(id, 'remote', true), '');
+    assert.equal(statusMessageFor(id, 'local', true), '');
   }
 });
 
@@ -86,26 +87,39 @@ test('sensor capture is available in both cockpit modes', () => {
 });
 
 test('hardware capture explains that it is unavailable in the web viewer', () => {
-  for (const id of ['capture-camera', 'capture-twain', 'capture-scan', 'capture-panorama']) {
-    assert.match(statusMessageFor(id, 'remote', true), /not available in web viewer/i);
+  assert.match(statusMessageFor('capture-twain', 'remote', true), /no está disponible en el visor web/i);
+});
+
+test('camera and scan/panorama capture are implemented clinical commands', () => {
+  const byId = new Map(allCommands('remote', true).map(action => [action.id, action]));
+  for (const id of ['capture-camera', 'capture-scan', 'capture-panorama']) {
+    assert.equal(statusMessageFor(id, 'remote', true), '');
+    assert.equal(statusMessageFor(id, 'local', true), '');
+    assert.equal(byId.get(id)?.disabled, false);
   }
 });
 
-test('patient actions explain that they are unavailable in the web viewer', () => {
-  assert.match(statusMessageFor('new-study', 'remote', true), /not available in web viewer/i);
-  assert.match(statusMessageFor('delete', 'remote', true), /not available in web viewer/i);
+test('patient and study operations are implemented clinical commands', () => {
+  for (const id of ['new-study', 'edit-patient', 'delete']) {
+    assert.equal(statusMessageFor(id, 'remote', true), '');
+    assert.equal(statusMessageFor(id, 'local', true), '');
+    assert.equal(toolbarActions('remote', true).find(a => a.id === id)?.disabled, false);
+  }
 });
 
-test('unavailable help commands explain that they are unavailable in the web viewer', () => {
-  assert.match(statusMessageFor('help-about', 'local', true), /not available in web viewer/i);
-  assert.match(statusMessageFor('help-shortcuts', 'local', true), /not available in web viewer/i);
+test('study deletion needs a selected study (guarded in the cockpit)', () => {
+  assert.equal(toolbarActions('remote', true).find(a => a.id === 'delete')?.disabled, false);
+});
+
+test('unavailable hardware capture explains that it is unavailable in the web viewer', () => {
+  assert.match(statusMessageFor('capture-twain', 'remote', true), /no está disponible en el visor web/i);
 });
 
 test('local mode adds the read-only reason to unavailable commands', () => {
-  assert.match(statusMessageFor('new-study', 'local', true), /local fixture mode/i);
+  assert.match(statusMessageFor('capture-twain', 'local', true), /modo local de prueba/i);
 });
 
 test('image commands without a selection explain what to select first', () => {
-  assert.match(statusMessageFor('edit-image', 'remote', false), /select a radiograph/i);
-  assert.match(statusMessageFor('export', 'remote', false), /select a radiograph/i);
+  assert.match(statusMessageFor('edit-image', 'remote', false), /seleccione una radiografía/i);
+  assert.match(statusMessageFor('export', 'remote', false), /seleccione una radiografía/i);
 });

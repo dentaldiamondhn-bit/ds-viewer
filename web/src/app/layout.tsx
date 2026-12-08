@@ -1,14 +1,22 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import ClerkSupabaseBridge from '../components/ClerkSupabaseBridge.tsx';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar.tsx';
 import { isLocalFixtureMode } from '../lib/ds-viewer/localMode.ts';
 import 'tailwindcss/tailwind.css';
 
 export const metadata: Metadata = {
   title: 'DS Viewer',
-  description: 'Clinical dental radiograph viewer',
+  description: 'Visor clínico de radiografías dentales',
+  icons: {
+    icon: [
+      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
+      { url: '/favicon.ico', sizes: 'any' },
+    ],
+    shortcut: '/favicon-32x32.png',
+    apple: '/apple-touch-icon.png',
+  },
 };
 
 // Dark-first tokens; removing the `dark` class on <html> selects the light theme.
@@ -46,7 +54,7 @@ body { background-color: rgb(var(--ds-canvas)); color: rgb(var(--ds-ink)); }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   const shell = (bridge?: ReactNode) => (
-    <html lang="en" className="dark">
+    <html lang="es" className="dark">
       <head>
         <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#0ea5e9" />
@@ -72,7 +80,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       signInFallbackRedirectUrl="/"
       afterSignOutUrl="/sign-in"
     >
-      {shell(<ClerkSupabaseBridge />)}
+      {shell()}
     </ClerkProvider>
   );
 }

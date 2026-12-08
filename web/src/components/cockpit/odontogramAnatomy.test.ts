@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ANATOMICAL_VIEWBOX,
+  TOOTH_PITCH,
   anatomicalArch,
   anatomicalTooth,
   crownBounds,
@@ -117,4 +118,36 @@ test('deciduous arch lays out ten primary teeth per arch with matching keys', ()
   assert.deepEqual(lower.map(placement => placement.key), matrix.lower.map(cell => cell.key));
   assert.ok(upper.every(placement => placement.shape === 'incisor' || placement.shape === 'canine' || placement.shape === 'molar'));
   assert.ok(upper[0]!.shape === 'molar' && upper[4]!.shape === 'incisor');
+});
+
+
+test('permanent teeth use uniform edge-to-edge gap and a midline gap', () => {
+  const permanent = quadrantMatrix('fdi', 'permanent');
+  for (const archName of ['upper', 'lower'] as const) {
+    const arch = anatomicalArch(permanent[archName], archName);
+    for (let i = 1; i < arch.length; i++) {
+      const prev = arch[i - 1]!;
+      const cur = arch[i]!;
+      const gap = +(cur.x - cur.tooth.crownWidth / 2 - (prev.x + prev.tooth.crownWidth / 2)).toFixed(2);
+      if (i === 8) {
+        assert.equal(gap, 7, `${archName} midline gap`);
+      } else {
+        assert.equal(gap, 2.5, `${archName} tooth gap at ${i}`);
+      }
+    }
+    assert.ok(Math.abs((arch[7]!.x + arch[8]!.x) / 2 - 320) < 0.01);
+  }
+});
+
+test('deciduous arch uses uniform edge-to-edge gap and midline gap', () => {
+  const matrix = quadrantMatrix('fdi', 'deciduous');
+  const upper = anatomicalArch(matrix.upper, 'upper');
+  for (let i = 1; i < upper.length; i++) {
+    const prev = upper[i - 1]!;
+    const cur = upper[i]!;
+    const gap = +(cur.x - cur.tooth.crownWidth / 2 - (prev.x + prev.tooth.crownWidth / 2)).toFixed(2);
+    if (i === 5) assert.equal(gap, 7);
+    else assert.equal(gap, 2.5);
+  }
+  assert.ok(Math.abs((upper[4]!.x + upper[5]!.x) / 2 - 320) < 0.01);
 });

@@ -1,6 +1,7 @@
 // DS Viewer app-shell worker. It never touches authenticated data, remote
 // origins or non-GET requests: the viewer owns its own image and metadata caches.
-const CACHE_NAME = 'ds-viewer-shell-v1';
+// Bumped to v3 to force updates on mobile/tablet clients with broken v2 workers.
+const CACHE_NAME = 'ds-viewer-shell-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -46,6 +47,24 @@ function isShellPage(pathname) {
   return pathname === '/' || pathname === '/sign-in';
 }
 
+/**
+ * Returns true for Clerk auth handshake URLs and other auth-related routes
+ * that should NEVER be intercepted by the Service Worker.
+ * These must go directly to the network so Clerk can complete its handshake.
+ */
+function isClerkAuthHandshake(url) {
+  const search = url.search;
+  if (search.includes('__clerk_handshake') || search.includes('__clerk_db_jwt')) {
+    return true;
+  }
+  // Also bypass sign-in/up pages and API routes
+  const pathname = url.pathname;
+  if (pathname.startsWith('/sign-in') || pathname.startsWith('/sign-up') || pathname.startsWith('/api/')) {
+    return true;
+  }
+  return false;
+}
+
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE_NAME);
   const cached = await cache.match(request, { ignoreSearch: true });
@@ -74,16 +93,16 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
-  const isNavigation = request.mode === 'navigate';
-  if (!isNavigation && !isStaticAsset(url.pathname)) return;
-
-  if (isNavigation && !isShellPage(url.pathname)) {
-    // Signed-in pages stay live; only the public shell is available offline.
-    event.respondWith(fetch(request).catch(navigationFallback));
+  // CRITICAL: Never intercept Clerk auth handshakes, auth-related routes,
+  // or navigation requests. These must go directly to the network to avoid
+  // ERR_FAILED on mobile/tablet PWA.
+  if (isClerkAuthHandshake(url) || request.mode === 'navigate') {
     return;
   }
 
+  if (!isStaticAsset(url.pathname)) return;
+
   event.respondWith(
-    cacheFirst(request).catch(() => (isNavigation ? navigationFallback() : Response.error())),
+    cacheFirst(request).catch(() => Response.error()),
   );
 });

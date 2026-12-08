@@ -43,14 +43,14 @@ export default function CalibrationDialog({
         className="ds-glass w-full max-w-sm rounded-2xl p-5 sm:p-6"
       >
         <h2 id="calibration-title" className="text-sm font-semibold text-clinical-ink">
-          Calibrate ruler
+          Calibrar regla
         </h2>
         <p className="ds-floating-label mt-1">
-          Enter the true distance between the two points you marked on the image.
+          Ingrese la distancia real entre los dos puntos marcados en la imagen.
         </p>
 
         <label className="mt-4 block text-xs font-medium text-clinical-muted">
-          Pixel distance
+          Distancia en píxeles
           <input
             type="number"
             min="0.01"
@@ -63,14 +63,14 @@ export default function CalibrationDialog({
         </label>
 
         <label className="mt-3 block text-xs font-medium text-clinical-muted">
-          Known distance (mm)
+          Distancia conocida (mm)
           <input
             type="number"
             min="0.01"
             step="0.01"
             value={mm}
             onChange={event => setMm(event.target.value)}
-            placeholder="e.g. 12"
+            placeholder="p. ej. 12"
             required
             autoFocus
             className="ds-rim mt-1 w-full rounded-lg bg-clinical-surface/60 px-3 py-2 text-sm text-clinical-ink outline-none focus:ring-2 focus:ring-clinical-accent"
@@ -78,7 +78,7 @@ export default function CalibrationDialog({
         </label>
 
         <p className="ds-floating-label mt-3 tabular-nums">
-          {ratio === null ? 'Enter two positive distances to continue.' : `${ratio.toFixed(4)} mm per pixel`}
+          {ratio === null ? 'Ingrese dos distancias positivas para continuar.' : `${ratio.toFixed(4)} mm por píxel`}
         </p>
 
         <div className="mt-5 flex justify-end gap-2">
@@ -87,14 +87,14 @@ export default function CalibrationDialog({
             onClick={onCancel}
             className="ds-rim rounded-lg px-3 py-2 text-sm text-clinical-muted outline-none transition hover:text-clinical-ink focus-visible:ring-2 focus-visible:ring-clinical-accent"
           >
-            Cancel
+            Cancelar
           </button>
           <button
             type="submit"
             disabled={!valid}
             className="rounded-lg bg-clinical-accent/20 px-3 py-2 text-sm font-medium text-clinical-ink outline-none transition hover:bg-clinical-accent/30 focus-visible:ring-2 focus-visible:ring-clinical-accent disabled:opacity-50"
           >
-            Apply calibration
+            Aplicar calibración
           </button>
         </div>
       </form>

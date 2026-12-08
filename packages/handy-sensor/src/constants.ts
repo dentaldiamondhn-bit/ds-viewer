@@ -24,7 +24,10 @@ export const BULK_ENDPOINT = 0x82;
 /** WebUSB transferIn()/transferOut() take the endpoint number, not its address. */
 export const BULK_ENDPOINT_NUMBER = BULK_ENDPOINT & 0x0f;
 export const MAX_PACKET_SIZE = 512;
-export const BULK_TIMEOUT_MS = 30_000;
+/** Bulk transfer timeout — must be at least CLINICAL_TRIGGER_WAIT_MS so the
+ *  clinician has the full clinical window to fire the X-ray tube. The sensor
+ *  hardware blocks on the bulk-IN pipe until X-ray flux arrives. */
+export const BULK_TIMEOUT_MS = 120_000;
 export const BM_REQUEST_OUT = 0x40;
 export const BM_REQUEST_IN = 0xc0;
 export const VENDOR_ID = 0x04b4;

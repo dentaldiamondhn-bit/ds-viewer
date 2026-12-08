@@ -3,38 +3,73 @@
 import { useAuth, UserButton } from '@clerk/nextjs';
 import { useEffect, useState } from 'react';
 import { openViewerDb } from '../../lib/ds-viewer/db.ts';
-import { createDentalClient, getDentalSupabaseAccessToken } from '../../lib/ds-viewer/supabase.ts';
-import { pullMetadata } from '../../lib/ds-viewer/sync.ts';
+import { createDentalClient } from '../../lib/ds-viewer/supabase.ts';
+import { pullMetadata, subscribeToRealtimeSync } from '../../lib/ds-viewer/sync.ts';
 import type { ClinicImage, ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import Cockpit from './Cockpit.tsx';
+import { useCaptureOutbox } from './useCaptureOutbox.ts';
+import { loadUserPreferences, readStoredPreferences, type UserPreferences } from '../../lib/ds-viewer/preferences.ts';
 
 type SyncState =
   | { kind: 'idle' | 'syncing' }
   | { kind: 'offline'; reason: string }
-  | { kind: 'synced'; studies: number; images: number }
+  | { kind: 'synced'; studies: number; images: number; pending: number; failed: number }
   | { kind: 'error'; reason: string };
 
 function syncMessage(state: SyncState): string {
   switch (state.kind) {
     case 'syncing':
-      return 'Syncing study metadata…';
+      return 'Sincronizando metadatos de estudios…';
     case 'synced':
-      return `Synced ${state.studies} studies and ${state.images} images`;
+      if (state.pending > 0 || state.failed > 0) {
+        return `${state.studies} estudios · ${state.pending} pendientes${state.failed > 0 ? ` · ${state.failed} fallidas` : ''}`;
+      }
+      return `Se sincronizaron ${state.studies} estudios y ${state.images} imágenes`;
     case 'offline':
     case 'error':
-      return `Not synced — ${state.reason}. Showing studies already stored offline.`;
+      return `Sin sincronizar — ${state.reason}. Se muestran los estudios ya guardados sin conexión.`;
     default:
-      return 'Checking sync status…';
+      return 'Comprobando estado de sincronización…';
   }
 }
 
 /** Signed-in shell: mirrors RLS-visible metadata before rendering the cockpit. */
 export default function AuthenticatedCockpit() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const outbox = useCaptureOutbox(true);
   const [sync, setSync] = useState<SyncState>({ kind: 'idle' });
   const [refreshKey, setRefreshKey] = useState(0);
   const [studies, setStudies] = useState<ClinicStudy[]>([]);
   const [images, setImages] = useState<ClinicImage[]>([]);
+  const [preferences, setPreferences] = useState<UserPreferences>(() => ({
+    viewSettings: {
+      theme: 'dark',
+      reverseOrder: false,
+      notation: 'fdi',
+      dentition: 'permanent',
+      imageInspectorCollapsed: false,
+      leftVisible: true,
+      rightVisible: true,
+      odontogramVisible: true,
+      tiled: false,
+    },
+    panelSizes: { left: 272, right: 300 },
+  }));
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const supabase = createDentalClient();
+
+  useEffect(() => {
+    let cancelled = false;
+    setPreferences(readStoredPreferences());
+    void loadUserPreferences(supabase, userId).then((prefs) => {
+      if (cancelled) return;
+      setPreferences(prefs);
+      setPrefsLoaded(true);
+    }).catch(() => {
+      if (!cancelled) setPrefsLoaded(true);
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
 
   useEffect(() => {
     const db = openViewerDb();
@@ -59,14 +94,9 @@ export default function AuthenticatedCockpit() {
     };
 
     async function run() {
-      if (!isSignedIn) return offline('Sign in to sync metadata');
+      if (!isSignedIn) return offline('Inicie sesión para sincronizar metadatos');
       const client = createDentalClient();
-      if (!client) return offline('Supabase is not configured');
-
-      // A missing/rejected Clerk token would make the dental client fall back
-      // to an anon request; under authenticated-only RLS that returns zero rows.
-      const token = await getDentalSupabaseAccessToken();
-      if (!token) return offline('Clerk token unavailable — sign in again to sync');
+      if (!client) return offline('Supabase no está configurado');
 
       if (!cancelled) setSync({ kind: 'syncing' });
       try {
@@ -79,23 +109,38 @@ export default function AuthenticatedCockpit() {
         if (cancelled) return;
         setStudies(storedStudies);
         setImages(storedImages);
-        setSync({ kind: 'synced', ...counts });
+        setSync({ kind: 'synced', ...counts, pending: outbox.pending, failed: outbox.failed });
       } catch (cause) {
         if (!cancelled) {
-          setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'metadata sync failed' });
+          setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'falló la sincronización de metadatos' });
         }
       }
     }
 
     void run().catch((cause: unknown) => {
       if (!cancelled) {
-        setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'metadata sync failed' });
+        setSync({ kind: 'error', reason: cause instanceof Error ? cause.message : 'falló la sincronización de metadatos' });
       }
     });
     return () => {
       cancelled = true;
     };
   }, [isLoaded, isSignedIn, refreshKey]);
+
+  // Subscribe to Realtime changes on dental_studies and dental_images.
+  // Merges remote changes into Dexie and refreshes the cockpit state live.
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    const client = createDentalClient();
+    if (!client) return;
+    const db = openViewerDb();
+    const cleanup = subscribeToRealtimeSync(client, db, () => {
+      setRefreshKey((key) => key + 1);
+    });
+    return () => {
+      cleanup();
+    };
+  }, [isLoaded, isSignedIn]);
 
   return (
     <div className="relative">
@@ -106,6 +151,15 @@ export default function AuthenticatedCockpit() {
         images={images}
         syncMessage={syncMessage(sync)}
         onRefresh={() => { setRefreshKey(key => key + 1); }}
+        outbox={{
+          pending: outbox.pending,
+          failed: outbox.failed,
+          syncing: outbox.syncing,
+          onRetry: outbox.retry,
+        }}
+        initialPreferences={preferences}
+        preferencesClient={supabase}
+        preferencesUserId={userId ?? null}
       />
     </div>
   );

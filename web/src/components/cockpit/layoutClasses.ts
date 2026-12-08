@@ -22,26 +22,79 @@ export const TOOLBAR_CLASSES =
   'flex min-h-10 max-h-12 shrink-0 items-center gap-2 px-3 py-1.5';
 
 export const TOOLBAR_BUTTON_CLASSES =
-  'relative grid h-[34px] w-[34px] shrink-0 place-items-center rounded-lg bg-white/10 text-sm text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/10';
+  'relative grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/10 text-lg text-white outline-none transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white/10';
 
 export const TOOLBAR_DIVIDER_CLASSES =
   'mx-1 h-6 w-px shrink-0 bg-white/20';
 
 export const COCKPIT_WORKSPACE_CLASSES =
-  'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]';
+  'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:[grid-template-columns:var(--ds-workspace-columns)]';
 
-/** Literal grid variants keep Tailwind's scanner happy when panes are hidden. */
-export function workspaceClasses(leftVisible: boolean, rightVisible: boolean): string {
-  if (leftVisible && rightVisible) {
-    return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)_18rem]';
+/** Resizable panel contract: user range, default, and storage key. */
+export const PANEL_LIMITS = {
+  left: { min: 220, max: 420, default: 272 },
+  right: { min: 240, max: 440, default: 300 },
+} as const;
+
+export type PanelName = keyof typeof PANEL_LIMITS;
+
+export interface PanelSizes {
+  left: number;
+  right: number;
+}
+
+export const PANEL_STORAGE_KEY = 'ds-viewer.panel-sizes.v1';
+
+export const DEFAULT_PANEL_SIZES: PanelSizes = {
+  left: PANEL_LIMITS.left.default,
+  right: PANEL_LIMITS.right.default,
+};
+
+export function clampPanelSize(panel: PanelName, size: number): number {
+  const { min, max, default: fallback } = PANEL_LIMITS[panel];
+  if (!Number.isFinite(size)) return fallback;
+  return Math.min(Math.max(Math.round(size), min), max);
+}
+
+export function parsePanelSizes(raw: string | null): PanelSizes {
+  if (!raw) return { ...DEFAULT_PANEL_SIZES };
+  try {
+    const parsed = JSON.parse(raw) as Partial<Record<PanelName, unknown>>;
+    return {
+      left: clampPanelSize('left', typeof parsed.left === 'number' ? parsed.left : DEFAULT_PANEL_SIZES.left),
+      right: clampPanelSize('right', typeof parsed.right === 'number' ? parsed.right : DEFAULT_PANEL_SIZES.right),
+    };
+  } catch {
+    return { ...DEFAULT_PANEL_SIZES };
   }
-  if (leftVisible) {
-    return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[15rem_minmax(0,1fr)]';
-  }
-  if (rightVisible) {
-    return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_18rem]';
-  }
-  return 'grid min-h-0 gap-3 lg:flex-1 lg:min-h-0 lg:grid-cols-[minmax(0,1fr)]';
+}
+
+/**
+ * Center radiograph viewport stays at 520px minimum. Side tracks use
+ * minmax(min, preferred) so a narrow window shrinks panels to their floor
+ * before the protected center can be squeezed.
+ */
+export function workspaceColumnTemplate(
+  leftVisible: boolean,
+  rightVisible: boolean,
+  leftSize: number,
+  rightSize: number,
+): string {
+  const center = 'minmax(520px, 1fr)';
+  const left = `minmax(${PANEL_LIMITS.left.min}px, ${clampPanelSize('left', leftSize)}px)`;
+  const right = `minmax(${PANEL_LIMITS.right.min}px, ${clampPanelSize('right', rightSize)}px)`;
+
+  if (leftVisible && rightVisible) return `${left} ${center} ${right}`;
+  if (leftVisible) return `${left} ${center}`;
+  if (rightVisible) return `${center} ${right}`;
+  return center;
+}
+
+/** Static grid classes; the column template arrives through a CSS variable. */
+export function dynamicWorkspaceClasses(leftVisible: boolean, rightVisible: boolean): string {
+  return leftVisible || rightVisible
+    ? COCKPIT_WORKSPACE_CLASSES
+    : `${COCKPIT_WORKSPACE_CLASSES} lg:grid-cols-1`;
 }
 
 export const HISTORY_CARD_CLASSES =
@@ -59,9 +112,10 @@ export const HISTORY_LIST_CLASSES =
 export const WORKSTATION_CLASSES =
   'flex min-w-0 flex-col gap-3 lg:min-h-0';
 
-export const ODONTOGRAM_CLASSES = 'ds-glass shrink-0 rounded-2xl p-3 sm:p-4';
+export const ODONTOGRAM_STRIP_CLASSES =
+  'shrink-0 min-h-[96px] max-h-28 overflow-y-auto py-1.5';
 
-export const ODONTOGRAM_BAR_CLASSES = 'ds-glass w-full shrink-0 rounded-2xl px-4 py-2';
+export const ODONTOGRAM_BAR_CLASSES = 'ds-glass w-full rounded-2xl px-4';
 
 /** Full-width three-section strip on desktop; stacks cleanly on narrow screens. */
 export const ODONTOGRAM_PARTS_CLASSES =
@@ -87,13 +141,13 @@ export const ODONTOGRAM_MATRIX_LABEL_CLASSES =
   'text-center text-[0.55rem] font-semibold leading-none tabular-nums text-clinical-muted';
 
 export const STUDY_VIEWPORT_EMPTY_CLASSES =
-  'ds-glass flex min-h-[24rem] flex-col items-center justify-center rounded-2xl p-8 text-center lg:min-h-0 lg:flex-1 lg:overflow-y-auto';
+  'ds-glass flex min-h-[24rem] min-w-[520px] flex-col items-center justify-center rounded-2xl p-8 text-center lg:min-h-[340px] lg:flex-1 lg:overflow-y-auto';
 
 export const STUDY_VIEWPORT_CLASSES =
-  'flex min-w-0 flex-col gap-2 lg:min-h-0 lg:flex-1';
+  'flex min-w-0 flex-col gap-2 lg:min-h-[340px] lg:min-w-[520px] lg:flex-1';
 
 export const RADIOGRAPH_CARD_CLASSES =
-  'ds-glass rounded-2xl p-5 sm:p-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto';
+  'ds-glass rounded-2xl pt-1.5 px-3 pb-3 lg:min-h-0 lg:flex-1 lg:overflow-hidden';
 
 export const INSPECTOR_CLASSES =
   'ds-glass rounded-2xl p-4 lg:h-full lg:overflow-y-auto';

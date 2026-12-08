@@ -14,19 +14,13 @@ export interface ToolbarAction {
 type CommandDefinition = Omit<ToolbarAction, 'disabled'>;
 
 const LOCAL_DISABLED = new Set([
-  'new-study',
-  'edit-patient',
-  'delete',
-  'delete-image',
-  'capture-scan',
-  'capture-camera',
+  'delete-selected',
   'capture-twain',
-  'capture-panorama',
 ]);
 
 const SELECTION_REQUIRED = new Set([
   'edit-image',
-  'delete-image',
+  'delete-selected',
   'import',
   'export',
 ]);
@@ -37,7 +31,8 @@ const IMPLEMENTED = new Set([
   'tile-grid',
   'slideshow',
   'edit-image',
-  'delete-image',
+  'delete-selected',
+  'recycle-bin',
   'import',
   'export',
   'refresh',
@@ -50,44 +45,55 @@ const IMPLEMENTED = new Set([
   'options-calibration',
   'options-notation',
   'options-theme',
+  'new-study',
+  'edit-patient',
+  'delete',
+  'pretreatment',
+  'filter-presets',
+  'capture-camera',
+  'capture-scan',
+  'capture-panorama',
+  'help-shortcuts',
+  'help-about',
 ]);
 
 /** Single ordered registry shared by the toolbar, menus and cockpit handler. */
 const ACTIONS: readonly CommandDefinition[] = [
-  { id: 'new-study', label: 'New Study', title: 'New patient / study', glyph: '+', group: 'patient' },
-  { id: 'delete', label: 'Delete', title: 'Delete patient', glyph: '-', group: 'patient' },
-  { id: 'search', label: 'Search', title: 'Search patient', glyph: '⌕', group: 'patient' },
-  { id: 'edit-patient', label: 'Edit Patient', title: 'Edit patient', glyph: '✎', group: 'patient' },
-  { id: 'flip-order', label: 'Flip Order', title: 'Flip patient order', glyph: '⇅', group: 'patient' },
-  { id: 'tile-grid', label: 'Tile Grid', title: 'Toggle dense tile grid', glyph: '⊞', group: 'viewing' },
-  { id: 'slideshow', label: 'Slideshow', title: 'Play slideshow', glyph: '▶', group: 'viewing' },
-  { id: 'edit-image', label: 'Edit Image', title: 'Edit selected image', glyph: '◈', group: 'viewing' },
-  { id: 'delete-image', label: 'Delete Image', title: 'Delete selected image', glyph: '⊖', group: 'viewing' },
-  { id: 'import', label: 'Import', title: 'Import radiograph preview', glyph: '⇧', group: 'viewing' },
-  { id: 'export', label: 'Export', title: 'Download selected radiograph', glyph: '⇩', group: 'viewing' },
-  { id: 'refresh', label: 'Refresh', title: 'Refresh studies', glyph: '↻', group: 'viewing' },
-  { id: 'capture-camera', label: 'Video Camera', title: 'Video camera capture', glyph: '▣', group: 'capture' },
-  { id: 'capture-sensor', label: 'Intraoral X-Ray Sensor', title: 'Intraoral X-Ray Sensor', glyph: '◉', group: 'capture' },
-  { id: 'capture-twain', label: 'TWAIN', title: 'TWAIN scanner capture', glyph: 'TW', group: 'capture' },
-  { id: 'capture-panorama', label: 'Panorama', title: 'Panorama capture', glyph: '▤', group: 'capture' },
-  { id: 'print', label: 'Print', title: 'Print radiographs', glyph: '⎙', group: 'capture' },
-  { id: 'pretreatment', label: 'Pretreatment', title: 'Pretreatment', glyph: '✚', group: 'menu-only' },
-  { id: 'filter-presets', label: 'Filter Presets', title: 'Filter presets', glyph: '◫', group: 'menu-only' },
-  { id: 'capture-scan', label: 'SCAN', title: 'SCAN capture', glyph: '⌗', group: 'menu-only' },
-  { id: 'toggle-left', label: 'Toggle Left Tree', title: 'Toggle left tree', glyph: '│', group: 'menu-only' },
-  { id: 'toggle-right', label: 'Toggle ImageInfo', title: 'Toggle ImageInfo', glyph: '│', group: 'menu-only' },
-  { id: 'toggle-odontogram', label: 'Toggle Odontogram', title: 'Toggle odontogram', glyph: '◡', group: 'menu-only' },
-  { id: 'reset-view', label: 'Reset View', title: 'Reset view', glyph: '⟲', group: 'menu-only' },
-  { id: 'options-calibration', label: 'Calibration', title: 'Calibration options', glyph: '⌖', group: 'menu-only' },
-  { id: 'options-notation', label: 'Notation Default', title: 'Default tooth notation', glyph: '#', group: 'menu-only' },
-  { id: 'options-theme', label: 'Theme', title: 'Toggle theme', glyph: '◐', group: 'menu-only' },
-  { id: 'help-shortcuts', label: 'Shortcuts & Info', title: 'Shortcuts and information', glyph: '?', group: 'menu-only' },
-  { id: 'help-about', label: 'About DS Viewer', title: 'About DS Viewer', glyph: 'i', group: 'menu-only' },
+  { id: 'new-study', label: 'Nuevo Estudio', title: 'Nuevo paciente / estudio', glyph: '+', group: 'patient' },
+  { id: 'delete', label: 'Eliminar Estudio', title: 'Eliminar estudio e imágenes', glyph: '-', group: 'patient' },
+  { id: 'search', label: 'Buscar', title: 'Buscar paciente', glyph: '⌕', group: 'menu-only' },
+  { id: 'edit-patient', label: 'Editar Paciente', title: 'Editar paciente', glyph: '✎', group: 'patient' },
+  { id: 'flip-order', label: 'Invertir Orden', title: 'Invertir orden de pacientes', glyph: '⇅', group: 'patient' },
+  { id: 'tile-grid', label: 'Cuadrícula', title: 'Alternar cuadrícula compacta', glyph: '⊞', group: 'viewing' },
+  { id: 'slideshow', label: 'Presentación', title: 'Reproducir presentación', glyph: '▶', group: 'viewing' },
+  { id: 'edit-image', label: 'Editar Imagen', title: 'Editar imagen seleccionada', glyph: '◈', group: 'viewing' },
+  { id: 'delete-selected', label: 'Papelera', title: 'Mover radiografías seleccionadas a la Papelera de Reciclaje', glyph: '🗑', group: 'viewing' },
+  { id: 'recycle-bin', label: 'Papelera de Reciclaje', title: 'Abrir Papelera de Reciclaje', glyph: '🗑', group: 'menu-only' },
+  { id: 'import', label: 'Importar', title: 'Importar vista previa de radiografía', glyph: '⇧', group: 'viewing' },
+  { id: 'export', label: 'Exportar', title: 'Descargar radiografía seleccionada', glyph: '⇩', group: 'viewing' },
+  { id: 'refresh', label: 'Actualizar', title: 'Actualizar estudios', glyph: '↻', group: 'viewing' },
+  { id: 'capture-camera', label: 'Cámara de Video', title: 'Captura con cámara de video', glyph: '▣', group: 'capture' },
+  { id: 'capture-sensor', label: 'Sensor de Rayos X Intraoral', title: 'Sensor de Rayos X Intraoral', glyph: '◉', group: 'capture' },
+  { id: 'capture-twain', label: 'TWAIN', title: 'Captura con escáner TWAIN', glyph: 'TW', group: 'capture' },
+  { id: 'capture-panorama', label: 'Panorámica', title: 'Captura panorámica', glyph: '▤', group: 'capture' },
+  { id: 'print', label: 'Imprimir', title: 'Imprimir radiografías', glyph: '⎙', group: 'capture' },
+  { id: 'pretreatment', label: 'Pretratamiento', title: 'Pretratamiento', glyph: '✚', group: 'menu-only' },
+  { id: 'filter-presets', label: 'Filtros Preestablecidos', title: 'Filtros preestablecidos', glyph: '◫', group: 'menu-only' },
+  { id: 'capture-scan', label: 'SCAN', title: 'Captura SCAN', glyph: '⌗', group: 'menu-only' },
+  { id: 'toggle-left', label: 'Mostrar/Ocultar Árbol Izquierdo', title: 'Mostrar u ocultar el árbol izquierdo', glyph: '│', group: 'menu-only' },
+  { id: 'toggle-right', label: 'Mostrar/Ocultar Información de Imagen', title: 'Mostrar u ocultar la información de imagen', glyph: '│', group: 'menu-only' },
+  { id: 'toggle-odontogram', label: 'Mostrar/Ocultar Odontograma', title: 'Mostrar u ocultar el odontograma', glyph: '◡', group: 'menu-only' },
+  { id: 'reset-view', label: 'Restablecer Vista', title: 'Restablecer vista', glyph: '⟲', group: 'menu-only' },
+  { id: 'options-calibration', label: 'Calibración', title: 'Opciones de calibración', glyph: '⌖', group: 'menu-only' },
+  { id: 'options-notation', label: 'Notación Predeterminada', title: 'Notación dental predeterminada', glyph: '#', group: 'menu-only' },
+  { id: 'options-theme', label: 'Tema', title: 'Alternar tema', glyph: '◐', group: 'menu-only' },
+  { id: 'help-shortcuts', label: 'Atajos e Información', title: 'Atajos e información', glyph: '?', group: 'menu-only' },
+  { id: 'help-about', label: 'Acerca de DS Viewer', title: 'Acerca de DS Viewer', glyph: 'i', group: 'menu-only' },
 ];
 
 function isDisabled(id: string, mode: CockpitMode, hasImage: boolean): boolean {
   if (LOCAL_DISABLED.has(id) && mode === 'local') return true;
-  if ((id === 'edit-image' || id === 'delete-image') && !hasImage) return true;
+  if ((id === 'edit-image' || id === 'delete-selected') && !hasImage) return true;
   return false;
 }
 
@@ -98,10 +104,10 @@ function resolveAction(
 ): ToolbarAction {
   const disabled = isDisabled(action.id, mode, hasImage);
   const localReason = disabled && LOCAL_DISABLED.has(action.id) && mode === 'local'
-    ? ' (disabled in local fixture mode)'
+    ? ' (deshabilitado en modo local de prueba)'
     : '';
-  const selectionReason = disabled && !hasImage && (action.id === 'edit-image' || action.id === 'delete-image')
-    ? ' (select a radiograph first)'
+  const selectionReason = disabled && !hasImage && (action.id === 'edit-image' || action.id === 'delete-selected')
+    ? ' (seleccione una radiografía primero)'
     : '';
   return { ...action, title: `${action.title}${localReason}${selectionReason}`, disabled };
 }
@@ -125,14 +131,14 @@ export function allCommands(mode: CockpitMode, hasImage: boolean): ToolbarAction
 export function statusMessageFor(id: string, mode: CockpitMode, hasImage: boolean): string {
   if (IMPLEMENTED.has(id)) {
     if (SELECTION_REQUIRED.has(id) && !hasImage) {
-      return `Select a radiograph before ${ACTIONS.find(action => action.id === id)?.label ?? id}.`;
+      return `Seleccione una radiografía antes de ${ACTIONS.find(action => action.id === id)?.label ?? id}.`;
     }
     return '';
   }
 
   const label = ACTIONS.find(action => action.id === id)?.label ?? id;
   const localReason = mode === 'local' && LOCAL_DISABLED.has(id)
-    ? ' (disabled in local fixture mode)'
+    ? ' (deshabilitado en modo local de prueba)'
     : '';
-  return `${label} is not available in web viewer${localReason}.`;
+  return `${label} no está disponible en el visor web${localReason}.`;
 }

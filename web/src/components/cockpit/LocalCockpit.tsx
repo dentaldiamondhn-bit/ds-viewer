@@ -15,7 +15,7 @@ export default function LocalCockpit() {
   const [syncMessage, setSyncMessage] = useState<string | undefined>(undefined);
 
   const load = useCallback(async () => {
-    setSyncMessage('Loading local fixture index…');
+    setSyncMessage('Cargando índice local de prueba…');
     try {
       const response = await fetch('/api/local-fixtures');
       if (!response.ok) throw new Error(`fixture API returned ${response.status}`);
@@ -30,10 +30,10 @@ export default function LocalCockpit() {
       setImages(storedImages);
       setFixtureStudyIds(result.fixtureStudyIds);
       setSyncMessage(
-        `Loaded ${result.studies} studies and ${result.images} images from local fixtures (${result.removed} stale rows removed)`,
+        `Se cargaron ${result.studies} estudios y ${result.images} imágenes desde los datos locales de prueba (${result.removed} filas obsoletas eliminadas)`,
       );
     } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : 'unknown error';
+      const reason = cause instanceof Error ? cause.message : 'error desconocido';
       try {
         const db = openViewerDb();
         const [storedStudies, storedImages] = await Promise.all([
@@ -46,7 +46,7 @@ export default function LocalCockpit() {
         // IndexedDB may be blocked; the empty state is handled by Cockpit.
       }
       setFixtureStudyIds([]);
-      setSyncMessage(`Local fixtures unavailable — ${reason}. Showing studies already stored offline.`);
+      setSyncMessage(`Datos locales de prueba no disponibles — ${reason}. Se muestran los estudios ya guardados sin conexión.`);
     }
   }, []);
 

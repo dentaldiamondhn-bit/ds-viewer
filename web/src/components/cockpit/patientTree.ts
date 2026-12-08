@@ -1,5 +1,6 @@
 /** Pure Recent History grouping, ordering and search for the cockpit tree. */
 
+import { formatClinicalDateTime } from '../../lib/ds-viewer/format.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
 
 export interface PatientGroup {
@@ -13,54 +14,127 @@ export interface PatientGroup {
 
 /** Render legacy and ISO study timestamps identically in the clinical tree. */
 export function formatStudyTimestamp(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed === '') return '';
-  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(trimmed);
-  if (match) return `${match[1]} ${match[2]}`;
-  return trimmed.replace('T', ' ');
+  return formatClinicalDateTime(value);
 }
 
 function compareStudies(pinned: ReadonlySet<string>, reverseOrder: boolean) {
   const direction = reverseOrder ? -1 : 1;
   return (a: ClinicStudy, b: ClinicStudy): number => direction * (
     Number(pinned.has(b.studyId)) - Number(pinned.has(a.studyId)) ||
-    a.studyDate.localeCompare(b.studyDate) ||
-    a.legacyStudyId - b.legacyStudyId ||
-    a.studyId.localeCompare(b.studyId)
+    b.studyDate.localeCompare(a.studyDate) ||
+    b.legacyStudyId - a.legacyStudyId ||
+    b.studyId.localeCompare(a.studyId)
   );
 }
 
-function compareGroups(a: PatientGroup, b: PatientGroup): number {
-  return b.fixtureCount - a.fixtureCount || a.label.localeCompare(b.label);
+/** Latest study date within a patient group, used to order groups newest first. */
+function latestGroupDate(studies: ClinicStudy[]): string {
+  return studies.reduce((max, study) => (study.studyDate > max ? study.studyDate : max), '');
 }
 
-/** Group by legacy patient id; pinned groups and studies float to the top. */
+function compareGroups(a: PatientGroup, b: PatientGroup): number {
+  return (
+    latestGroupDate(b.studies).localeCompare(latestGroupDate(a.studies)) ||
+    b.fixtureCount - a.fixtureCount ||
+    a.label.localeCompare(b.label)
+  );
+}
+
+/**
+ * Normalize patient name for cross-linking: uppercase, trim, collapse spaces,
+ * remove diacritics (basic ASCII folding).
+ */
+function normalizePatientName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '') // strip diacritics
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/**
+ * Build a canonical patient key from study fields.
+ * Priority: legacyPatientId > normalized patientNo > normalized patientName.
+ * Returns null if no identifying info exists (study will be grouped separately).
+ */
+function canonicalPatientKey(study: ClinicStudy): string | null {
+  if (study.legacyPatientId > 0) return `legacy-${study.legacyPatientId}`;
+  const pno = study.patientNo?.trim().toLowerCase();
+  if (pno) return `no-${pno}`;
+  const name = normalizePatientName(study.patientName || '');
+  if (name) return `name-${name}`;
+  return null; // No identifying info - will be handled separately
+}
+
+/** Group by canonical patient key with cross-linking; pinned groups/studies float to top. */
 export function buildPatientTree(
   studies: readonly ClinicStudy[],
   fixtureStudyIds: readonly string[],
   reverseOrder = false,
 ): PatientGroup[] {
   const pinned = new Set(fixtureStudyIds);
-  const groups = new Map<number, PatientGroup>();
+  const groups = new Map<string, PatientGroup>();
+  const keyToGroup = new Map<string, PatientGroup>(); // Tracks all keys mapping to same group
 
+  // First pass: build groups by primary key, track all aliases
   for (const study of studies) {
-    let group = groups.get(study.legacyPatientId);
+    const primaryKey = canonicalPatientKey(study);
+    const aliases = new Set<string>();
+    if (primaryKey) aliases.add(primaryKey);
+    if (study.legacyPatientId > 0) aliases.add(`legacy-${study.legacyPatientId}`);
+    const pno = study.patientNo?.trim().toLowerCase();
+    if (pno) aliases.add(`no-${pno}`);
+    const name = normalizePatientName(study.patientName || '');
+    if (name) aliases.add(`name-${name}`);
+
+    // Find existing group via any alias
+    let group: PatientGroup | undefined;
+    for (const alias of aliases) {
+      group = keyToGroup.get(alias);
+      if (group) break;
+    }
+
     if (!group) {
+      // Create new group
+      const repLegacyId = study.legacyPatientId > 0 ? study.legacyPatientId : 0;
+      const label = study.patientName || study.patientNo || `Patient ${study.legacyPatientId || study.studyId}`;
       group = {
-        key: `legacy-${study.legacyPatientId}`,
-        legacyPatientId: study.legacyPatientId,
-        label: study.patientName || study.patientNo || `Patient ${study.legacyPatientId}`,
-        patientNo: study.patientNo,
+        key: primaryKey ?? `singleton-${study.studyId}`, // fallback only for truly anonymous
+        legacyPatientId: repLegacyId,
+        label,
+        patientNo: study.patientNo || '',
         studies: [],
         fixtureCount: 0,
       };
-      groups.set(study.legacyPatientId, group);
+      // Register all aliases to this group
+      for (const alias of aliases) {
+        keyToGroup.set(alias, group);
+      }
+    } else {
+      // Merge into existing group - update label if this study has better info
+      if (study.patientName && !group.label.includes(study.patientName)) {
+        group.label = study.patientName;
+      }
+      if (study.patientNo && !group.patientNo) {
+        group.patientNo = study.patientNo;
+      }
+      if (study.legacyPatientId > 0 && group.legacyPatientId === 0) {
+        group.legacyPatientId = study.legacyPatientId;
+      }
+      // Register any new aliases
+      for (const alias of aliases) {
+        keyToGroup.set(alias, group);
+      }
     }
     group.studies.push(study);
     if (pinned.has(study.studyId)) group.fixtureCount += 1;
   }
 
-  return [...groups.values()]
+  // Deduplicate groups (same group may be referenced by multiple keys)
+  const uniqueGroups = [...new Set(keyToGroup.values())];
+
+  return uniqueGroups
     .map(group => ({
       ...group,
       studies: [...group.studies].sort(compareStudies(pinned, reverseOrder)),

@@ -3,6 +3,7 @@
 import type { ViewerDatabase } from './db.ts';
 import type { LocalFixturePayload } from './fixtureRows.ts';
 import { isProtectedLocalCapture } from './localCapture.ts';
+import { queueMetadataPatch } from './syncAnnotations.ts';
 import type { ImageAnnotations } from './types.ts';
 
 export interface LocalSeedResult {
@@ -84,13 +85,14 @@ export async function seedLocalFixtures(
   };
 }
 
-/** Local edits stay in Dexie; they never enter the Supabase pending-sync queue. */
+/** Comments stay in Dexie immediately and are queued for the next Supabase flush. */
 export async function saveImageComments(
   db: ViewerDatabase,
   imageId: string,
   comments: string,
 ): Promise<void> {
   await db.images.update(imageId, { iComments: comments });
+  await queueMetadataPatch(db, imageId, { iComments: comments });
 }
 
 export async function saveImageAnnotations(

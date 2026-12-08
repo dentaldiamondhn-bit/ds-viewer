@@ -5,7 +5,7 @@
  */
 
 import { HEIGHT, WIDTH } from '../../../../packages/handy-sensor/src/index.ts';
-import { getSensorFrame, putImageBlob, type ViewerDatabase } from './db.ts';
+import { getSensorFrame, type CaptureOutboxRecord, type ViewerDatabase } from './db.ts';
 import { emptyAnnotations } from './annotations.ts';
 import { isProtectedLocalCapture } from './localCaptureGuard.ts';
 import { retoneMapFrame, type ClinicalCaptureResult, type PreviewSliders } from './sensorAdapter.ts';
@@ -25,6 +25,8 @@ export interface CapturedImageInput {
 
 export interface CaptureSaveDeps {
   encodeJpeg?: (luma: Uint8Array, width: number, height: number) => Blob | Promise<Blob>;
+  now?: () => number;
+  triggerDrain?: () => void;
 }
 
 function nextValue(values: readonly number[], fallback: number): number {
@@ -66,6 +68,7 @@ export function buildCapturedImage(input: CapturedImageInput): ClinicImage {
     publicUrl: null,
     localCapture: true,
     pendingSync: true,
+    syncStatus: 'pending',
   };
 }
 
@@ -112,21 +115,47 @@ export async function saveCapturedRadiograph(
   const toned = retoneMapFrame(input.result.decoded, input.sliders).tonemapped;
   const luma = input.invert ? Uint8Array.from(toned, value => 255 - value) : toned;
   const blob = await (deps.encodeJpeg ?? encodeJpegToBlob)(luma, WIDTH, HEIGHT);
-  const protectedIds = [
-    image.imageId,
-    ...input.existingImages.filter(isProtectedLocalCapture).map(row => row.imageId),
-  ];
-
-  await db.images.put(image);
-  await putImageBlob(db, image.imageId, blob, new Set(protectedIds));
-  await db.sensorFrames.put({
+  const now = (deps.now ?? Date.now)();
+  const job: CaptureOutboxRecord = {
+    id: `capture:${image.imageId}`,
+    kind: 'capture',
     imageId: image.imageId,
-    width: WIDTH,
-    height: HEIGHT,
-    corrected: input.result.decoded.corrected,
-    autoWindow: input.result.decoded.window,
-    gamma: input.sliders.gamma,
-    updatedAt: Date.now(),
+    study: input.study,
+    status: 'queued',
+    attempts: 0,
+    nextAttemptAt: now,
+    lastError: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await db.transaction(
+    'rw',
+    db.images,
+    db.captureBlobs,
+    db.sensorFrames,
+    db.syncOutbox,
+    async () => {
+      await db.images.put(image);
+      await db.captureBlobs.put({ imageId: image.imageId, blob, updatedAt: now });
+      await db.sensorFrames.put({
+        imageId: image.imageId,
+        width: WIDTH,
+        height: HEIGHT,
+        corrected: input.result.decoded.corrected,
+        autoWindow: input.result.decoded.window,
+        gamma: input.sliders.gamma,
+        updatedAt: now,
+      });
+      await db.syncOutbox.put(job);
+    },
+  );
+
+  const trigger = deps.triggerDrain ?? (() => {
+    void import('./captureSync.ts').then(({ requestCaptureOutboxDrain }) => {
+      void requestCaptureOutboxDrain();
+    });
   });
+  trigger();
   return image;
 }

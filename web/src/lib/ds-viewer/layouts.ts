@@ -24,33 +24,33 @@ export interface LayoutDefinition {
 
 /** Verified FMX slot -> Universal tooth groups (spec section 2.2). */
 export const FMX_SLOTS: readonly FmxSlot[] = [
-  { pos: 0,  teeth: [6, 7],                    label: 'UR canine/lateral' },
-  { pos: 1,  teeth: [8, 9],                    label: 'upper central incisors' },
-  { pos: 2,  teeth: [10, 11],                  label: 'UL lateral/canine' },
-  { pos: 3,  teeth: [27, 26],                  label: 'LR canine/lateral' },
-  { pos: 4,  teeth: [25, 24],                  label: 'lower central incisors' },
-  { pos: 5,  teeth: [23, 22],                  label: 'LL lateral/canine' },
-  { pos: 6,  teeth: [1, 2, 3],                 label: 'UR molars' },
-  { pos: 7,  teeth: [4, 5],                    label: 'UR premolars' },
-  { pos: 8,  teeth: [12, 13],                  label: 'UL premolars' },
-  { pos: 9,  teeth: [14, 15, 16],              label: 'UL molars' },
-  { pos: 10, teeth: [32, 31, 30],              label: 'LR molars (inferred)' },
-  { pos: 11, teeth: [29, 28],                  label: 'LR premolars' },
-  { pos: 12, teeth: [21, 20],                  label: 'LL premolars' },
-  { pos: 13, teeth: [19, 18, 17],              label: 'LL molars' },
-  { pos: 14, teeth: [1, 2, 3, 32, 31, 30],     label: 'right molar bitewing' },
-  { pos: 15, teeth: [4, 5, 29, 28],            label: 'right premolar bitewing' },
-  { pos: 16, teeth: [12, 13, 21, 20],          label: 'left premolar bitewing' },
-  { pos: 17, teeth: [14, 15, 16, 19, 18, 17],  label: 'left molar bitewing' },
+  { pos: 0,  teeth: [6, 7],                    label: 'Canino/lateral superior derecho' },
+  { pos: 1,  teeth: [8, 9],                    label: 'Incisivos centrales superiores' },
+  { pos: 2,  teeth: [10, 11],                  label: 'Lateral/canino superior izquierdo' },
+  { pos: 3,  teeth: [27, 26],                  label: 'Canino/lateral inferior derecho' },
+  { pos: 4,  teeth: [25, 24],                  label: 'Incisivos centrales inferiores' },
+  { pos: 5,  teeth: [23, 22],                  label: 'Lateral/canino inferior izquierdo' },
+  { pos: 6,  teeth: [1, 2, 3],                 label: 'Molares superiores derechos' },
+  { pos: 7,  teeth: [4, 5],                    label: 'Premolares superiores derechos' },
+  { pos: 8,  teeth: [12, 13],                  label: 'Premolares superiores izquierdos' },
+  { pos: 9,  teeth: [14, 15, 16],              label: 'Molares superiores izquierdos' },
+  { pos: 10, teeth: [32, 31, 30],              label: 'Molares inferiores derechos (inferido)' },
+  { pos: 11, teeth: [29, 28],                  label: 'Premolares inferiores derechos' },
+  { pos: 12, teeth: [21, 20],                  label: 'Premolares inferiores izquierdos' },
+  { pos: 13, teeth: [19, 18, 17],              label: 'Molares inferiores izquierdos' },
+  { pos: 14, teeth: [1, 2, 3, 32, 31, 30],     label: 'Aleta de mordida molar derecha' },
+  { pos: 15, teeth: [4, 5, 29, 28],            label: 'Aleta de mordida premolar derecha' },
+  { pos: 16, teeth: [12, 13, 21, 20],          label: 'Aleta de mordida premolar izquierda' },
+  { pos: 17, teeth: [14, 15, 16, 19, 18, 17],  label: 'Aleta de mordida molar izquierda' },
 ];
 
 const EXACT_LAYOUTS: ReadonlyMap<number, LayoutDefinition> = new Map([
-  [2,  { code: 2,  kind: 'grid', rows: 1, cols: 2,  slots: 2,  label: '1 row, 2 columns' }],
-  [4,  { code: 4,  kind: 'grid', rows: 2, cols: 2,  slots: 4,  label: '2 rows, 2 columns' }],
-  [5,  { code: 5,  kind: 'split', rows: 2, cols: 4, slots: 5,  label: '1 upper, 4 below' }],
-  [6,  { code: 6,  kind: 'grid', rows: 1, cols: 4,  slots: 4,  label: '1 rows, 4 columns' }],
-  [18, { code: 18, kind: 'fmx', rows: 3, cols: 6,  slots: 18, label: '18 pictures', fmxSlots: FMX_SLOTS }],
-  [20, { code: 20, kind: 'grid', rows: 4, cols: 5,  slots: 20, label: '4 rows, 5 columns' }],
+  [2,  { code: 2,  kind: 'grid', rows: 1, cols: 2,  slots: 2,  label: '1 fila, 2 columnas' }],
+  [4,  { code: 4,  kind: 'grid', rows: 2, cols: 2,  slots: 4,  label: '2 filas, 2 columnas' }],
+  [5,  { code: 5,  kind: 'split', rows: 2, cols: 4, slots: 5,  label: '1 superior, 4 inferiores' }],
+  [6,  { code: 6,  kind: 'grid', rows: 1, cols: 4,  slots: 4,  label: '1 fila, 4 columnas' }],
+  [18, { code: 18, kind: 'fmx', rows: 3, cols: 6,  slots: 18, label: '18 imágenes', fmxSlots: FMX_SLOTS }],
+  [20, { code: 20, kind: 'grid', rows: 4, cols: 5,  slots: 20, label: '4 filas, 5 columnas' }],
 ]);
 
 export function resolveLayout(code: number | null | undefined): LayoutDefinition {
@@ -62,7 +62,7 @@ export function resolveLayout(code: number | null | undefined): LayoutDefinition
     rows: 0,
     cols: 0,
     slots: 0,
-    label: code === 7 ? '+' : 'Unknown layout',
+    label: code === 7 ? '+' : 'Diseño desconocido',
   };
 }
 

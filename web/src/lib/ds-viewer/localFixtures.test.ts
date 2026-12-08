@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyAnnotations } from './annotations.ts';
 import type { LocalFixturePayload } from './fixtureRows.ts';
-import type { ViewerDatabase } from './db.ts';
+import type { PendingSyncRecord, ViewerDatabase } from './db.ts';
 import type { ClinicImage, ClinicPatient, ClinicStudy } from './types.ts';
 import { saveImageAnnotations, saveImageComments, seedLocalFixtures } from './localFixtures.ts';
 
@@ -43,14 +43,17 @@ function makeDb(images: readonly ClinicImage[] = []) {
   const studies = fakeTable<ClinicStudy>(row => row.studyId);
   const imageTable = fakeTable<ClinicImage>(row => row.imageId);
   void imageTable.bulkPut(images);
-  let pendingSyncCount = 0;
+  const pendingRecords: PendingSyncRecord[] = [];
   const db = {
     patients,
     studies,
     images: imageTable,
     pendingSync: {
-      async count() { return pendingSyncCount; },
-      async add() { pendingSyncCount += 1; },
+      async count() { return pendingRecords.length; },
+      async add(record: PendingSyncRecord) {
+        pendingRecords.push(record);
+        return record.id;
+      },
       async clear() { throw new Error('seeder must not clear pendingSync'); },
     },
     jpegs: {
@@ -62,7 +65,10 @@ function makeDb(images: readonly ClinicImage[] = []) {
       await callback();
     },
   };
-  return db as unknown as ViewerDatabase & { fake: typeof db };
+  return Object.assign(db, { fake: db, pendingRecords }) as unknown as ViewerDatabase & {
+    fake: typeof db;
+    pendingRecords: PendingSyncRecord[];
+  };
 }
 
 function makePayload(): LocalFixturePayload {
@@ -246,7 +252,7 @@ test('a missing JPEG keeps a null publicUrl through reconcile', async () => {
   assert.equal((await db.images.get(missing.imageId))?.publicUrl, null);
 });
 
-test('saveImageComments changes only the target image', async () => {
+test('saveImageComments changes only the target image and queues the patch', async () => {
   const first = makePayload().images[0]!;
   const other = { ...first, imageId: 'legacy-1-1-2' };
   const db = makeDb([first, other]);
@@ -255,6 +261,7 @@ test('saveImageComments changes only the target image', async () => {
 
   assert.equal((await db.images.get(first.imageId))?.iComments, 'Caries');
   assert.equal((await db.images.get(other.imageId))?.iComments, '');
+  assert.deepEqual(db.pendingRecords.map(record => record.metadataPatch), [{ iComments: 'Caries' }]);
 });
 
 test('saveImageAnnotations does not touch pending sync or the JPEG cache', async () => {

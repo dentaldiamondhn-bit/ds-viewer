@@ -1,2 +1,5 @@
 # Calibration fixtures must deploy byte-for-byte; Git must not translate line endings.
 web/public/calibration/* -text
+
+# Byte-compared JSON fixtures must check out as LF even with core.autocrlf=true.
+fixtures/calibration/*.json text eol=lf

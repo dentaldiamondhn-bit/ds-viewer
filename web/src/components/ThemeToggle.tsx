@@ -14,18 +14,20 @@ export default function ThemeToggle() {
   }, []);
 
   function toggle() {
-    setTheme(toggleStoredTheme());
+    const next = toggleStoredTheme();
+    setTheme(next);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('ds-viewer-theme-changed', { detail: next }));
   }
 
   return (
     <button
       type="button"
       onClick={toggle}
-      aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+      aria-label={`Cambiar a modo ${theme === 'dark' ? 'claro' : 'oscuro'}`}
       aria-pressed={theme === 'dark'}
       className="shrink-0 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white outline-none ring-1 ring-inset ring-white/20 transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white/70"
     >
-      {theme === 'dark' ? 'Light mode' : 'Dark mode'}
+      {theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
     </button>
   );
 }

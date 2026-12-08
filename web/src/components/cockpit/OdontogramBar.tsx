@@ -258,14 +258,14 @@ export default function OdontogramBar({
   }
 
   return (
-    <section className={ODONTOGRAM_BAR_CLASSES} aria-label="Odontogram">
+    <section className={ODONTOGRAM_BAR_CLASSES} aria-label="Odontograma">
       <div className={ODONTOGRAM_PARTS_CLASSES}>
         <div className={ODONTOGRAM_ARCH_CLASSES}>
           <svg
             viewBox={`0 0 ${ANATOMICAL_VIEWBOX.width} ${ANATOMICAL_VIEWBOX.height}`}
             className="h-auto max-h-[96px] w-full rounded-xl"
             role="group"
-            aria-label="Tooth arch"
+            aria-label="Arcada dental"
           >
             <defs>
               <linearGradient id="ds-enamel" x1="0" y1="0" x2="0" y2="1">
@@ -306,15 +306,15 @@ export default function OdontogramBar({
           </svg>
         </div>
 
-        <div className={ODONTOGRAM_MATRIX_CLASSES} role="group" aria-label="Tooth number matrix">
+        <div className={ODONTOGRAM_MATRIX_CLASSES} role="group" aria-label="Matriz de numeración dental">
           <div className="mb-1 flex items-center justify-between gap-2">
-            <h2 className="text-[0.65rem] font-bold uppercase tracking-[0.12em] text-clinical-ink">
+            <h2 className="whitespace-nowrap text-[0.65rem] font-bold uppercase tracking-[0.12em] text-clinical-ink">
               {NOTATION_LABELS[notation]}
             </h2>
             <div
               className="ds-rim inline-flex shrink-0 rounded-md p-0.5"
               role="group"
-              aria-label="Tooth notation"
+              aria-label="Notación dental"
             >
               {NOTATIONS.map(option => (
                 <button
@@ -341,14 +341,14 @@ export default function OdontogramBar({
             <div className="relative min-w-0">
               <NumberRow
                 cells={matrix.upper}
-                label="Upper tooth numbers"
+                label="Números de dientes superiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 handlers={syncHandlers}
               />
               <CheckboxRow
                 cells={matrix.upper}
-                label="Upper tooth checkboxes"
+                label="Casillas de dientes superiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 selected={selected}
@@ -360,7 +360,7 @@ export default function OdontogramBar({
               <div className="my-0.5 border-b border-clinical-rim/50" aria-hidden="true" />
               <CheckboxRow
                 cells={matrix.lower}
-                label="Lower tooth checkboxes"
+                label="Casillas de dientes inferiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 selected={selected}
@@ -371,7 +371,7 @@ export default function OdontogramBar({
               />
               <NumberRow
                 cells={matrix.lower}
-                label="Lower tooth numbers"
+                label="Números de dientes inferiores"
                 rowClasses={rowClasses}
                 midlineIndex={midlineIndex}
                 handlers={syncHandlers}
@@ -384,8 +384,8 @@ export default function OdontogramBar({
         </div>
 
         <fieldset className={ODONTOGRAM_DENTITION_CLASSES}>
-          <legend className="mb-1 text-[0.6rem] font-semibold uppercase tracking-wide text-clinical-muted">
-            Dentition
+          <legend className="mb-1 whitespace-nowrap text-[0.6rem] font-semibold uppercase tracking-wide text-clinical-muted">
+            DENTICIÓN
           </legend>
           <div className="flex flex-row gap-2 xl:flex-col xl:gap-1">
             {DENTITIONS.map(value => (
@@ -401,7 +401,7 @@ export default function OdontogramBar({
                   onChange={() => setDentitionChoice(value)}
                   className="accent-clinical-accent"
                 />
-                {value === 'permanent' ? 'Permanent' : 'Deciduous'}
+                {value === 'permanent' ? 'Permanente' : 'Temporal'}
               </label>
             ))}
           </div>
@@ -410,7 +410,7 @@ export default function OdontogramBar({
 
       {readOnly && (
         <div className="ds-rim mt-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-clinical-surface/60 p-1.5">
-          <span className="text-[0.65rem] text-clinical-muted">Legacy raw value (read-only):</span>
+          <span className="whitespace-nowrap text-[0.65rem] text-clinical-muted">Valor original (solo lectura):</span>
           <code className="break-all rounded bg-clinical-canvas/70 px-1.5 py-0.5 font-mono text-xs text-clinical-ink">
             {tLocationRaw}
           </code>

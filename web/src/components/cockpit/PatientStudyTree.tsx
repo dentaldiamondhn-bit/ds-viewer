@@ -1,18 +1,19 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { formatClinicalDateTime, studyCardDescription } from '../../lib/ds-viewer/format.ts';
 import { resolveLayout } from '../../lib/ds-viewer/layouts.ts';
 import type { ClinicStudy } from '../../lib/ds-viewer/types.ts';
 import {
   HISTORY_CARD_CLASSES,
   HISTORY_HEADER_CLASSES,
   HISTORY_LIST_CLASSES,
-  HISTORY_SEARCH_CLASSES,
 } from './layoutClasses.ts';
-import { buildPatientTree, filterPatientTree, formatStudyTimestamp } from './patientTree.ts';
+import { buildPatientTree, filterPatientTree } from './patientTree.ts';
 
 export interface PatientStudyTreeProps {
   studies: readonly ClinicStudy[];
+  imageCounts: Readonly<Record<string, number>>;
   selectedStudyId: string | null;
   fixtureStudyIds: readonly string[];
   reverseOrder?: boolean;
@@ -24,6 +25,7 @@ export interface PatientStudyTreeProps {
 /** Left pane: patient/study tree with pinning, expansion and patient search. */
 export default function PatientStudyTree({
   studies,
+  imageCounts,
   selectedStudyId,
   fixtureStudyIds,
   reverseOrder = false,
@@ -31,15 +33,15 @@ export default function PatientStudyTree({
   onQueryChange,
   onSelectStudy,
 }: PatientStudyTreeProps) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const pinned = useMemo(() => new Set(fixtureStudyIds), [fixtureStudyIds.join('|')]);
   const groups = useMemo(
     () => filterPatientTree(buildPatientTree(studies, fixtureStudyIds, reverseOrder), query),
     [studies, fixtureStudyIds.join('|'), reverseOrder, query],
   );
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(new Set());
+  const pinned = useMemo(() => new Set(fixtureStudyIds), [fixtureStudyIds.join('|')]);
 
   function toggleGroup(key: string) {
-    setCollapsed((current) => {
+    setExpandedIds((current) => {
       const next = new Set(current);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -48,29 +50,23 @@ export default function PatientStudyTree({
   }
 
   return (
-    <section className={HISTORY_CARD_CLASSES} aria-label="Recent History">
-      <div className={HISTORY_HEADER_CLASSES}>
-        <h2 className="text-sm font-semibold text-clinical-ink">Recent History</h2>
-        <span className="ds-floating-label">Patient Data</span>
+    <section className={HISTORY_CARD_CLASSES} aria-label="Historial reciente">
+      <div className={`${HISTORY_HEADER_CLASSES} min-w-0`}>
+        <h2 className="truncate whitespace-nowrap text-sm font-semibold text-clinical-ink">
+          Historial Reciente ({groups.length})
+        </h2>
+        <span className="ds-floating-label shrink-0 whitespace-nowrap">Datos del paciente</span>
       </div>
-      <input
-        type="search"
-        value={query}
-        onChange={event => onQueryChange(event.target.value)}
-        placeholder="Search Patient ID, Last Name, First Name..."
-        aria-label="Search Patient ID, Last Name, First Name..."
-        className={HISTORY_SEARCH_CLASSES}
-      />
 
       <div className={HISTORY_LIST_CLASSES}>
         {groups.map((group) => {
-          const isCollapsed = collapsed.has(group.key);
+          const isExpanded = expandedIds.has(group.key);
           return (
             <div key={group.key}>
               <button
                 type="button"
                 onClick={() => toggleGroup(group.key)}
-                aria-expanded={!isCollapsed}
+                aria-expanded={isExpanded}
                 className="ds-rim flex w-full items-center justify-between gap-2 rounded-lg bg-clinical-surface/40 px-3 py-2 text-left text-xs text-clinical-ink outline-none focus-visible:ring-2 focus-visible:ring-clinical-accent"
               >
                 <span className="truncate font-medium">{group.label}</span>
@@ -80,11 +76,11 @@ export default function PatientStudyTree({
                       {group.fixtureCount}
                     </span>
                   )}
-                  <span aria-hidden="true" className="ds-floating-label">{isCollapsed ? '▸' : '▾'}</span>
+                  <span aria-hidden="true" className="ds-floating-label">{isExpanded ? '▾' : '▸'}</span>
                 </span>
               </button>
 
-              {!isCollapsed && (
+              {isExpanded && (
                 <div className="mt-1 space-y-1 pl-2">
                   {group.studies.map(study => (
                     <StudyRow
@@ -92,6 +88,7 @@ export default function PatientStudyTree({
                       study={study}
                       selected={study.studyId === selectedStudyId}
                       pinned={pinned.has(study.studyId)}
+                      imageCount={imageCounts[study.studyId] ?? 0}
                       onSelect={() => onSelectStudy(study.studyId)}
                     />
                   ))}
@@ -100,7 +97,7 @@ export default function PatientStudyTree({
             </div>
           );
         })}
-        {groups.length === 0 && <p className="ds-floating-label py-3">No matching patients.</p>}
+        {groups.length === 0 && <p className="ds-floating-label py-3">No hay pacientes coincidentes.</p>}
       </div>
     </section>
   );
@@ -110,11 +107,13 @@ function StudyRow({
   study,
   selected,
   pinned,
+  imageCount,
   onSelect,
 }: {
   study: ClinicStudy;
   selected: boolean;
   pinned: boolean;
+  imageCount: number;
   onSelect: () => void;
 }) {
   return (
@@ -128,10 +127,9 @@ function StudyRow({
           : 'bg-clinical-surface/40 text-clinical-muted hover:text-clinical-ink'
       }`}
     >
-      <span className="block truncate font-medium">{formatStudyTimestamp(study.studyDate) || 'Date unavailable'}</span>
+      <span className="block truncate font-medium">{formatClinicalDateTime(study.studyDate) || 'Fecha no disponible'}</span>
       <span className="ds-floating-label block truncate">
-        {resolveLayout(study.sAlignment).label}
-        {pinned ? ' · Fixture ready' : ''}
+        {pinned ? 'Datos locales listos ? ' : ''}{studyCardDescription(study.sDescription, imageCount)}
       </span>
     </button>
   );

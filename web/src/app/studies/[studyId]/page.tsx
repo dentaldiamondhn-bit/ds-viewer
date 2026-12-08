@@ -9,7 +9,8 @@ import { normaliseAnnotations } from '../../../lib/ds-viewer/annotations.ts';
 import { openViewerDb } from '../../../lib/ds-viewer/db.ts';
 import { buildPatientHref, decodeRouteParam } from '../../../lib/ds-viewer/deeplinks.ts';
 import { flushPendingSync } from '../../../lib/ds-viewer/flushSync.ts';
-import { createDentalClient, getDentalSupabaseAccessToken } from '../../../lib/ds-viewer/supabase.ts';
+import { formatClinicalDateTime } from '../../../lib/ds-viewer/format.ts';
+import { createDentalClient } from '../../../lib/ds-viewer/supabase.ts';
 import { filterVisibleImages, filterVisibleStudies } from '../../../lib/ds-viewer/sync.ts';
 import { queueAnnotationSave } from '../../../lib/ds-viewer/syncAnnotations.ts';
 import type { ClinicImage, ClinicStudy, ImageAnnotations } from '../../../lib/ds-viewer/types.ts';
@@ -22,9 +23,27 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
   const [study, setStudy] = useState<ClinicStudy | null>(null);
   const [images, setImages] = useState<ClinicImage[]>([]);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const [selectedImageIds, setSelectedImageIds] = useState<Set<string>>(new Set());
   const [state, setState] = useState<LoadState>('loading');
   const [commentDraft, setCommentDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [brightness, setBrightness] = useState(0);
+  const [contrast, setContrast] = useState(1);
+  const [gamma, setGamma] = useState(1);
+  const [clahe, setClahe] = useState(false);
+  const [sharpen, setSharpen] = useState(false);
+  const [invert, setInvert] = useState(false);
+  const [colorR, setColorR] = useState(0);
+  const [colorG, setColorG] = useState(0);
+  const [colorB, setColorB] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [turns, setTurns] = useState(0);
+  const [editorMode, setEditorMode] = useState<'pan' | 'ruler' | 'calibrate' | 'draw' | 'diagnosis' | 'text'>('pan');
+  const [magnifierActive, setMagnifierActive] = useState(false);
+  const [magnifierRate, setMagnifierRate] = useState<2 | 3>(2);
+  const [magnifierArea, setMagnifierArea] = useState<'small' | 'medium' | 'large'>('medium');
+  const [activeDiagnosisTool, setActiveDiagnosisTool] = useState<'saprodontia' | 'root-canal' | 'periodontal' | 'crown' | 'diagnosis' | null>(null);
   const flushInFlight = useRef(false);
   const selectedImage = images.find(image => image.imageId === selectedImageId) ?? null;
 
@@ -35,7 +54,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
       setImages(previous => previous.map(image =>
         image.imageId === imageId ? { ...image, annotations } : image));
     } catch {
-      setSaveError('Could not save the annotation offline. Please try again.');
+      setSaveError('No se pudo guardar la anotación sin conexión. Intente de nuevo.');
     }
   }
 
@@ -50,7 +69,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
       setImages(previous => previous.map(row =>
         row.imageId === imageId ? { ...row, tLocationRaw: raw, teethUniversal: teeth } : row));
     } catch {
-      setSaveError('Could not save the tooth selection offline. Please try again.');
+      setSaveError('No se pudo guardar la selección dental sin conexión. Intente de nuevo.');
     }
   }
 
@@ -65,7 +84,7 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
       setImages(previous => previous.map(row =>
         row.imageId === imageId ? { ...row, iComments: commentDraft } : row));
     } catch {
-      setSaveError('Could not save the comment offline. Please try again.');
+      setSaveError('No se pudo guardar el comentario sin conexión. Intente de nuevo.');
     }
   }
 
@@ -108,8 +127,6 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
       if (!client) return;
       flushInFlight.current = true;
       try {
-        const token = await getDentalSupabaseAccessToken();
-        if (!token) return;
         // Failed writes stay queued for the next flush; never crash the page.
         try {
           await flushPendingSync(client, db);
@@ -130,62 +147,78 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
       <div className="mx-auto w-full max-w-4xl space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="ds-floating-label">DS Viewer · Study</p>
+            <p className="ds-floating-label">DS Viewer · Estudio</p>
             <h1 className="mt-1 break-all text-2xl font-semibold tracking-tight text-clinical-ink">
-              {study?.sDescription || studyId || 'Unspecified study'}
+              {study?.sDescription || studyId || 'Estudio no especificado'}
             </h1>
-            <p className="mt-2 text-sm text-clinical-muted">Offline radiograph index for this study.</p>
+            <p className="mt-2 text-sm text-clinical-muted">Índice de radiografías sin conexión para este estudio.</p>
           </div>
-          <Link
-            href={study ? buildPatientHref(study.patientNo) : '/'}
-            className="ds-rim rounded-xl bg-clinical-surface/50 px-4 py-2 text-sm text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
-          >
-            {study ? 'Patient studies' : 'All studies'}
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="ds-rim rounded-xl bg-clinical-surface/50 px-4 py-2 text-sm text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+            >
+              Volver
+            </Link>
+            <Link
+              href={study ? buildPatientHref(study.patientNo) : '/'}
+              className="ds-rim rounded-xl bg-clinical-surface/50 px-4 py-2 text-sm text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
+            >
+              {study ? 'Estudios del paciente' : 'Todos los estudios'}
+            </Link>
+          </div>
         </header>
 
         {state === 'loading' ? (
           <p role="status" aria-live="polite" className="ds-floating-label">
-            Reading offline study metadata…
+            Cargando…
           </p>
         ) : state === 'unavailable' ? (
           <p role="alert" className="ds-rim rounded-xl bg-clinical-surface/60 p-4 text-sm text-clinical-ink">
-            Offline storage is unavailable on this device.
+            El almacenamiento sin conexión no está disponible en este dispositivo.
           </p>
         ) : !study ? (
           <p className="ds-glass rounded-2xl p-5 text-sm text-clinical-muted">
-            Study not found or metadata not synced yet. Sign in and sync from the home page, then open this link again.
+            Estudio no encontrado o metadatos aún no sincronizados. Inicie sesión y sincronice desde la página principal, luego abra este enlace de nuevo.
           </p>
         ) : (
           <>
-            <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Study details">
+            <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Detalles del estudio">
               <dl className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <dt className="ds-floating-label">Patient</dt>
+                  <dt className="ds-floating-label">Paciente</dt>
                   <dd className="mt-1 break-words text-sm text-clinical-ink">
-                    {study.patientName || study.patientNo || 'Unnamed patient'}
+                    {study.patientName || study.patientNo || 'Paciente sin nombre'}
                   </dd>
                 </div>
                 <div>
-                  <dt className="ds-floating-label">Study date</dt>
+                  <dt className="ds-floating-label">Fecha del estudio</dt>
                   <dd className="mt-1 text-sm text-clinical-ink">
                     <time dateTime={study.studyDate || undefined}>
-                      {study.studyDate || 'Date unavailable'}
+                      {formatClinicalDateTime(study.studyDate) || 'No disponible'}
                     </time>
                   </dd>
                 </div>
+                <div>
+                  <dt className="ds-floating-label">Descripción</dt>
+                  <dd className="mt-1 break-words text-sm text-clinical-ink">
+                    {study.sDescription || 'Sin descripción'}
+                  </dd>
+                </div>
               </dl>
-              <p className="ds-floating-label mt-4 break-all">Study ID: {study.studyId}</p>
+              <p className="ds-floating-label mt-4 break-all">ID del estudio: {study.studyId}</p>
             </section>
 
             <StudyGrid
               study={study}
               images={images}
               selectedImageId={selectedImageId}
+              selectedImageIds={selectedImageIds}
               onSelect={imageId => {
                 setSelectedImageId(imageId);
                 setCommentDraft(images.find(image => image.imageId === imageId)?.iComments ?? '');
               }}
+              onSelectMultiple={setSelectedImageIds}
             />
 
             {selectedImage ? (
@@ -195,20 +228,101 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                   image={selectedImage}
                   annotations={selectedImage.annotations}
                   onChange={annotations => void commitAnnotations(selectedImage.imageId, annotations)}
+                  brightness={brightness}
+                  contrast={contrast}
+                  gamma={gamma}
+                  clahe={clahe}
+                  sharpen={sharpen}
+                  invert={invert}
+                  colorize={false}
+                  embossment={false}
+                  normalize={false}
+                  denoise={false}
+                  soft={false}
+                  colorR={colorR}
+                  colorG={colorG}
+                  colorB={colorB}
+                  onBrightnessChange={setBrightness}
+                  onContrastChange={setContrast}
+                  onGammaChange={setGamma}
+                  onClaheChange={setClahe}
+                  onSharpenChange={setSharpen}
+                  onInvertChange={setInvert}
+                  onColorizeChange={() => {}}
+                  onEmbossmentChange={() => {}}
+                  onNormalizeChange={() => {}}
+                  onDenoiseChange={() => {}}
+                  onSoftChange={() => {}}
+                  onColorRChange={setColorR}
+                  onColorGChange={setColorG}
+                  onColorBChange={setColorB}
+                  f34={0}
+                  f38={4095}
+                  onF34Change={() => {}}
+                  onF38Change={() => {}}
+                  zoom={zoom}
+                  pan={pan}
+                  turns={turns}
+                  onZoomChange={setZoom}
+                  onPanChange={setPan}
+                  onTurnsChange={setTurns}
+                  mode={editorMode}
+                  onModeChange={setEditorMode}
+                  magnifierActive={magnifierActive}
+                  onMagnifierToggle={() => setMagnifierActive(!magnifierActive)}
+                  magnifierRate={magnifierRate}
+                  onMagnifierRateChange={setMagnifierRate}
+                  magnifierArea={magnifierArea}
+                  onMagnifierAreaChange={setMagnifierArea}
+                  activeDiagnosisTool={activeDiagnosisTool}
+                  onDiagnosisToolChange={setActiveDiagnosisTool}
+                  onResetView={() => {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                    setTurns(0);
+                  }}
+                  onResetFilters={() => {
+                    setBrightness(0);
+                    setContrast(1);
+                    setGamma(1);
+                    setClahe(false);
+                    setSharpen(false);
+                    setInvert(false);
+                  }}
+                  onResetSensorWindow={() => {}}
+                  onClearRulers={() => {
+                    commitAnnotations(selectedImage.imageId, {
+                      ...selectedImage.annotations,
+                      rulerLines: [],
+                      drawings: [],
+                      diagnosisMarkers: [],
+                      texts: [],
+                      mmPerPixel: null,
+                    });
+                  }}
+                  onUndo={() => {}}
+                  onRedo={() => {}}
+                  onReload={() => {}}
+                  onMirrorHorizontal={() => {}}
+                  onFlipVertical={() => {}}
+                  onRotateLeft={() => {}}
+                  onRotateRight={() => {}}
+                  onSave={() => {}}
+                  onPartitionChange={() => {}}
                 />
                 <Odontogram
                   tLocationRaw={selectedImage.tLocationRaw}
                   notation="universal"
                   onCommit={(raw, teeth) => void commitTeeth(selectedImage.imageId, raw, teeth)}
                 />
-                <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Image comments">
-                  <h2 className="text-sm font-semibold text-clinical-ink">Comments</h2>
+                <section className="ds-glass rounded-2xl p-5 sm:p-6" aria-label="Comentarios de la imagen">
+                  <h2 className="text-sm font-semibold text-clinical-ink">Comentarios</h2>
                   <textarea
                     value={commentDraft}
                     onChange={event => setCommentDraft(event.target.value)}
                     rows={3}
-                    aria-label="Image comments"
-                    placeholder="Add a clinical note for this radiograph"
+                    aria-label="Comentarios de la imagen"
+                    placeholder="Añada una nota clínica para esta radiografía"
                     className="ds-rim mt-3 w-full rounded-lg bg-clinical-surface/60 p-3 text-sm text-clinical-ink outline-none focus:ring-2 focus:ring-clinical-accent"
                   />
                   <button
@@ -216,13 +330,13 @@ export default function StudyPage({ params }: { params: Promise<{ studyId: strin
                     onClick={() => void commitComment(selectedImage.imageId)}
                     className="ds-rim mt-2 rounded-lg px-3 py-1.5 text-xs text-clinical-ink outline-none transition hover:border-clinical-accent focus-visible:ring-2 focus-visible:ring-clinical-accent"
                   >
-                    Save comment
+                    Guardar comentario
                   </button>
                 </section>
               </>
             ) : (
               <p className="ds-glass rounded-2xl p-5 text-sm text-clinical-muted">
-                Select a radiograph above to open the editor.
+                Seleccione una radiografía arriba para abrir el editor.
               </p>
             )}
 

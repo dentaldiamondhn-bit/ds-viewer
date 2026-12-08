@@ -16,62 +16,62 @@ export interface StatusPresentation {
 
 export const STATUS_PRESENTATION: Record<CapturePanelStatus, StatusPresentation> = {
   idle: {
-    label: 'Idle',
+    label: 'Inactivo',
     toneClass: 'border-slate-500/40 bg-slate-500/10 text-slate-200',
     ariaTone: 'slate',
   },
   connecting: {
-    label: 'Connecting to sensor...',
+    label: 'Conectando al sensor...',
     toneClass: 'border-sky-400/40 bg-sky-500/10 text-sky-200',
     ariaTone: 'sky',
   },
   calibrating: {
-    label: 'Calibrating baseline...',
+    label: 'Calibrando línea base...',
     toneClass: 'border-indigo-400/40 bg-indigo-500/10 text-indigo-200',
     ariaTone: 'indigo',
   },
   armed: {
-    label: 'Armed — Waiting for X-Ray trigger...',
+    label: 'Armado — Esperando disparo de rayos X...',
     toneClass: 'border-green-400/40 bg-green-500/10 text-green-200',
     ariaTone: 'green',
   },
   capturing: {
-    label: 'Capturing...',
+    label: 'Capturando...',
     toneClass: 'border-amber-400/40 bg-amber-500/10 text-amber-200',
     ariaTone: 'amber',
   },
   ready: {
-    label: 'Radiograph ready',
+    label: 'Radiografía lista',
     toneClass: 'border-cyan-400/40 bg-cyan-500/10 text-cyan-200',
     ariaTone: 'cyan',
   },
   saved: {
-    label: 'Saved to study',
+    label: 'Guardado',
     toneClass: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200',
     ariaTone: 'emerald',
   },
   error: {
-    label: 'Capture failed',
+    label: 'Error',
     toneClass: 'border-rose-400/40 bg-rose-500/10 text-rose-200',
     ariaTone: 'rose',
   },
 };
 
 const STATUS_PROMPTS: Record<CapturePanelStatus, string> = {
-  idle: 'No sensor connection yet.',
-  connecting: 'Connecting to sensor...',
-  calibrating: 'Measuring dark baseline. Keep the sensor unexposed.',
-  armed: 'Armed — Waiting for X-Ray trigger...',
-  capturing: 'Capturing...',
-  ready: 'Radiograph ready',
-  saved: 'Saved to study',
-  error: 'Capture failed',
+  idle: 'Aún no hay conexión con el sensor.',
+  connecting: 'Conectando al sensor...',
+  calibrating: 'Midiendo la línea base oscura. Mantenga el sensor sin exponer.',
+  armed: 'Listo — Dispare Rayos X',
+  capturing: 'Capturando...',
+  ready: 'Radiografía lista',
+  saved: 'Guardado en el estudio',
+  error: 'Error de captura',
 };
 
 /** Direct readout has an operator instruction; the armed wait does not. */
 export function capturePrompt(status: CapturePanelStatus, mode: ClinicalCaptureMode): string {
   if (status === 'capturing' && mode === 'immediate') {
-    return 'Reading sensor — fire X-ray exposure now...';
+    return 'Lectura directa del sensor — dispare la exposición de rayos X ahora...';
   }
   return STATUS_PROMPTS[status];
 }
@@ -200,7 +200,7 @@ export function captureFailureState(
   signal: { readonly aborted: boolean },
   error: unknown,
 ): CaptureFailureState {
-  if (signal.aborted) return { status: 'idle', message: 'Capture cancelled.' };
+  if (signal.aborted) return { status: 'idle', message: 'Captura cancelada.' };
   return { status: 'error', message: errorMessage(error) };
 }
 

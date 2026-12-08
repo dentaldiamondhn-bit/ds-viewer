@@ -15,15 +15,16 @@ test('authenticated cockpit uses Clerk auth with the dental client and clinic-fr
   assert.doesNotMatch(cockpit, /filterStudiesForClinic/);
 });
 
-test('authenticated cockpit verifies a fresh Clerk token before touching the offline mirror', () => {
+test('authenticated cockpit pulls metadata via the anon-key dental client', () => {
   const page = source('../../components/cockpit/AuthenticatedCockpit.tsx');
-  assert.match(page, /getDentalSupabaseAccessToken/);
-  const tokenCheck = page.indexOf('await getDentalSupabaseAccessToken()');
+  assert.match(page, /createDentalClient/);
+  assert.match(page, /pullMetadata\(client, openViewerDb\(\)\)/);
+  const clientCheck = page.indexOf('const client = createDentalClient()');
   const pull = page.indexOf('pullMetadata(client, openViewerDb())');
-  assert.notEqual(tokenCheck, -1);
+  assert.notEqual(clientCheck, -1);
   assert.notEqual(pull, -1);
-  assert.ok(tokenCheck < pull, 'token must be checked before pullMetadata');
-  assert.match(page, /if \(!token\) return offline\(/);
+  assert.ok(clientCheck < pull, 'client must be created before pullMetadata');
+  assert.doesNotMatch(page, /getDentalSupabaseAccessToken/);
 });
 
 test('home page selects local fixture mode without calling Clerk auth', () => {
@@ -33,7 +34,7 @@ test('home page selects local fixture mode without calling Clerk auth', () => {
 });
 
 test('sign-in page short-circuits local fixture mode', () => {
-  const page = source('../../app/sign-in/page.tsx');
+  const page = source('../../app/sign-in/[[...rest]]/page.tsx');
   assert.match(page, /isLocalFixtureMode\(\)/);
 });
 
@@ -52,8 +53,48 @@ test('middleware keeps static calibration assets public', () => {
 test('layout omits the Clerk bridge in local mode but keeps the worker', () => {
   const layout = source('../../app/layout.tsx');
   assert.match(layout, /if \(isLocalFixtureMode\(\)\) return shell\(\);/);
-  assert.match(layout, /shell\(<ClerkSupabaseBridge \/>\)/);
+  assert.match(layout, /shell\(\)/);
   assert.match(layout, /ServiceWorkerRegistrar/);
+});
+
+test('app shell declares Spanish language and clinical metadata', () => {
+  const layout = source('../../app/layout.tsx');
+  assert.match(layout, /<html lang="es"/);
+  assert.match(layout, /description: 'Visor clínico de radiografías dentales'/);
+});
+
+test('sign-in shell exposes the Spanish offline-mode copy', () => {
+  const page = source('../../app/sign-in/[[...rest]]/page.tsx');
+  assert.match(page, /Modo sin conexión/);
+  assert.match(page, /El modo local de prueba está activo\. No se requiere iniciar sesión\./);
+  assert.match(page, /Abrir visor/);
+  assert.match(page, /Iniciar sesión/);
+});
+
+test('standalone route pages use Spanish clinical copy', () => {
+  const patient = source('../../app/patients/[patientNo]/page.tsx');
+  assert.match(patient, /Cargando…/);
+  assert.match(patient, /No disponible/);
+  assert.match(patient, /Sin descripción/);
+  assert.match(patient, /Volver/);
+  assert.match(patient, /Todos los estudios/);
+
+  const study = source('../../app/studies/[studyId]/page.tsx');
+  assert.match(study, /Cargando…/);
+  assert.match(study, /No disponible/);
+  assert.match(study, /Sin descripción/);
+  assert.match(study, /Volver/);
+  assert.match(study, /Todos los estudios/);
+});
+
+test('standalone lists render clinical timestamps through formatClinicalDateTime', () => {
+  const list = source('../../components/studies/StudyList.tsx');
+  assert.match(list, /formatClinicalDateTime/);
+  assert.match(list, /Sin descripción/);
+  const patient = source('../../app/patients/[patientNo]/page.tsx');
+  assert.match(patient, /formatClinicalDateTime/);
+  const study = source('../../app/studies/[studyId]/page.tsx');
+  assert.match(study, /formatClinicalDateTime/);
 });
 
 test('StudyList has no clinicId identifier', () => {
@@ -61,10 +102,10 @@ test('StudyList has no clinicId identifier', () => {
   assert.doesNotMatch(list, /clinicId/);
 });
 
-test('study detail page flushes via the Clerk-backed dental client', () => {
+test('study detail page flushes via the dental client', () => {
   const page = source('../../app/studies/[studyId]/page.tsx');
   assert.match(page, /createDentalClient/);
-  assert.match(page, /getDentalSupabaseAccessToken/);
+  assert.doesNotMatch(page, /getDentalSupabaseAccessToken/);
   assert.doesNotMatch(page, /createBrowserClient/);
   assert.doesNotMatch(page, /auth\.getSession/);
 });

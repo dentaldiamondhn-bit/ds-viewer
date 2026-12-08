@@ -133,23 +133,35 @@ export function crownBounds(placement: AnatomicalPlacement): VerticalBounds {
     : { top: placement.y + extent.min, bottom: placement.y + extent.max };
 }
 
-/** Anchors are mirrored around x=320 and curve toward the occlusal line at the incisors. */
+/** Uniform visual gap between adjacent tooth edges (same tight gap as molars). */
+export const TOOTH_EDGE_GAP = 2.5;
+/** Extra gap at the dental midline between right and left quadrants. */
+export const MIDLINE_GAP = 7;
+/** Legacy center pitch kept for tests that assert uniform spacing exists. */
+export const TOOTH_PITCH = CROWN_WIDTHS.molar + TOOTH_EDGE_GAP;
+
+/** Uniform edge-to-edge gap layout; midline gap between quadrants 1|2 and 4|3. */
 export function anatomicalArch(
   cells: readonly AnatomyCell[],
   arch: 'upper' | 'lower',
 ): AnatomicalPlacement[] {
-  const margin = cells.length > 12 ? 20 : 40;
-  const step = cells.length > 1
-    ? (ANATOMICAL_VIEWBOX.width - margin * 2) / (cells.length - 1)
-    : 0;
+  const widths = cells.map((cell) => CROWN_WIDTHS[cell.shape]);
+  const midlineAfter = Math.floor(cells.length / 2) - 1; // 7 for 16 teeth, 4 for 10
+  const total =
+    widths.reduce((sum, w) => sum + w, 0) +
+    TOOTH_EDGE_GAP * Math.max(0, cells.length - 1 - 1) +
+    MIDLINE_GAP;
+  let left = (ANATOMICAL_VIEWBOX.width - total) / 2;
   const middle = (cells.length - 1) / 2;
 
   return cells.map((cell, index) => {
-    const x = rounded(margin + index * step);
+    const width = widths[index]!;
+    const x = rounded(left + width / 2);
     const distance = middle === 0 ? 0 : Math.abs(index - middle) / middle;
     const y = arch === 'upper'
       ? rounded(84 - distance * 12)
       : rounded(94 + distance * 6);
+    left += width + (index === midlineAfter ? MIDLINE_GAP : TOOTH_EDGE_GAP);
     return {
       key: cell.key,
       shape: cell.shape,

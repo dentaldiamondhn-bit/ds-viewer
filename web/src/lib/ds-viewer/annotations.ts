@@ -1,8 +1,12 @@
 import type {
   Calibration,
+  DiagnosisMarker,
+  DrawingShape,
+  DrawingStroke,
   EnhancementPreset,
   ImageAnnotations,
   RulerLine,
+  TextAnnotation,
 } from './types.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -21,7 +25,12 @@ function isRulerLine(value: unknown): value is RulerLine {
     isFiniteNumber(value.y1) &&
     isFiniteNumber(value.x2) &&
     isFiniteNumber(value.y2) &&
-    (value.mm === null || isFiniteNumber(value.mm))
+    (value.mm === null || isFiniteNumber(value.mm)) &&
+    // Newer optional style fields: absent on legacy rulers (fully
+    // compatible), but present values must be well-formed.
+    (value.color === undefined || typeof value.color === 'string') &&
+    (value.strokeWidth === undefined || isFiniteNumber(value.strokeWidth)) &&
+    (value.highlighter === undefined || typeof value.highlighter === 'boolean')
   );
 }
 
@@ -38,15 +47,81 @@ function isEnhancementPreset(value: unknown): value is EnhancementPreset {
   );
 }
 
+const DRAWING_SHAPES: readonly DrawingShape[] = [
+  'freehand',
+  'circle',
+  'square',
+  'squircle',
+  'triangle',
+  'arrow',
+];
+
+function isDrawingStroke(value: unknown): value is DrawingStroke {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    Array.isArray(value.points) &&
+    value.points.every(
+      (p) =>
+        isRecord(p) &&
+        isFiniteNumber(p.x) &&
+        isFiniteNumber(p.y)
+    ) &&
+    // Newer optional fields: absent on legacy strokes (fully compatible),
+    // but present values must be well-formed or the stroke is rejected.
+    (value.shape === undefined ||
+      (typeof value.shape === 'string' &&
+        DRAWING_SHAPES.includes(value.shape as DrawingShape))) &&
+    (value.strokeWidth === undefined || isFiniteNumber(value.strokeWidth)) &&
+    (value.highlighter === undefined || typeof value.highlighter === 'boolean')
+  );
+}
+
+function isDiagnosisMarker(value: unknown): value is DiagnosisMarker {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    (value.type === 'saprodontia' ||
+      value.type === 'root-canal' ||
+      value.type === 'periodontal' ||
+      value.type === 'crown' ||
+      value.type === 'diagnosis') &&
+    isRecord(value.center) &&
+    isFiniteNumber(value.center.x) &&
+    isFiniteNumber(value.center.y) &&
+    isFiniteNumber(value.radius)
+  );
+}
+
+function isTextAnnotation(value: unknown): value is TextAnnotation {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    typeof value.text === 'string' &&
+    typeof value.color === 'string' &&
+    isFiniteNumber(value.fontSize)
+  );
+}
+
 export function emptyAnnotations(): ImageAnnotations {
-  return { calibration: null, rulerLines: [], presets: [] };
+  return {
+    calibration: null,
+    rulerLines: [],
+    drawings: [],
+    diagnosisMarkers: [],
+    texts: [],
+    mmPerPixel: null,
+    presets: [],
+  };
 }
 
 export function normaliseAnnotations(raw: unknown): ImageAnnotations {
   const result = emptyAnnotations();
   if (!isRecord(raw)) return result;
 
-  const { calibration, rulerLines, presets } = raw;
+  const { calibration, rulerLines, drawings, diagnosisMarkers, texts, mmPerPixel, presets } = raw;
   if (calibration !== undefined && calibration !== null) {
     if (
       !isRecord(calibration) ||
@@ -67,6 +142,31 @@ export function normaliseAnnotations(raw: unknown): ImageAnnotations {
   if (rulerLines !== undefined) {
     if (!Array.isArray(rulerLines) || !rulerLines.every(isRulerLine)) return emptyAnnotations();
     result.rulerLines = rulerLines.map((line) => ({ ...line }));
+  }
+
+  if (drawings !== undefined) {
+    if (!Array.isArray(drawings) || !drawings.every(isDrawingStroke)) return emptyAnnotations();
+    result.drawings = drawings.map((d) => ({ ...d }));
+  }
+
+  if (diagnosisMarkers !== undefined) {
+    if (
+      !Array.isArray(diagnosisMarkers) ||
+      !diagnosisMarkers.every(isDiagnosisMarker)
+    ) {
+      return emptyAnnotations();
+    }
+    result.diagnosisMarkers = diagnosisMarkers.map((m) => ({ ...m }));
+  }
+
+  if (texts !== undefined) {
+    if (!Array.isArray(texts) || !texts.every(isTextAnnotation)) return emptyAnnotations();
+    result.texts = texts.map((label) => ({ ...label }));
+  }
+
+  if (mmPerPixel !== undefined) {
+    result.mmPerPixel =
+      mmPerPixel === null || typeof mmPerPixel === 'number' ? mmPerPixel : null;
   }
 
   if (presets !== undefined) {

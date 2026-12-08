@@ -25,6 +25,8 @@ packages/handy-sensor/dist/
 *.report.json
 __pycache__/
 *.py[cod]
+*.egg-info/
+.superpowers/
 
 # root scratch duplicates of fixtures/raw and fixtures/captures
 /Sensor0.bin
@@ -35,3 +37,12 @@ __pycache__/
 
 # timestamped Supabase row backups (may contain clinical metadata)
 scripts/backups/
+
+.vercel
+.env*
+
+# Legacy desktop app reference (binaries, SDK, config)
+legacy-ds-viewer/
+
+# Analysis scripts
+analyze_dlls.py
