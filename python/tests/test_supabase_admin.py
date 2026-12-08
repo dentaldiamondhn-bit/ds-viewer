@@ -3246,3 +3246,47 @@ def test_verify_feb_study_one_valid_malformed_and_another_valid_unverified():
     )
 
     assert result == "unverified"
+
+# ---------------------------------------------------------------------------
+# T6: unverified no-images Feb row
+# ---------------------------------------------------------------------------
+
+
+def test_unverified_no_images_feb_row_excluded_from_delete_sets():
+    feb_id = _uuid_n(99)
+
+    verification = admin.verify_feb_study(
+        {"id": feb_id, "paciente_id": "nope", "study_number": "nope"},
+        paths_by_uuid={feb_id: []},
+        legacy_keys=set(),
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+    assert verification == "unverified"
+
+    remote_studies = [
+        {
+            "id": feb_id,
+            "legacy_study_id": None,
+            "study_number": "nope",
+            "paciente_id": "nope",
+        }
+    ]
+    plan = admin.build_dedupe_plan(
+        remote_studies,
+        [],
+        local_keys=set(),
+        local_study_ids=set(),
+        patients_no_to_id={},
+    )
+
+    assert feb_id not in plan.study_delete_ids
+    assert feb_id not in plan.image_delete_ids
+    assert plan.image_delete_ids == ()
+    assert feb_id not in {row_id for row_id, _ in plan.study_patches}
+    assert feb_id not in {row_id for row_id, _ in plan.image_patches}
+    assert feb_id not in {source for source, _ in plan.image_repoints}
+    assert feb_id not in {target for _, target in plan.image_repoints}
+    assert len(plan.unverified) == 1
+    assert plan.unverified[0]["id"] == feb_id
