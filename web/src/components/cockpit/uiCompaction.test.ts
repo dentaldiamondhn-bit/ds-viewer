@@ -26,12 +26,31 @@ test('image inspector uses compact label and controlled collapsed state', () => 
   assert.doesNotMatch(s, /Informaci.n de Imagen/);
 });
 
-test('odontogram bar uses Spanish dentition labels', () => {
+test('odontogram bar uses Spanish dentition labels and DENTICION header', () => {
   const s = source('./OdontogramBar.tsx');
   assert.ok(s.includes('Permanente'));
   assert.ok(s.includes('Temporal'));
   assert.ok(s.includes('Valor original'));
+  assert.ok(s.includes('DENTICI\u00d3N'));
+  assert.doesNotMatch(s, /Dentici\?n/);
   assert.doesNotMatch(s, />Dentition</);
   assert.doesNotMatch(s, />Permanent</);
   assert.doesNotMatch(s, />Deciduous</);
+});
+
+test('menu bar renders active checkmarks with fixed column', () => {
+  const s = source('./MenuBar.tsx');
+  assert.ok(s.includes('activeActionIds'));
+  assert.ok(s.includes("checked ? '?' : ''"));
+  assert.ok(s.includes('w-4'));
+  assert.ok(s.includes('aria-checked'));
+});
+
+test('viewport shows select-all toggle and selection counter', () => {
+  const s = source('./StudyViewport.tsx');
+  assert.ok(s.includes('Seleccionar todo'));
+  assert.ok(s.includes('Deseleccionar todo'));
+  assert.ok(s.includes('seleccionada'));
+  assert.ok(s.includes('seleccionadas'));
+  assert.ok(s.includes('aria-live="polite"'));
 });

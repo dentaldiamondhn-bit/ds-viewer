@@ -3,7 +3,7 @@
 export interface MenuItemDefinition {
   readonly label: string;
   readonly actionId: string;
-  readonly section?: 'Opciones';
+  readonly section?: 'Opciones' | 'Preset';
 }
 
 export interface MenuDefinition {
@@ -13,7 +13,7 @@ export interface MenuDefinition {
 
 export const MENUS: readonly MenuDefinition[] = [
   {
-    label: 'Operación',
+    label: 'Operaci?n',
     items: [
       { label: 'Nuevo Paciente / Estudio', actionId: 'new-study' },
       { label: 'Buscar Paciente', actionId: 'search' },
@@ -23,32 +23,38 @@ export const MENUS: readonly MenuDefinition[] = [
     ],
   },
   {
-    label: 'Operación de Imagen',
+    label: 'Operaci?n de Imagen',
     items: [
-      { label: 'Cuadrícula', actionId: 'tile-grid' },
-      { label: 'Reproducir Presentación', actionId: 'slideshow' },
+      { label: 'Cuadr?cula', actionId: 'tile-grid' },
+      { label: 'Reproducir Presentaci?n', actionId: 'slideshow' },
       { label: 'Editar Imagen', actionId: 'edit-image' },
       { label: 'Eliminar Imagen', actionId: 'delete-selected' },
       { label: 'Importar', actionId: 'import' },
       { label: 'Exportar', actionId: 'export' },
       { label: 'Pretratamiento', actionId: 'pretreatment' },
       { label: 'Filtros Preestablecidos', actionId: 'filter-presets' },
+      { label: 'Original', actionId: 'preset:Original', section: 'Preset' },
+      { label: 'Endo Alto Contraste', actionId: 'preset:Endodoncia Alto Contraste', section: 'Preset' },
+      { label: 'Detalle ?seo Perio', actionId: 'preset:Detalle ?seo Periodontal', section: 'Preset' },
+      { label: 'Dentina / Caries', actionId: 'preset:Dentina / Caries', section: 'Preset' },
+      { label: 'Invertir', actionId: 'preset:Negativo', section: 'Preset' },
+      { label: 'Enfocar', actionId: 'preset:Nitidez', section: 'Preset' },
     ],
   },
   {
     label: 'Fuente de Imagen',
     items: [
       { label: 'Sensor de Rayos X Intraoral', actionId: 'capture-sensor' },
-      { label: 'Cámara de Video', actionId: 'capture-camera' },
+      { label: 'C?mara de Video', actionId: 'capture-camera' },
       { label: 'SCAN', actionId: 'capture-scan' },
-      { label: 'Panorámica', actionId: 'capture-panorama' },
+      { label: 'Panor?mica', actionId: 'capture-panorama' },
     ],
   },
   {
     label: 'Ver',
     items: [
-      { label: 'Mostrar/Ocultar Árbol Izquierdo', actionId: 'toggle-left' },
-      { label: 'Mostrar/Ocultar Información de Imagen', actionId: 'toggle-right' },
+      { label: 'Mostrar/Ocultar ?rbol Izquierdo', actionId: 'toggle-left' },
+      { label: 'Mostrar/Ocultar Info de Imagen', actionId: 'toggle-right' },
       { label: 'Mostrar/Ocultar Odontograma', actionId: 'toggle-odontogram' },
       { label: 'Restablecer Vista', actionId: 'reset-view' },
     ],
@@ -56,15 +62,15 @@ export const MENUS: readonly MenuDefinition[] = [
   {
     label: 'Herramientas',
     items: [
-      { label: 'Calibración', actionId: 'options-calibration', section: 'Opciones' },
-      { label: 'Notación Predeterminada', actionId: 'options-notation', section: 'Opciones' },
+      { label: 'Calibraci?n', actionId: 'options-calibration', section: 'Opciones' },
+      { label: 'Notaci?n Predeterminada', actionId: 'options-notation', section: 'Opciones' },
       { label: 'Tema', actionId: 'options-theme', section: 'Opciones' },
     ],
   },
   {
     label: 'Ayuda',
     items: [
-      { label: 'Atajos e Información', actionId: 'help-shortcuts' },
+      { label: 'Atajos e Informaci?n', actionId: 'help-shortcuts' },
       { label: 'Acerca de DS Viewer', actionId: 'help-about' },
     ],
   },

@@ -24,6 +24,8 @@
 | 11 | Recycle Bin, Sync & Storage Card, and Soft-Delete Integration | 9 | `[██████████] 100%` | done | gate passed |
 | 12 | Resizable Cockpit Panels, Protected Viewport & PWA Icon | 9 | `[██████████] 100%` | done | gate passed |
 | 13 | Spanish Clinical Cockpit, Compact Odontogram & Clinical Timestamps | 9 | `[██████████] 100%` | done | gate passed |
+| 14 | Label Compaction & Preferences Persistence | 10 | `[??????????] 100%` | done | gate passed |
+| 15 | Odontogram Spacing, Menu Checkmarks & Viewport Selection Bar | 5 | `[??????????] 100%` | done | gate passed |
 
 Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all pass in `web/`, plus `0` references to `SUPABASE_SERVICE_ROLE_KEY` and `0` `.from('patients')` writes in `web/src/**`.
 
@@ -222,3 +224,16 @@ Gate per phase: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` all 
 | 13.7 | Spanish sensor capture, editor and canvas: capture status labels/prompts, sensitivity, USB debug panel, SCAN/Panorama and video camera modals, editor toolbar, floating cards, filters, diagnosis stamps, ruler measurements, canvas text input and calibration dialog | `web/src/components/cockpit/SensorCapturePanel.tsx`, `web/src/components/cockpit/sensorCaptureState.ts`, `web/src/components/cockpit/ScanPanoramaModal.tsx`, `web/src/components/cockpit/VideoCameraModal.tsx`, `web/src/components/cockpit/EditorDrawer.tsx`, `web/src/components/editor/XrayCanvas.tsx`, `web/src/components/editor/CalibrationDialog.tsx` | — | `sensorCaptureState.test.ts`, `StudyGrid.test.ts`, `imageFilters.test.ts`: Spanish labels asserted | [x] |
 | 13.8 | Spanish routes and app shell: `<html lang="es">`, metadata description `Visor clínico de radiografías dentales`, sign-in offline shell, patient/study/sensor-test routes, authenticated and local cockpit shells, standalone `StudyList` with clinical timestamps, Spanish service-worker update prompt | `web/src/app/layout.tsx`, `web/src/app/sign-in/[[...rest]]/page.tsx`, `web/src/app/patients/[patientNo]/page.tsx`, `web/src/app/studies/[studyId]/page.tsx`, `web/src/app/sensor-test/page.tsx`, `web/src/components/cockpit/AuthenticatedCockpit.tsx`, `web/src/components/cockpit/LocalCockpit.tsx`, `web/src/components/studies/StudyList.tsx`, `web/src/components/ServiceWorkerRegistrar.tsx` | — | `pages.test.ts`, `pwa.test.ts`: Spanish shell copy and formatter usage asserted | [x] |
 | 13.9 | Verification gate: `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass; `0` `SUPABASE_SERVICE_ROLE_KEY` refs; `0` `.from('patients')` writes; `+ Crear Paciente / Estudio`, `formatClinicalDateTime` and `radiografías` present in source | `web/` all files | — | All three commands exit 0; grep audits return zero | [x] |
+
+
+### Phase 15 ? Odontogram Spacing, Menu Checkmarks & Viewport Selection Bar
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 15.1 | Fix `DENTICI?N` mojibake to UTF-8 `DENTICI?N`; clean visible mojibake in cockpit labels/menus | `web/src/components/cockpit/OdontogramBar.tsx`, `web/src/components/teeth/Odontogram.tsx`, cockpit menu strings | ? | source asserts `DENTICI?N` present and no `Dentici?n` | [x] |
+| 15.2 | True edge-to-edge uniform tooth separation (same gap as molars) for permanent + primary arches; preserve midline gap | `web/src/components/cockpit/odontogramAnatomy.ts` | ? | anatomy test asserts equal edge gap 2.5 units and midline gap 7 units for both arches | [x] |
+| 15.3 | Active checkmarks (`?`) in dropdown menus with fixed-width leading column | `web/src/components/cockpit/MenuBar.tsx`, `MenuBar.commands.ts`, `Cockpit.tsx` | ? | menu renders `activeActionIds`, `aria-checked`, fixed `w-4` check column; presets listed under Operaci?n de Imagen | [x] |
+| 15.4 | Viewport selection bar: top-left select-all/deselect-all + top-right `{N} seleccionada(s)` counter (compact, only when study has images) | `web/src/components/cockpit/StudyViewport.tsx` | ? | source asserts select-all label, deselect-all, singular/plural counter, `aria-live` | [x] |
+| 15.5 | Verification gate | tests + docs | no `SUPABASE_SERVICE_ROLE_KEY`; no `.from('patients')` writes | `npm.cmd test`, `npx.cmd tsc --noEmit`, `npm.cmd run build` pass | [x] |
+
+Gate evidence: `npm.cmd test` pass (web suite), `npx.cmd tsc --noEmit` pass, `npm.cmd run build` pass. `SUPABASE_SERVICE_ROLE_KEY` refs in `web/src`: 0. `.from('patients')` writes in `web/src`: 0 (test-only negative assertion remains).

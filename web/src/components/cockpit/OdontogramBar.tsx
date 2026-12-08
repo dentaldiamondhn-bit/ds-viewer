@@ -385,7 +385,7 @@ export default function OdontogramBar({
 
         <fieldset className={ODONTOGRAM_DENTITION_CLASSES}>
           <legend className="mb-1 whitespace-nowrap text-[0.6rem] font-semibold uppercase tracking-wide text-clinical-muted">
-            Dentici?n
+            DENTICIÓN
           </legend>
           <div className="flex flex-row gap-2 xl:flex-col xl:gap-1">
             {DENTITIONS.map(value => (

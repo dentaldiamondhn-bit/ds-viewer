@@ -59,6 +59,9 @@ import SyncStorageCard from './SyncStorageCard.tsx';
 import RecycleBinView from './RecycleBinView.tsx';
 import Splitter from './Splitter.tsx';
 import { statusMessageFor, toolbarActions, type CockpitMode } from './Toolbar.actions.ts';
+import { applyClinicalPreset, findClinicalPreset } from '../../lib/ds-viewer/clinicalPresets.ts';
+import { saveImageAnnotations } from '../../lib/ds-viewer/localFixtures.ts';
+import { queueAnnotationSave } from '../../lib/ds-viewer/syncAnnotations.ts';
 import {
   PREFERENCES_DEBOUNCE_MS,
   createPreferencesSaver,
@@ -100,13 +103,12 @@ export default function Cockpit({
   preferencesClient = null,
   preferencesUserId = null,
 }: CockpitProps) {
-  const initialPrefs = initialPreferences ?? readStoredPreferences();
   const [selectedStudyId, setSelectedStudyId] = useState<string | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [selectedImageIds, setSelectedImageIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
-  const [notation, setNotation] = useState<ToothNotation>(initialPrefs.viewSettings.notation);
-  const [dentition, setDentition] = useState<Dentition>(initialPrefs.viewSettings.dentition);
+  const [notation, setNotation] = useState<ToothNotation>('fdi');
+  const [dentition, setDentition] = useState<Dentition>('permanent');
   const [toothOverrides, setToothOverrides] = useState<Record<string, string>>({});
   const [annotationOverrides, setAnnotationOverrides] = useState<Record<string, ImageAnnotations>>({});
   const [commentOverrides, setCommentOverrides] = useState<Record<string, string>>({});
@@ -116,12 +118,12 @@ export default function Cockpit({
   const [captureOpen, setCaptureOpen] = useState(false);
   const [slideshow, setSlideshow] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
-  const [leftVisible, setLeftVisible] = useState(initialPrefs.viewSettings.leftVisible);
-  const [rightVisible, setRightVisible] = useState(initialPrefs.viewSettings.rightVisible);
-  const [odontogramVisible, setOdontogramVisible] = useState(initialPrefs.viewSettings.odontogramVisible);
-  const [reverseOrder, setReverseOrder] = useState(initialPrefs.viewSettings.reverseOrder);
-  const [tiled, setTiled] = useState(initialPrefs.viewSettings.tiled);
-  const [imageInspectorCollapsed, setImageInspectorCollapsed] = useState(initialPrefs.viewSettings.imageInspectorCollapsed);
+  const [leftVisible, setLeftVisible] = useState(true);
+  const [rightVisible, setRightVisible] = useState(true);
+  const [odontogramVisible, setOdontogramVisible] = useState(true);
+  const [reverseOrder, setReverseOrder] = useState(false);
+  const [tiled, setTiled] = useState(false);
+  const [imageInspectorCollapsed, setImageInspectorCollapsed] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [newStudyOpen, setNewStudyOpen] = useState(false);
   const [editStudyOpen, setEditStudyOpen] = useState(false);
@@ -138,8 +140,9 @@ export default function Cockpit({
 
   // Panel sizes restore after mount to avoid an SSR/client hydration mismatch,
   // then persist under a versioned key and mirror to Supabase.
-  const [panelSizes, setPanelSizes] = useState<PanelSizes>(initialPrefs.panelSizes);
+  const [panelSizes, setPanelSizes] = useState<PanelSizes>(DEFAULT_PANEL_SIZES);
   const skipFirstSave = useRef(true);
+  const hydratedPrefsRef = useRef(false);
   const prefsSaverRef = useRef(createPreferencesSaver(preferencesClient, preferencesUserId));
 
   useEffect(() => {
@@ -147,19 +150,23 @@ export default function Cockpit({
   }, [preferencesClient, preferencesUserId]);
 
   useEffect(() => {
-    setPanelSizes(initialPrefs.panelSizes);
-    setNotation(initialPrefs.viewSettings.notation);
-    setDentition(initialPrefs.viewSettings.dentition);
-    setReverseOrder(initialPrefs.viewSettings.reverseOrder);
-    setLeftVisible(initialPrefs.viewSettings.leftVisible);
-    setRightVisible(initialPrefs.viewSettings.rightVisible);
-    setOdontogramVisible(initialPrefs.viewSettings.odontogramVisible);
-    setTiled(initialPrefs.viewSettings.tiled);
-    setImageInspectorCollapsed(initialPrefs.viewSettings.imageInspectorCollapsed);
-    applyTheme(initialPrefs.viewSettings.theme);
+    const prefs = initialPreferences ?? readStoredPreferences();
+    skipFirstSave.current = true;
+    setPanelSizes(prefs.panelSizes);
+    setNotation(prefs.viewSettings.notation);
+    setDentition(prefs.viewSettings.dentition);
+    setReverseOrder(prefs.viewSettings.reverseOrder);
+    setLeftVisible(prefs.viewSettings.leftVisible);
+    setRightVisible(prefs.viewSettings.rightVisible);
+    setOdontogramVisible(prefs.viewSettings.odontogramVisible);
+    setTiled(prefs.viewSettings.tiled);
+    setImageInspectorCollapsed(prefs.viewSettings.imageInspectorCollapsed);
+    applyTheme(prefs.viewSettings.theme);
+    hydratedPrefsRef.current = true;
   }, [initialPreferences]);
 
   useEffect(() => {
+    if (!hydratedPrefsRef.current) return;
     if (skipFirstSave.current) {
       skipFirstSave.current = false;
       return;
@@ -183,6 +190,7 @@ export default function Cockpit({
 
   useEffect(() => {
     const onTheme = () => {
+      if (!hydratedPrefsRef.current) return;
       const theme = (typeof window !== 'undefined' && window.localStorage.getItem('ds-viewer-theme') === 'light') ? 'light' : 'dark';
       const prefs: UserPreferences = {
         viewSettings: { theme, reverseOrder, notation, dentition, imageInspectorCollapsed, leftVisible, rightVisible, odontogramVisible, tiled },
@@ -288,6 +296,24 @@ export default function Cockpit({
   }, [previewUrl]);
 
   function handleAction(id: string) {
+    if (id.startsWith('preset:')) {
+      const presetName = id.slice('preset:'.length);
+      const preset = findClinicalPreset(presetName);
+      if (!activeImage || !preset) {
+        setStatusMessage(activeImage ? `Preestablecido no encontrado: ${presetName}.` : 'Seleccione una imagen primero.');
+        return;
+      }
+      void (async () => {
+        const next = applyClinicalPreset(activeImage.annotations, preset);
+        setAnnotationOverrides(current => ({ ...current, [activeImage.imageId]: next }));
+        const db = await import('../../lib/ds-viewer/db.ts').then(m => m.openViewerDb());
+        if (mode === 'local') await saveImageAnnotations(db, activeImage.imageId, next);
+        else await queueAnnotationSave(db, activeImage.imageId, next);
+        setStatusMessage(`Filtro preestablecido ?${preset.name}? aplicado.`);
+        onRefresh();
+      })().catch((cause) => setStatusMessage(`No se pudo aplicar el preestablecido ? ${cause instanceof Error ? cause.message : 'error desconocido'}.`));
+      return;
+    }
     const action = toolbarActions(mode, activeImage !== null).find(item => item.id === id);
     if (id === 'search') return;
     if (id === 'refresh') {
@@ -640,6 +666,14 @@ export default function Cockpit({
           mode={mode}
           hasImage={activeImage !== null}
           onAction={handleAction}
+          activeActionIds={new Set<string>([
+            ...(leftVisible ? ['toggle-left'] : []),
+            ...(rightVisible ? ['toggle-right'] : []),
+            ...(odontogramVisible ? ['toggle-odontogram'] : []),
+            ...(reverseOrder ? ['flip-order'] : []),
+            ...(tiled ? ['tile-grid'] : []),
+            ...(activeImage?.annotations.presets?.length ? [`preset:${activeImage.annotations.presets[activeImage.annotations.presets.length - 1]!.name}`] : []),
+          ])}
         />
 
         <Toolbar

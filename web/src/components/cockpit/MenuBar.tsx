@@ -9,10 +9,11 @@ export interface MenuBarProps {
   mode: CockpitMode;
   hasImage: boolean;
   onAction: (id: string) => void;
+  activeActionIds?: ReadonlySet<string>;
 }
 
 /** Hand-rolled accessible application menus; no new UI dependencies. */
-export default function MenuBar({ mode, hasImage, onAction }: MenuBarProps) {
+export default function MenuBar({ mode, hasImage, onAction, activeActionIds }: MenuBarProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const baseId = useId();
@@ -72,6 +73,7 @@ export default function MenuBar({ mode, hasImage, onAction }: MenuBarProps) {
                     && (itemIndex === 0 || menu.items[itemIndex - 1]?.section !== item.section),
                   );
 
+                  const checked = activeActionIds?.has(item.actionId) === true;
                   return (
                     <Fragment key={item.actionId}>
                       {showSection && (
@@ -85,6 +87,7 @@ export default function MenuBar({ mode, hasImage, onAction }: MenuBarProps) {
                       <button
                         type="button"
                         role="menuitem"
+                        aria-checked={checked ? true : undefined}
                         title={command?.title ?? item.label}
                         aria-disabled={unavailable ? true : undefined}
                         onClick={() => {
@@ -95,7 +98,12 @@ export default function MenuBar({ mode, hasImage, onAction }: MenuBarProps) {
                           unavailable ? 'opacity-70' : ''
                         }`}
                       >
-                        <span>{item.label}</span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="inline-flex w-4 shrink-0 justify-center text-clinical-accent" aria-hidden="true">
+                            {checked ? '?' : ''}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
                         {status && <span className="ds-floating-label shrink-0">No disponible</span>}
                       </button>
                     </Fragment>

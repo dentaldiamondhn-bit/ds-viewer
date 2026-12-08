@@ -41,13 +41,32 @@ export default function AuthenticatedCockpit() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [studies, setStudies] = useState<ClinicStudy[]>([]);
   const [images, setImages] = useState<ClinicImage[]>([]);
-  const [preferences, setPreferences] = useState<UserPreferences>(readStoredPreferences());
+  const [preferences, setPreferences] = useState<UserPreferences>(() => ({
+    viewSettings: {
+      theme: 'dark',
+      reverseOrder: false,
+      notation: 'fdi',
+      dentition: 'permanent',
+      imageInspectorCollapsed: false,
+      leftVisible: true,
+      rightVisible: true,
+      odontogramVisible: true,
+      tiled: false,
+    },
+    panelSizes: { left: 272, right: 300 },
+  }));
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const supabase = createDentalClient();
 
   useEffect(() => {
     let cancelled = false;
+    setPreferences(readStoredPreferences());
     void loadUserPreferences(supabase, userId).then((prefs) => {
-      if (!cancelled) setPreferences(prefs);
+      if (cancelled) return;
+      setPreferences(prefs);
+      setPrefsLoaded(true);
+    }).catch(() => {
+      if (!cancelled) setPrefsLoaded(true);
     });
     return () => { cancelled = true; };
   }, [userId]);
