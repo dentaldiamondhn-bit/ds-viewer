@@ -40,27 +40,44 @@ function compareGroups(a: PatientGroup, b: PatientGroup): number {
   );
 }
 
-/** Group by legacy patient id; pinned groups and studies float to the top. */
+/**
+ * Build a canonical patient key from study fields.
+ * Normalizes across legacyPatientId, patientNo, and patientName so studies
+ * belonging to the same person merge into one Historial Reciente entry.
+ */
+function canonicalPatientKey(study: ClinicStudy): string {
+  // Prefer legacyPatientId if valid (>0), else fall back to patientNo, else normalized name
+  if (study.legacyPatientId > 0) return `legacy-${study.legacyPatientId}`;
+  if (study.patientNo && study.patientNo.trim()) return `no-${study.patientNo.trim().toLowerCase()}`;
+  const name = (study.patientName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (name) return `name-${name}`;
+  return `unknown-${study.studyId}`;
+}
+
+/** Group by canonical patient key; pinned groups and studies float to the top. */
 export function buildPatientTree(
   studies: readonly ClinicStudy[],
   fixtureStudyIds: readonly string[],
   reverseOrder = false,
 ): PatientGroup[] {
   const pinned = new Set(fixtureStudyIds);
-  const groups = new Map<number, PatientGroup>();
+  const groups = new Map<string, PatientGroup>();
 
   for (const study of studies) {
-    let group = groups.get(study.legacyPatientId);
+    const key = canonicalPatientKey(study);
+    let group = groups.get(key);
     if (!group) {
+      // Use the first study's legacyPatientId as the group's representative ID
+      const repLegacyId = study.legacyPatientId > 0 ? study.legacyPatientId : 0;
       group = {
-        key: `legacy-${study.legacyPatientId}`,
-        legacyPatientId: study.legacyPatientId,
-        label: study.patientName || study.patientNo || `Patient ${study.legacyPatientId}`,
+        key,
+        legacyPatientId: repLegacyId,
+        label: study.patientName || study.patientNo || `Patient ${study.legacyPatientId || study.studyId}`,
         patientNo: study.patientNo,
         studies: [],
         fixtureCount: 0,
       };
-      groups.set(study.legacyPatientId, group);
+      groups.set(key, group);
     }
     group.studies.push(study);
     if (pinned.has(study.studyId)) group.fixtureCount += 1;

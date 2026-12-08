@@ -204,6 +204,10 @@ export async function pullMetadata(
     }
   }
 
+  // Sets of remote IDs currently present on Supabase for fast membership checks.
+  const remoteStudyIds = new Set(studyRows.map(r => r.id).filter((id): id is string => typeof id === 'string'));
+  const remoteImageIds = new Set(imageRows.map(r => r.id).filter((id): id is string => typeof id === 'string'));
+
   // Pending annotations and metadata patches are the offline source of truth.
   // The queue itself stays intact for the later flush.
   const pending = await db.pendingSync.toArray();
@@ -263,6 +267,27 @@ export async function pullMetadata(
     }
   }
 
+  // Prune local studies that have a remoteId but are no longer on Supabase.
+  // Only prune if they have NO pending local mutations (pendingSync !== true)
+  // and are not protected local captures' parent studies.
+  const protectedStudyIds = new Set(protectedLocals.map(img => img.studyId));
+  for (const localStudy of existingStudies) {
+    const hasRemoteId = Boolean(localStudy.remoteId);
+    const isGoneFromRemote = hasRemoteId && !remoteStudyIds.has(localStudy.remoteId!);
+    const hasPendingSync = localStudy.pendingSync === true;
+    const isProtectedParent = protectedStudyIds.has(localStudy.studyId);
+
+    if (isGoneFromRemote && !hasPendingSync && !isProtectedParent) {
+      // This study was deleted on Supabase and has no local pending changes — drop it.
+      // Do NOT add to mergedStudies; it will be removed by the clear+bulkPut swap.
+    } else if (!mergedStudyIds.has(localStudy.studyId)) {
+      // Keep local studies that don't match remote but aren't gone-from-remote
+      // (e.g., brand-new unsynced studies with no remoteId yet).
+      mergedStudies.push(localStudy);
+      mergedStudyIds.add(localStudy.studyId);
+    }
+  }
+
   const studyIdByRemote = new Map<string, string>();
   for (const study of mergedStudies) {
     if (study.remoteId) studyIdByRemote.set(study.remoteId, study.studyId);
@@ -301,6 +326,25 @@ export async function pullMetadata(
   const mergedImageIds = new Set(mergedImages.map(image => image.imageId));
   for (const local of protectedLocals) {
     if (!mergedImageIds.has(local.imageId)) mergedImages.push(local);
+  }
+  // Refresh mergedImageIds after adding protected locals.
+  for (const img of mergedImages) mergedImageIds.add(img.imageId);
+
+  // Prune local images that are no longer on Supabase.
+  // Only keep images that:
+  // 1. Match a server image (already in mergedImages via merge loop), OR
+  // 2. Are protected local captures (already added), OR
+  // 3. Have pending local mutations (in latestByImage)
+  // Everything else (stale local images with no pending changes) is dropped.
+  for (const localImage of existingImages) {
+    if (mergedImageIds.has(localImage.imageId)) continue; // Already kept
+    const hasPendingSync = latestByImage.has(localImage.imageId);
+    const isProtected = isProtectedLocalCapture(localImage);
+    if (hasPendingSync || isProtected) {
+      mergedImages.push(localImage);
+      mergedImageIds.add(localImage.imageId);
+    }
+    // Else: drop stale local image (no remote match, no pending sync, not protected)
   }
 
   const withPendingOverlay = mergedImages.map((image) => {
