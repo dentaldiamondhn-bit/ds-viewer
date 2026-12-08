@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
@@ -1797,3 +1798,757 @@ def test_dedupe_cli_prints_human_readable_counts(monkeypatch, capsys):
     assert "image_deletes=1,761" in out or "image_deletes=1761" in out
     assert "dental_studies=350" in out
     assert "dental_images=2,245" in out or "dental_images=2245" in out
+
+
+# ---------------------------------------------------------------------------
+# Task 6: run_reconcile + scripts/reconcile_recent_captures.py
+# ---------------------------------------------------------------------------
+
+RECONCILE_SUMMARY_KEYS = {
+    "studies_to_insert",
+    "images_to_insert",
+    "uploads_needed",
+    "objects_uploaded",
+    "objects_already_present",
+    "skipped_deleted_images",
+    "skipped_deleted_studies",
+    "post_counts",
+}
+
+
+def _reconcile_patient(patient_id: int = 249, *, pdeleted: int = 0) -> dict:
+    return {
+        "PatientID": patient_id,
+        "PatientNo": f"P-{patient_id}",
+        "FirstName": "Ana",
+        "LastName": "Reyes",
+        "PDeleted": pdeleted,
+    }
+
+
+def _reconcile_study(study_id: int = 359, patient_id: int = 249, *, sdeleted: int = 0) -> dict:
+    return {
+        "StudyID": study_id,
+        "PatientID": patient_id,
+        "StudyDate": "2026-12-04 14:00:00",
+        "SAlignment": 0,
+        "SDescription": "desc",
+        "SComments": "",
+        "SDeleted": sdeleted,
+    }
+
+
+def _reconcile_image(
+    image_id: int = 2953,
+    patient_id: int = 249,
+    study_id: int = 359,
+    *,
+    ideleted: int = 0,
+    sdeleted: int = 0,
+    pdeleted: int = 0,
+) -> dict:
+    return {
+        "ImageID": image_id,
+        "StudyID": study_id,
+        "PatientID": patient_id,
+        "AcquireMode": 1,
+        "IArrayPos": 0,
+        "TLocation": "",
+        "IComments": None,
+        "ImageDate": "2026-12-04 14:43:44",
+        "IModifyDate": None,
+        "IDeleted": ideleted,
+        "SDeleted": sdeleted,
+        "PDeleted": pdeleted,
+    }
+
+
+def _make_reconcile_db(
+    db_path: Path,
+    *,
+    patients: list[dict] | None = None,
+    studies: list[dict] | None = None,
+    images: list[dict] | None = None,
+) -> Path:
+    """Tmp HData.db with the live schema `read_live_rows` needs; closed before reads."""
+    patients = [_reconcile_patient()] if patients is None else patients
+    studies = [_reconcile_study()] if studies is None else studies
+    images = [] if images is None else images
+
+    connection = sqlite3.connect(db_path)
+    try:
+        connection.execute(
+            "CREATE TABLE Patient ("
+            "PatientID INTEGER PRIMARY KEY, PatientNo TEXT, FirstName TEXT, LastName TEXT, "
+            "PDeleted INTEGER NOT NULL DEFAULT 0)"
+        )
+        connection.execute(
+            "CREATE TABLE Study ("
+            "StudyID INTEGER PRIMARY KEY, PatientID INTEGER NOT NULL, StudyDate TEXT, "
+            "SAlignment INTEGER, SDescription TEXT, SComments TEXT, SDeleted INTEGER NOT NULL DEFAULT 0)"
+        )
+        connection.execute(
+            "CREATE TABLE Image ("
+            "ImageID INTEGER PRIMARY KEY, StudyID INTEGER NOT NULL, PatientID INTEGER NOT NULL, "
+            "AcquireMode INTEGER, IArrayPos INTEGER, TLocation TEXT, IComments TEXT, "
+            "ImageDate TEXT, IModifyDate TEXT, IDeleted INTEGER NOT NULL DEFAULT 0)"
+        )
+        connection.executemany(
+            "INSERT INTO Patient (PatientID, PatientNo, FirstName, LastName, PDeleted) "
+            "VALUES (:PatientID, :PatientNo, :FirstName, :LastName, :PDeleted)",
+            patients,
+        )
+        connection.executemany(
+            "INSERT INTO Study (StudyID, PatientID, StudyDate, SAlignment, SDescription, SComments, SDeleted) "
+            "VALUES (:StudyID, :PatientID, :StudyDate, :SAlignment, :SDescription, :SComments, :SDeleted)",
+            studies,
+        )
+        connection.executemany(
+            "INSERT INTO Image (ImageID, StudyID, PatientID, AcquireMode, IArrayPos, TLocation, "
+            "IComments, ImageDate, IModifyDate, IDeleted) "
+            "VALUES (:ImageID, :StudyID, :PatientID, :AcquireMode, :IArrayPos, :TLocation, "
+            ":IComments, :ImageDate, :IModifyDate, :IDeleted)",
+            images,
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    return db_path
+
+
+def _image_object_path(patient_id: int, study_id: int, image_id: int) -> str:
+    file_name = f"{patient_id}-{study_id}-{image_id}.jpg"
+    return f"{patient_id}/{study_id}/{file_name}"
+
+
+def _make_image_file(
+    images_root: Path,
+    patient_id: int = 249,
+    study_id: int = 359,
+    image_id: int = 2953,
+    payload: bytes = b"jpeg-bytes",
+) -> Path:
+    file_name = f"{patient_id}-{study_id}-{image_id}.jpg"
+    local_path = images_root / str(patient_id) / str(study_id) / file_name
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    local_path.write_bytes(payload)
+    return local_path
+
+
+def _reconcile_responder(
+    remote_studies: list[dict],
+    remote_images: list[dict],
+    *,
+    object_size: int | None = None,
+    object_present: bool = True,
+):
+    def responder(request):
+        method = request.method
+        path = parsed_url(request).path
+        if method == "GET":
+            if path == "/rest/v1/dental_studies":
+                return Response(json.dumps(remote_studies).encode("utf-8"))
+            if path == "/rest/v1/dental_images":
+                return Response(json.dumps(remote_images).encode("utf-8"))
+            return Response(b"[]")
+        if method == "HEAD":
+            if not object_present:
+                return Response(b"", status=404, headers={})
+            headers = {} if object_size is None else {"Content-Length": str(object_size)}
+            return Response(b"", headers=headers)
+        if method == "POST":
+            if path == "/rest/v1/dental_studies":
+                body = json.loads(request.data.decode("utf-8")) if request.data else []
+                response_rows = [
+                    {**row, "id": _uuid_n(100 + index)} for index, row in enumerate(body)
+                ]
+                return Response(json.dumps(response_rows).encode("utf-8"))
+            return Response(b"", status=201)
+        return Response(b"")
+
+    return responder
+
+
+def _reconcile_remote_study(legacy_patient_id="249", legacy_study_id="359", id=None) -> dict:
+    return {
+        "id": id or _uuid_n(1),
+        "legacy_patient_id": legacy_patient_id,
+        "legacy_study_id": legacy_study_id,
+        "is_deleted": False,
+    }
+
+
+def _reconcile_remote_image(legacy_image_id="2953", *, image_path="249/359/249-359-2953.jpg") -> dict:
+    return {
+        "id": _uuid_n(3),
+        "legacy_image_id": legacy_image_id,
+        "image_path": image_path,
+        "is_deleted": False,
+    }
+
+
+def test_reconcile_dry_run_issues_no_mutations_and_uploads_nothing(tmp_path, monkeypatch):
+    db_path = _make_reconcile_db(
+        tmp_path / "HData.db",
+        images=[_reconcile_image()],
+    )
+    images_root = tmp_path / "Images"
+    _make_image_file(images_root)
+    client, attempts = make_client(monkeypatch, _reconcile_responder([], []))
+
+    summary = admin.run_reconcile(
+        client,
+        apply=False,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="https://example.invalid",
+    )
+
+    assert set(summary) == RECONCILE_SUMMARY_KEYS
+    assert attempts, "expected reads"
+    assert {request.method for request in attempts} <= {"GET", "HEAD"}
+    uploads = [
+        request
+        for request in attempts
+        if request.method == "POST" or request.method in {"PATCH", "DELETE", "PUT"}
+    ]
+    assert uploads == []
+    assert _files_under(tmp_path / "backups") == []
+    assert not any("backup" in entry.name.lower() for entry in tmp_path.rglob("*") if entry.is_file())
+
+
+def test_reconcile_never_requests_patients(tmp_path, monkeypatch):
+    db_path = _make_reconcile_db(tmp_path / "HData.db", images=[_reconcile_image()])
+    images_root = tmp_path / "Images"
+    _make_image_file(images_root)
+    client, attempts = make_client(monkeypatch, _reconcile_responder([], []))
+
+    admin.run_reconcile(
+        client,
+        apply=False,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="",
+    )
+    dry_run_attempts = list(attempts)
+    attempts.clear()
+    admin.run_reconcile(
+        client,
+        apply=True,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="",
+    )
+
+    all_attempts = dry_run_attempts + list(attempts)
+    assert all_attempts
+    for request in all_attempts:
+        assert "/rest/v1/patients" not in request.full_url
+
+
+def test_reconcile_skips_locally_deleted_images(tmp_path):
+    active = _reconcile_image(2953)
+    deleted = _reconcile_image(2954, ideleted=1)
+    plan = admin.build_reconcile_plan(
+        [_reconcile_patient()],
+        [_reconcile_study()],
+        [active, deleted],
+        [],
+        [],
+        images_root=tmp_path,
+    )
+
+    assert len(plan.image_jobs) == 1
+    assert plan.skipped_deleted_images == 1
+    remaining = plan.image_jobs[0][0]
+    assert int(remaining["ImageID"]) == 2953
+
+
+def test_reconcile_inserts_only_missing_studies(tmp_path):
+    patient = _reconcile_patient(249)
+    studies = [_reconcile_study(359, 249), _reconcile_study(360, 249)]
+    remote_studies = [_reconcile_remote_study("249", "359")]
+
+    plan = admin.build_reconcile_plan(
+        [patient],
+        studies,
+        [],
+        remote_studies,
+        [],
+        images_root=tmp_path,
+    )
+
+    assert len(plan.study_rows) == 1
+    assert plan.study_rows[0]["legacy_patient_id"] == "249"
+    assert plan.study_rows[0]["legacy_study_id"] == "360"
+
+
+def test_reconcile_links_image_study_id_from_upserted_study(tmp_path, monkeypatch):
+    db_path = _make_reconcile_db(
+        tmp_path / "HData.db",
+        patients=[_reconcile_patient(249)],
+        studies=[_reconcile_study(359, 249)],
+        images=[_reconcile_image(2953, 249, 359)],
+    )
+    images_root = tmp_path / "Images"
+    image_file = _make_image_file(images_root, 249, 359, 2953, payload=b"x" * 12)
+    client, attempts = make_client(monkeypatch, _reconcile_responder([], [], object_present=True, object_size=12))
+
+    def fake_upsert_studies(rows):
+        assert len(rows) == 1
+        assert rows[0]["legacy_patient_id"] == "249"
+        assert rows[0]["legacy_study_id"] == "359"
+        return {("249", "359"): "uuid-359"}
+
+    monkeypatch.setattr(client, "upsert_studies", fake_upsert_studies)
+
+    summary = admin.run_reconcile(
+        client,
+        apply=True,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="",
+    )
+
+    assert summary["studies_to_insert"] == 1
+    image_posts = [
+        request
+        for request in attempts
+        if request.method == "POST" and parsed_url(request).path == "/rest/v1/dental_images"
+    ]
+    assert len(image_posts) == 1
+    image_rows = json.loads(image_posts[0].data.decode("utf-8"))
+    assert len(image_rows) == 1
+    assert image_rows[0]["study_id"] == "uuid-359"
+    assert image_rows[0]["file_size"] == image_file.stat().st_size
+    assert image_rows[0]["image_path"] == _image_object_path(249, 359, 2953)
+
+
+def test_reconcile_skips_upload_when_object_present_with_matching_size(tmp_path, monkeypatch):
+    payload = b"matching-size"
+    db_path = _make_reconcile_db(tmp_path / "HData.db", images=[_reconcile_image()])
+    images_root = tmp_path / "Images"
+    _make_image_file(images_root, payload=payload)
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder(
+            [_reconcile_remote_study()],
+            [],
+            object_present=True,
+            object_size=len(payload),
+        ),
+    )
+
+    summary = admin.run_reconcile(
+        client,
+        apply=True,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="",
+    )
+
+    storage_posts = [
+        request
+        for request in attempts
+        if request.method == "POST" and parsed_url(request).path.startswith("/storage/")
+    ]
+    assert storage_posts == []
+    assert summary["objects_already_present"] == 1
+    assert summary["objects_uploaded"] == 0
+    assert summary["uploads_needed"] == 0
+
+
+def test_reconcile_uploads_when_object_missing(tmp_path, monkeypatch):
+    payload = b"fresh jpeg payload"
+    db_path = _make_reconcile_db(
+        tmp_path / "HData.db",
+        patients=[_reconcile_patient(249)],
+        studies=[_reconcile_study(359, 249)],
+        images=[_reconcile_image(2953, 249, 359)],
+    )
+    images_root = tmp_path / "Images"
+    _make_image_file(images_root, 249, 359, 2953, payload=payload)
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder([_reconcile_remote_study()], [], object_present=False),
+    )
+
+    summary = admin.run_reconcile(
+        client,
+        apply=True,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="",
+    )
+
+    storage_posts = [
+        request
+        for request in attempts
+        if request.method == "POST" and parsed_url(request).path.startswith("/storage/")
+    ]
+    assert len(storage_posts) == 1
+    expected_path = _image_object_path(249, 359, 2953)
+    assert parsed_url(storage_posts[0]).path == f"/storage/v1/object/diamond_xrays/{expected_path}"
+    assert storage_posts[0].data == payload
+    header_names = {name.lower(): value for name, value in storage_posts[0].header_items()}
+    assert header_names.get("content-type") == "image/jpeg"
+    assert summary["objects_uploaded"] == 1
+    assert summary["uploads_needed"] == 1
+
+
+def test_reconcile_is_idempotent(tmp_path, monkeypatch):
+    payload = b"already-there"
+    db_path = _make_reconcile_db(tmp_path / "HData.db", images=[_reconcile_image()])
+    images_root = tmp_path / "Images"
+    _make_image_file(images_root, payload=payload)
+    remote_studies = [_reconcile_remote_study()]
+    remote_images = [_reconcile_remote_image()]
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder(remote_studies, remote_images, object_present=True, object_size=len(payload)),
+    )
+
+    summary = admin.run_reconcile(
+        client,
+        apply=True,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="",
+    )
+
+    mutating = [request for request in attempts if request.method in {"POST", "PATCH", "DELETE", "PUT"}]
+    assert mutating == []
+    assert summary["studies_to_insert"] == 0
+    assert summary["images_to_insert"] == 0
+    assert summary["uploads_needed"] == 0
+    assert summary["objects_uploaded"] == 0
+    assert summary["objects_already_present"] == 0
+
+
+def test_list_storage_objects_recursive_bucket_walk_uses_readonly_post_listing_when_get_unsupported(monkeypatch):
+    listings = {
+        "": [{"name": "249", "id": None}],
+        "249/": [{"name": "359", "id": None}],
+        "249/359/": [{"name": "249-359-2953.jpg", "id": "x"}],
+    }
+
+    def responder(request):
+        method = request.method
+        path = parsed_url(request).path
+        if method == "GET":
+            return Response(b"", status=404, headers={})
+        if method == "POST":
+            assert path == "/storage/v1/object/list/diamond_xrays"
+            body = json.loads(request.data.decode("utf-8")) if request.data else {}
+            prefix = body.get("prefix", "")
+            return Response(json.dumps(listings.get(prefix, [])).encode("utf-8"))
+        raise AssertionError(f"unexpected method {method}")
+
+    client, attempts = make_client(monkeypatch, responder)
+
+    assert admin._list_storage_objects(client) == ["249/359/249-359-2953.jpg"]
+    post_requests = [request for request in attempts if request.method == "POST"]
+    assert post_requests
+    for request in post_requests:
+        assert parsed_url(request).path == "/storage/v1/object/list/diamond_xrays"
+
+
+def test_reconcile_upserts_images_in_batches_of_100(tmp_path, monkeypatch):
+    patients = [_reconcile_patient(1)]
+    studies = [_reconcile_study(1, 1)]
+    images = [_reconcile_image(image_id=iid, patient_id=1, study_id=1) for iid in range(1, 102)]
+    db_path = _make_reconcile_db(tmp_path / "HData.db", patients=patients, studies=studies, images=images)
+    images_root = tmp_path / "Images"
+    for iid in range(1, 102):
+        _make_image_file(images_root, 1, 1, iid, payload=b"x")
+
+    remote_studies = [_reconcile_remote_study("1", "1")]
+    client, attempts = make_client(
+        monkeypatch,
+        _reconcile_responder(remote_studies, [], object_present=True, object_size=1),
+    )
+
+    summary = admin.run_reconcile(
+        client,
+        apply=True,
+        db_path=db_path,
+        images_root=images_root,
+        base_url="",
+    )
+
+    image_posts = [
+        request
+        for request in attempts
+        if request.method == "POST" and parsed_url(request).path == "/rest/v1/dental_images"
+    ]
+    assert len(image_posts) == 2
+    batch_sizes = [len(json.loads(request.data.decode("utf-8"))) for request in image_posts]
+    assert batch_sizes == [100, 1]
+    assert summary["images_to_insert"] == 101
+
+
+def test_verify_only_mode_performs_no_writes(tmp_path, monkeypatch):
+    payload = b"capture"
+    db_path = _make_reconcile_db(tmp_path / "HData.db", images=[_reconcile_image()])
+    images_root = tmp_path / "Images"
+    _make_image_file(images_root, payload=payload)
+
+    remote_studies = [_reconcile_remote_study()]
+    remote_images = [_reconcile_remote_image()]
+    object_path = _image_object_path(249, 359, 2953)
+
+    def responder(request):
+        method = request.method
+        path = parsed_url(request).path
+        if method == "GET":
+            if path == "/rest/v1/dental_studies":
+                return Response(json.dumps(remote_studies).encode("utf-8"))
+            if path == "/rest/v1/dental_images":
+                return Response(json.dumps(remote_images).encode("utf-8"))
+            if path == "/rest/v1/patients":
+                return Response(b"[]", headers={"Content-Range": "*/661"})
+            return Response(b"[]")
+        if method == "HEAD":
+            return Response(b"", headers={"Content-Length": str(len(payload))})
+        if method == "POST":
+            # Supabase Storage list (read-only listing), only reached for bucket walk
+            if path == "/storage/v1/object/list/diamond_xrays":
+                body = json.loads(request.data.decode("utf-8")) if request.data else {}
+                prefix = body.get("prefix", "")
+                if prefix == "":
+                    return Response(json.dumps([{"name": "249", "id": None}]).encode("utf-8"))
+                if prefix == "249/":
+                    return Response(json.dumps([{"name": "359", "id": None}]).encode("utf-8"))
+                if prefix == "249/359/":
+                    return Response(
+                        json.dumps([{"name": "249-359-2953.jpg", "id": "x"}]).encode("utf-8")
+                    )
+                return Response(b"[]")
+            raise AssertionError(f"unexpected POST {path}")
+        return Response(b"")
+
+    client, attempts = make_client(monkeypatch, responder)
+
+    report = admin.verify_reconciliation(client, db_path=db_path, images_root=images_root)
+
+    assert isinstance(report, dict)
+    methods = {request.method for request in attempts}
+    assert methods <= {"GET", "HEAD"}, f"non-read-only methods recorded: {methods}"
+
+
+# ---------------------------------------------------------------------------
+# Task 6 CLI: scripts/reconcile_recent_captures.py
+# ---------------------------------------------------------------------------
+
+def _load_reconcile_cli():
+    """Load scripts/reconcile_recent_captures.py as a module (not pip-installed)."""
+    script_path = REPO_ROOT / "scripts" / "reconcile_recent_captures.py"
+    spec = importlib.util.spec_from_file_location("reconcile_recent_captures_under_test", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+RECONCILE_CLI_VERIFY_SUMMARY = {
+    "active_studies": 356,
+    "active_images": 2278,
+    "duplicate_image_path": 0,
+    "missing_active_studies": 0,
+    "missing_active_images": 0,
+    "storage_objects": 2308,
+    "patients": 661,
+}
+
+RECONCILE_CLI_RUN_SUMMARY = {
+    "studies_to_insert": 0,
+    "images_to_insert": 0,
+    "uploads_needed": 0,
+    "objects_uploaded": 0,
+    "objects_already_present": 0,
+    "skipped_deleted_images": 0,
+    "skipped_deleted_studies": 0,
+    "post_counts": {},
+}
+
+
+class _FakeReconcileClient:
+    def __init__(self, *args, **kwargs):
+        pass
+
+
+def test_reconcile_cli_defaults_to_dry_run_and_paths(monkeypatch, tmp_path):
+    module = _load_reconcile_cli()
+    _set_valid_supabase_env(monkeypatch)
+    called = {}
+
+    def fake_run_reconcile(client, **kwargs):
+        called.update(kwargs)
+        return dict(RECONCILE_CLI_RUN_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", _FakeReconcileClient)
+    monkeypatch.setattr(admin, "run_reconcile", fake_run_reconcile)
+
+    assert module.main([]) == 0
+    assert called["apply"] is False
+    assert called["db_path"] == Path(r"C:\DS Viewer\Data\HData.db")
+    assert called["images_root"] == Path(r"C:\DS Viewer\Images")
+    assert called["base_url"] == os.environ["SUPABASE_URL"].rstrip("/")
+
+
+def test_reconcile_cli_apply_dry_run_mutually_exclusive(monkeypatch):
+    module = _load_reconcile_cli()
+    called = []
+    constructed = []
+
+    def fake_run_reconcile(client, **kwargs):
+        called.append(kwargs)
+        return dict(RECONCILE_CLI_RUN_SUMMARY)
+
+    class RecordingClient(_FakeReconcileClient):
+        def __init__(self, *args, **kwargs):
+            constructed.append((args, kwargs))
+
+    monkeypatch.setattr(admin, "AdminClient", RecordingClient)
+    monkeypatch.setattr(admin, "run_reconcile", fake_run_reconcile)
+
+    assert module.main(["--apply", "--dry-run"]) == 2
+    assert called == []
+    assert constructed == []
+
+
+def test_reconcile_cli_apply_flag(monkeypatch):
+    module = _load_reconcile_cli()
+    _set_valid_supabase_env(monkeypatch)
+    called = {}
+
+    def fake_run_reconcile(client, **kwargs):
+        called.update(kwargs)
+        return dict(RECONCILE_CLI_RUN_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", _FakeReconcileClient)
+    monkeypatch.setattr(admin, "run_reconcile", fake_run_reconcile)
+
+    assert module.main(["--apply"]) == 0
+    assert called["apply"] is True
+
+
+def test_reconcile_cli_verify_only_implies_no_writes_even_with_apply(monkeypatch, tmp_path, capsys):
+    module = _load_reconcile_cli()
+    _set_valid_supabase_env(monkeypatch)
+    called = {}
+    run_called = []
+
+    def fake_verify(client, **kwargs):
+        called.update(kwargs)
+        return dict(RECONCILE_CLI_VERIFY_SUMMARY)
+
+    def fake_run_reconcile(client, **kwargs):
+        run_called.append(kwargs)
+        return dict(RECONCILE_CLI_RUN_SUMMARY)
+
+    monkeypatch.setattr(admin, "AdminClient", _FakeReconcileClient)
+    monkeypatch.setattr(admin, "verify_reconciliation", fake_verify)
+    monkeypatch.setattr(admin, "run_reconcile", fake_run_reconcile)
+
+    db = tmp_path / "HData.db"
+    images_root = tmp_path / "Images"
+    assert module.main(["--verify-only", "--apply", "--db", str(db), "--images-root", str(images_root)]) == 0
+
+    assert run_called == []
+    assert called["db_path"] == db
+    assert called["images_root"] == images_root
+    out = capsys.readouterr().out
+    assert "mode=verify-only" in out
+    assert "active_studies=356" in out
+
+
+def test_reconcile_cli_flag_passthrough_and_secret_scrubbing(monkeypatch, tmp_path, capsys):
+    module = _load_reconcile_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+    monkeypatch.setenv("SUPABASE_KEY", "rest-secret-value")
+    monkeypatch.setenv("SUPABASE_URL", f"https://{secret}.example.invalid")
+    called = {}
+    constructed = []
+
+    class RecordingClient(_FakeReconcileClient):
+        def __init__(self, *args, **kwargs):
+            constructed.append((args, kwargs))
+
+    def fake_run_reconcile(client, **kwargs):
+        called.update(kwargs)
+        return {
+            **RECONCILE_CLI_RUN_SUMMARY,
+            "post_counts": {"dental_studies": secret},
+            "extra_note": secret,  # not printed anyway
+        }
+
+    env_file = tmp_path / ".env.local"
+    env_file.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(admin, "AdminClient", RecordingClient)
+    monkeypatch.setattr(admin, "run_reconcile", fake_run_reconcile)
+
+    assert (
+        module.main(
+            [
+                "--apply",
+                "--env-file",
+                str(env_file),
+                "--db",
+                str(tmp_path / "HData.db"),
+                "--images-root",
+                str(tmp_path / "Images"),
+                "--max-retries",
+                "7",
+            ]
+        )
+        == 0
+    )
+
+    assert constructed
+    args, kwargs = constructed[0]
+    assert kwargs["max_retries"] == 7 or (len(args) >= 1 and kwargs.get("max_retries") == 7)
+    out = capsys.readouterr().out
+    assert secret not in out
+    assert "rest-secret-value" not in out
+
+
+def test_reconcile_cli_argparse_errors_scrubbed(monkeypatch, capsys):
+    module = _load_reconcile_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    with pytest.raises(SystemExit) as excinfo:
+        module.main(["--apply", "--dry-run", secret])
+    assert excinfo.value.code == 2
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output
+    assert "[redacted]" in output
+    assert "unrecognized arguments" in output
+
+
+def test_reconcile_cli_error_output_scrubbed(monkeypatch, capsys):
+    module = _load_reconcile_cli()
+    secret = "super-secret-service-role-value"
+    _set_valid_supabase_env(monkeypatch, secret=secret)
+
+    class FakeAdminClient(_FakeReconcileClient):
+        pass
+
+    def fake_run_reconcile(client, **kwargs):
+        raise migrate.RemoteError(f"remote read failed {secret}\nsecond line {secret}")
+
+    monkeypatch.setattr(admin, "AdminClient", FakeAdminClient)
+    monkeypatch.setattr(admin, "run_reconcile", fake_run_reconcile)
+
+    assert module.main([]) == 1
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert secret not in output
+    assert "Traceback" not in output
+    assert len(output.strip().splitlines()) == 1

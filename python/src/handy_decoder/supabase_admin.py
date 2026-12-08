@@ -17,7 +17,9 @@ import json
 import os
 import re
 import sqlite3
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -43,6 +45,7 @@ __all__ = [
     "AdminError",
     "AdminClient",
     "DedupePlan",
+    "ReconcilePlan",
     "read_live_rows",
     "build_study_row",
     "build_image_row",
@@ -50,6 +53,9 @@ __all__ = [
     "build_dedupe_plan",
     "write_backup",
     "run_dedupe",
+    "build_reconcile_plan",
+    "run_reconcile",
+    "verify_reconciliation",
     "require_env",
 ]
 
@@ -747,6 +753,585 @@ def build_dedupe_plan(
         image_repoints=tuple(image_repoints),
         unverified=tuple(unverified),
     )
+
+
+# ---------------------------------------------------------------------------
+# reconcile recent captures
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReconcilePlan:
+    """Missing active local rows; nothing here implies any remote removal."""
+
+    study_rows: tuple[dict[str, Any], ...] = ()
+    image_jobs: tuple[tuple[dict, Path], ...] = ()
+    skipped_deleted_images: int = 0
+    skipped_deleted_studies: int = 0
+
+
+DEFAULT_IMAGES_ROOT = Path(r"C:\DS Viewer\Images")
+UPSERT_BATCH_SIZE = 100
+
+# Only `verify_reconciliation` may contact `patients`, and only for this
+# explicit read-only exact-count query. No `_request` / Storage mutation path.
+STORAGE_LIST_MAX_DEPTH = 32
+STORAGE_LIST_PAGE_SIZE = 1000
+
+
+def _image_is_active(row: Mapping[str, Any]) -> bool:
+    return not (
+        _as_bool(row.get("IDeleted"))
+        or _as_bool(row.get("SDeleted"))
+        or _as_bool(row.get("PDeleted"))
+    )
+
+
+def _study_is_active(row: Mapping[str, Any], patient: Mapping[str, Any]) -> bool:
+    return not (_as_bool(row.get("SDeleted")) or _as_bool(patient.get("PDeleted")))
+
+
+def _patients_by_id(patients: Sequence[Mapping[str, Any]]) -> dict[int, dict]:
+    result: dict[int, dict] = {}
+    for patient in patients:
+        patient_id = _as_int(patient.get("PatientID"))
+        if patient_id is None:
+            continue
+        result[patient_id] = dict(patient)
+    return result
+
+
+def _local_study_key(row: Mapping[str, Any]) -> tuple[str, str]:
+    patient_id = _as_int(row.get("PatientID"))
+    study_id = _as_int(row.get("StudyID"))
+    if patient_id is None or study_id is None:
+        raise AdminError("study row is missing PatientID/StudyID")
+    return (_norm_component(patient_id), _norm_component(study_id))
+
+
+def _remote_study_key(row: Mapping[str, Any]) -> tuple[str, str] | None:
+    legacy_patient_id = _norm_component(row.get("legacy_patient_id"))
+    legacy_study_id = _norm_component(row.get("legacy_study_id"))
+    if not legacy_patient_id or not legacy_study_id:
+        return None
+    return (legacy_patient_id, legacy_study_id)
+
+
+def _remote_study_key_set(remote_studies: Sequence[Mapping[str, Any]]) -> set[tuple[str, str]]:
+    return {key for key in (_remote_study_key(row) for row in remote_studies) if key is not None}
+
+
+def _remote_study_uuid_map(remote_studies: Sequence[Mapping[str, Any]]) -> dict[tuple[str, str], str]:
+    result: dict[tuple[str, str], str] = {}
+    for row in remote_studies:
+        key = _remote_study_key(row)
+        if key is None:
+            continue
+        remote_id = row.get("id")
+        if isinstance(remote_id, str) and remote_id:
+            result[key] = remote_id
+    return result
+
+
+def _remote_image_key_set(remote_images: Sequence[Mapping[str, Any]]) -> set[str]:
+    keys: set[str] = set()
+    for row in remote_images:
+        legacy_image_id = _norm_component(row.get("legacy_image_id"))
+        if legacy_image_id:
+            keys.add(legacy_image_id)
+    return keys
+
+
+def _image_identifiers(row: Mapping[str, Any]) -> tuple[int, int, int]:
+    patient_id = _as_int(row.get("PatientID"))
+    study_id = _as_int(row.get("StudyID"))
+    image_id = _as_int(row.get("ImageID"))
+    if patient_id is None or study_id is None or image_id is None:
+        raise AdminError("image row is missing PatientID/StudyID/ImageID")
+    return patient_id, study_id, image_id
+
+
+def _image_file_name(row: Mapping[str, Any]) -> str:
+    patient_id, study_id, image_id = _image_identifiers(row)
+    return f"{patient_id}-{study_id}-{image_id}.jpg"
+
+
+def _image_object_path(row: Mapping[str, Any]) -> str:
+    patient_id, study_id, _image_id = _image_identifiers(row)
+    return f"{patient_id}/{study_id}/{_image_file_name(row)}"
+
+
+def _image_local_path(row: Mapping[str, Any], images_root: Path) -> Path:
+    patient_id, study_id, _image_id = _image_identifiers(row)
+    root = Path(images_root).expanduser().resolve()
+    return (root / str(patient_id) / str(study_id) / _image_file_name(row)).resolve()
+
+
+def _merge_returned_study_keys(
+    target: dict[tuple[str, str], str], returned: Mapping[tuple[str, str], str] | None
+) -> None:
+    if not returned:
+        return
+    for key, remote_id in returned.items():
+        left, right = key
+        normalized = (_norm_component(left), _norm_component(right))
+        if isinstance(remote_id, str) and remote_id:
+            target[normalized] = remote_id
+
+
+def _batches(rows: Sequence[Mapping[str, Any]], batch_size: int) -> list[list[Mapping[str, Any]]]:
+    return [list(rows[start : start + batch_size]) for start in range(0, len(rows), batch_size)]
+
+
+def build_reconcile_plan(
+    patients: Sequence[Mapping[str, Any]],
+    studies: Sequence[Mapping[str, Any]],
+    images: Sequence[Mapping[str, Any]],
+    remote_studies: Sequence[Mapping[str, Any]],
+    remote_images: Sequence[Mapping[str, Any]],
+    *,
+    images_root: Path | None = None,
+) -> ReconcilePlan:
+    """Diff active local captures against remote legacy keys; reads nothing remote."""
+    root = Path(images_root) if images_root is not None else DEFAULT_IMAGES_ROOT
+    patients_by_id = _patients_by_id(patients)
+    remote_study_keys = _remote_study_key_set(remote_studies)
+    remote_image_keys = _remote_image_key_set(remote_images)
+
+    study_rows: list[dict[str, Any]] = []
+    skipped_deleted_studies = 0
+    for study in studies:
+        key = _local_study_key(study)
+        if key in remote_study_keys:
+            continue
+        patient_id = _as_int(study.get("PatientID"))
+        patient = patients_by_id.get(patient_id if patient_id is not None else -1, {})
+        if not _study_is_active(study, patient):
+            skipped_deleted_studies += 1
+            continue
+        study_rows.append(build_study_row(study, patient))
+
+    image_jobs: list[tuple[dict, Path]] = []
+    skipped_deleted_images = 0
+    for image in images:
+        _patient_id, _study_id, image_id = _image_identifiers(image)
+        image_key = _norm_component(image_id)
+        if image_key in remote_image_keys:
+            continue
+        if not _image_is_active(image):
+            skipped_deleted_images += 1
+            continue
+        raw_image = dict(image)
+        raw_image.pop("study_id", None)
+        mapped_preview = build_image_row(raw_image, study_uuid="", file_size=0, base_url="")
+        mapped_preview.pop("study_id", None)
+        job_row = {**raw_image, **mapped_preview}
+        job_row.pop("study_id", None)
+        image_jobs.append((job_row, _image_local_path(raw_image, root)))
+
+    return ReconcilePlan(
+        study_rows=tuple(study_rows),
+        image_jobs=tuple(image_jobs),
+        skipped_deleted_images=skipped_deleted_images,
+        skipped_deleted_studies=skipped_deleted_studies,
+    )
+
+
+def run_reconcile(
+    client: AdminClient,
+    *,
+    apply: bool,
+    db_path: Path,
+    images_root: Path,
+    base_url: str,
+) -> dict[str, Any]:
+    """Insert only locally-active captures with no remote legacy key. Never touches `patients`."""
+    db_path = Path(db_path)
+    images_root = Path(images_root)
+    patients, studies, images = read_live_rows(db_path)
+
+    remote_studies = client.select_rows("dental_studies")
+    remote_images = client.select_rows("dental_images")
+
+    plan = build_reconcile_plan(
+        patients,
+        studies,
+        images,
+        remote_studies,
+        remote_images,
+        images_root=images_root,
+    )
+
+    study_rows = [dict(row) for row in plan.study_rows]
+    image_jobs = list(plan.image_jobs)
+    images_to_insert = len(image_jobs)
+
+    summary: dict[str, Any] = {
+        "studies_to_insert": len(study_rows),
+        "images_to_insert": images_to_insert,
+        "uploads_needed": images_to_insert,
+        "objects_uploaded": 0,
+        "objects_already_present": 0,
+        "skipped_deleted_images": plan.skipped_deleted_images,
+        "skipped_deleted_studies": plan.skipped_deleted_studies,
+        "post_counts": {},
+    }
+
+    if not apply:
+        # Read-only accuracy where possible; nothing is uploaded or written.
+        uploads_needed = 0
+        objects_already_present = 0
+        for image_row, local_path in image_jobs:
+            object_path = _image_object_path(image_row)
+            try:
+                file_size = local_path.stat().st_size
+            except OSError:
+                uploads_needed += 1
+                continue
+            head = client.head_object(object_path)
+            if head is None or _as_int(getattr(head, "size", None)) != file_size:
+                uploads_needed += 1
+            else:
+                objects_already_present += 1
+        summary["uploads_needed"] = uploads_needed
+        summary["objects_already_present"] = objects_already_present
+        return summary
+
+    study_uuid_by_key = _remote_study_uuid_map(remote_studies)
+
+    if study_rows:
+        returned = client.upsert_studies(study_rows)
+        _merge_returned_study_keys(study_uuid_by_key, returned)
+
+    image_rows_to_upsert: list[dict[str, Any]] = []
+    uploads_needed = 0
+    objects_uploaded = 0
+    objects_already_present = 0
+
+    for image_row, local_path in image_jobs:
+        patient_id, study_id, _image_id = _image_identifiers(image_row)
+        study_key = (_norm_component(patient_id), _norm_component(study_id))
+        study_uuid = study_uuid_by_key.get(study_key)
+        if not study_uuid:
+            raise AdminError(
+                "no remote study UUID for legacy key "
+                f"{study_key[0]}/{study_key[1]}; study upsert did not provide it"
+            )
+
+        object_path = _image_object_path(image_row)
+        file_size = local_path.stat().st_size
+        head = client.head_object(object_path)
+        if head is None or _as_int(getattr(head, "size", None)) != file_size:
+            uploads_needed += 1
+            payload = local_path.read_bytes()
+            client.upload_object(object_path, payload, "image/jpeg")
+            objects_uploaded += 1
+        else:
+            objects_already_present += 1
+
+        image_rows_to_upsert.append(
+            build_image_row(
+                image_row,
+                study_uuid=study_uuid,
+                file_size=file_size,
+                base_url=base_url,
+            )
+        )
+
+    for batch in _batches(image_rows_to_upsert, UPSERT_BATCH_SIZE):
+        if batch:
+            client.upsert_images(batch)
+
+    post_studies = client.select_rows("dental_studies")
+    post_images = client.select_rows("dental_images")
+    summary.update(
+        {
+            "uploads_needed": uploads_needed,
+            "objects_uploaded": objects_uploaded,
+            "objects_already_present": objects_already_present,
+            "post_counts": {
+                "dental_studies": len(post_studies),
+                "dental_images": len(post_images),
+            },
+        }
+    )
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# read-only verification report
+# ---------------------------------------------------------------------------
+
+
+def _patients_row_count(client: AdminClient) -> int:
+    """Explicit read-only `GET /rest/v1/patients?select=id&limit=0` + `Prefer: count=exact`."""
+    return _patients_count_with_column(client, "id")
+
+
+def _patients_count_with_column(client: AdminClient, select_column: str) -> int:
+    query = urllib.parse.urlencode({"select": select_column, "limit": "0"})
+    url = f"{client.base}/rest/v1/patients?{query}"
+    headers = client._auth_headers(client.service_key)
+    headers["Accept"] = "application/json"
+    headers["Prefer"] = "count=exact"
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            status = response.status
+            response_headers = response.headers
+            response.read()
+    except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", "replace") if error.fp else ""
+        error.close()
+        if (
+            select_column == "id"
+            and error.code == 400
+            and _patients_id_column_missing(error_body)
+        ):
+            # Supabase's `patients` schema keys on `paciente_id`; still read-only,
+            # still `limit=0`, still `Prefer: count=exact`.
+            return _patients_count_with_column(client, "paciente_id")
+        raise RemoteError(f"patients count query failed with status {error.code}") from error
+    except urllib.error.URLError as error:
+        raise RemoteError(f"GET request failed: {type(error.reason).__name__}") from error
+    if not 200 <= status < 300:
+        raise RemoteError(f"patients count query failed with status {status}")
+
+    content_range = response_headers.get("Content-Range", "") if response_headers else ""
+    if "/" not in content_range:
+        raise RemoteError("patients count query returned no Content-Range total")
+    total_text = content_range.rsplit("/", 1)[-1].strip()
+    try:
+        return int(total_text)
+    except ValueError as error:
+        raise RemoteError("patients count query returned a malformed Content-Range total") from error
+
+
+def _patients_id_column_missing(error_body: str) -> bool:
+    """Detect PostgREST's `patients.id does not exist`, never print the body."""
+    try:
+        payload = json.loads(error_body) if error_body else {}
+    except ValueError:
+        payload = {"message": error_body}
+    message = str(payload.get("message", "")) if isinstance(payload, dict) else error_body
+    lowered = message.lower()
+    return (
+        "patients.id" in lowered
+        or "column id" in lowered
+        or "column patients.id" in lowered
+        or 'column "id"' in lowered
+    ) and "does not exist" in lowered
+
+
+def _storage_list_get_prefix(
+    client: AdminClient,
+    prefix: str,
+    *,
+    limit: int,
+    offset: int,
+) -> list[dict] | None:
+    """Try a read-only GET listing; `None` means GET listing is unsupported."""
+    query = urllib.parse.urlencode(
+        {
+            "prefix": prefix,
+            "limit": str(limit),
+            "offset": str(offset),
+            "sortBy": json.dumps({"column": "name", "order": "asc"}),
+        }
+    )
+    url = f"{client.base}/storage/v1/object/list/{client.bucket}?{query}"
+    headers = client._auth_headers(client.service_key)
+    headers["Accept"] = "application/json"
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            status = response.status
+            body = response.read()
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code in {400, 404, 405, 501}:
+            return None
+        raise RemoteError(f"Storage list failed with status {error.code}") from error
+    except urllib.error.URLError as error:
+        raise RemoteError(f"GET request failed: {type(error.reason).__name__}") from error
+    if not 200 <= status < 300:
+        return None
+    try:
+        data = json.loads(body) if body else []
+    except (ValueError, UnicodeDecodeError) as error:
+        raise RemoteError("Storage list returned malformed JSON") from error
+    if not isinstance(data, list):
+        raise RemoteError("Storage list returned a non-list response")
+    return [entry for entry in data if isinstance(entry, dict)]
+
+
+def _storage_list_post_prefix(
+    client: AdminClient,
+    prefix: str,
+    *,
+    limit: int,
+    offset: int,
+) -> list[dict]:
+    """One read-only Supabase Storage listing page. (Storage `list` is POST-transport, no mutation.)"""
+    url = f"{client.base}/storage/v1/object/list/{client.bucket}"
+    payload = json.dumps(
+        {
+            "prefix": prefix,
+            "limit": limit,
+            "offset": offset,
+            "sortBy": {"column": "name", "order": "asc"},
+        }
+    ).encode("utf-8")
+    headers = client._auth_headers(client.service_key)
+    headers["Accept"] = "application/json"
+    headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            status = response.status
+            body = response.read()
+    except urllib.error.HTTPError as error:
+        raise RemoteError(f"Storage list failed with status {error.code}") from error
+    except urllib.error.URLError as error:
+        raise RemoteError(f"POST request failed: {type(error.reason).__name__}") from error
+    if not 200 <= status < 300:
+        raise RemoteError(f"Storage list failed with status {status}")
+    try:
+        data = json.loads(body) if body else []
+    except (ValueError, UnicodeDecodeError) as error:
+        raise RemoteError("Storage list returned malformed JSON") from error
+    if not isinstance(data, list):
+        raise RemoteError("Storage list returned a non-list response")
+    return [entry for entry in data if isinstance(entry, dict)]
+
+
+def _storage_list_prefix(
+    client: AdminClient,
+    prefix: str,
+    *,
+    limit: int = STORAGE_LIST_PAGE_SIZE,
+    offset: int = 0,
+) -> list[dict]:
+    """One read-only listing page; GET when supported, Supabase POST-list otherwise."""
+    get_result = _storage_list_get_prefix(client, prefix, limit=limit, offset=offset)
+    if get_result is not None:
+        return get_result
+    return _storage_list_post_prefix(client, prefix, limit=limit, offset=offset)
+
+
+def _list_storage_objects(client: AdminClient) -> list[str]:
+    """Recursive read-only bucket walk returning full object keys."""
+    files: list[str] = []
+    seen_prefixes: set[str] = set()
+
+    def walk(prefix: str, depth: int) -> None:
+        if prefix in seen_prefixes:
+            return
+        if depth > STORAGE_LIST_MAX_DEPTH:
+            raise RemoteError("Storage listing exceeded folder levels")
+        seen_prefixes.add(prefix)
+
+        offset = 0
+        page_size = STORAGE_LIST_PAGE_SIZE
+        while True:
+            entries = _storage_list_prefix(client, prefix, limit=page_size, offset=offset)
+            if not entries:
+                break
+            for entry in entries:
+                name = entry.get("name")
+                if not isinstance(name, str) or not name or name in {".", ".."}:
+                    continue
+                if name.startswith("/"):
+                    name = name.lstrip("/")
+                if name.endswith("/"):
+                    name = name.rstrip("/")
+                if not name:
+                    continue
+                if entry.get("id") is None:
+                    child_prefix = prefix + name + "/"
+                    if child_prefix not in seen_prefixes:
+                        walk(child_prefix, depth + 1)
+                else:
+                    files.append(prefix + name)
+            if len(entries) < page_size:
+                break
+            offset += len(entries)
+
+    walk("", 0)
+    return files
+
+
+def verify_reconciliation(
+    client: AdminClient,
+    *,
+    db_path: Path,
+    images_root: Path,
+) -> dict[str, Any]:
+    """Read-only reconciliation report; never issues a mutation."""
+    db_path = Path(db_path)
+    images_root = Path(images_root)
+
+    patients, studies, images = read_live_rows(db_path)
+    remote_studies = client.select_rows("dental_studies")
+    remote_images = client.select_rows("dental_images")
+
+    active_remote_studies = [row for row in remote_studies if not _as_bool(row.get("is_deleted"))]
+    active_remote_images = [row for row in remote_images if not _as_bool(row.get("is_deleted"))]
+
+    image_path_counts: dict[str, int] = {}
+    for row in remote_images:
+        image_path = row.get("image_path")
+        if isinstance(image_path, str) and image_path:
+            image_path_counts[image_path] = image_path_counts.get(image_path, 0) + 1
+    duplicate_image_path = sum(1 for count in image_path_counts.values() if count > 1)
+
+    patients_by_id = _patients_by_id(patients)
+    active_local_studies = [
+        study
+        for study in studies
+        if _study_is_active(
+            study,
+            patients_by_id.get(
+                _as_int(study.get("PatientID")) if _as_int(study.get("PatientID")) is not None else -1,
+                {},
+            ),
+        )
+    ]
+    active_local_images = [image for image in images if _image_is_active(image)]
+
+    plan = build_reconcile_plan(
+        patients,
+        studies,
+        images,
+        remote_studies,
+        remote_images,
+        images_root=images_root,
+    )
+    missing_active_studies = len(plan.study_rows)
+
+    remote_image_keys = _remote_image_key_set(remote_images)
+    storage_objects = set(_list_storage_objects(client))
+    missing_active_images = 0
+    for image in active_local_images:
+        _patient_id, _study_id, image_id = _image_identifiers(image)
+        object_path = _image_object_path(image)
+        if _norm_component(image_id) not in remote_image_keys or object_path not in storage_objects:
+            missing_active_images += 1
+
+    return {
+        "active_studies": len(active_remote_studies),
+        "active_images": len(active_remote_images),
+        "duplicate_image_path": duplicate_image_path,
+        "missing_active_studies": missing_active_studies,
+        "missing_active_images": missing_active_images,
+        "storage_objects": len(storage_objects),
+        "patients": _patients_row_count(client),
+        # Transparency: totals beside active counts; no mutation performed.
+        "remote_studies_total": len(remote_studies),
+        "remote_images_total": len(remote_images),
+        "active_local_studies": len(active_local_studies),
+        "active_local_images": len(active_local_images),
+    }
 
 
 # ---------------------------------------------------------------------------
