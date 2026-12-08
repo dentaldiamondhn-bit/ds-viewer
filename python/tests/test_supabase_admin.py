@@ -3114,3 +3114,17 @@ def test_admin_client_lowercase_blocked_method_fails_closed(monkeypatch):
         client._request("put", f"{BASE}/rest/v1/dental_images?id=eq.{U1}", KEY, payload=b"{}")
 
     assert attempts == []
+
+# ---------------------------------------------------------------------------
+# T2: backup createdAt pin
+# ---------------------------------------------------------------------------
+
+
+def test_write_backup_created_at_is_injected_now_isoformat(tmp_path):
+    backup_dir = tmp_path / "backups"
+    now = datetime(2026, 12, 8, 16, 9, 35, 123456, tzinfo=timezone.utc)
+
+    path = admin.write_backup(backup_dir, label="dedupe", tables={"t": []}, now=now)
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["createdAt"] == now.isoformat()
