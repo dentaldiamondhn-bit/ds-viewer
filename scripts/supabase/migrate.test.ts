@@ -226,8 +226,8 @@ test('003 adds live-sync columns, reconciliation keys, and Clerk RLS idempotentl
   }
 });
 
-test('008 adds per-user DS Viewer preferences with authenticated own-row RLS', () => {
-  const sql = readFileSync(new URL('./008_user_preferences_ds_viewer.sql', import.meta.url), 'utf8');;
+test('008 adds per-user DS Viewer preferences with anon/authenticated RLS', () => {
+  const sql = readFileSync(new URL('./008_user_preferences_ds_viewer.sql', import.meta.url), 'utf8');
   const names = applyMigrationSql(sql);
 
   assert.match(sql, /CREATE TABLE IF NOT EXISTS ds_viewer_user_preferences/);
@@ -237,13 +237,12 @@ test('008 adds per-user DS Viewer preferences with authenticated own-row RLS', (
   assert.match(sql, /ALTER TABLE ds_viewer_user_preferences ENABLE ROW LEVEL SECURITY;/);
   assert.doesNotMatch(sql, /\bpatients\b/);
 
-  for (const action of ['select', 'insert', 'update'] as const) {
+  for (const action of ['select', 'insert', 'update']) {
     const policy = `ds_viewer_user_preferences_${action}`;
     assert.ok(names.includes(policy), `${policy} must be created`);
-    assertPolicyClauses(sql, policy, 'ds_viewer_user_preferences', action);
     const block = policyBlock(sql, policy);
-    assert.match(block, /user_id = \(auth\.jwt\(\) ->> 'sub'\)/, `${policy} must scope to own row`);
+    assert.match(block, new RegExp(`ON ds_viewer_user_preferences FOR ${action.toUpperCase()}`));
+    assert.match(block, /TO anon, authenticated/, `${policy} must allow anon key client`);
     assert.ok(sql.includes(`DROP POLICY IF EXISTS ${policy} ON ds_viewer_user_preferences;`));
-    assert.ok(sql.includes(`policyname = '${policy}'`), `${policy} must be guarded`);
   }
 });

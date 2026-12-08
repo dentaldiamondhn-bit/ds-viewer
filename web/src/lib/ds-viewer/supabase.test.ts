@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import process from 'node:process';
-import { createDentalClient } from './supabase.ts';
+import { createDentalClient, resetDentalClientForTests } from './supabase.ts';
 
 test('createDentalClient returns null when Supabase env vars are absent', () => {
   const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -10,14 +10,17 @@ test('createDentalClient returns null when Supabase env vars are absent', () => 
   try {
     delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    resetDentalClientForTests();
     assert.equal(createDentalClient(), null);
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
+    resetDentalClientForTests();
     assert.equal(createDentalClient(), null);
   } finally {
     if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
     if (originalKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = originalKey;
+    resetDentalClientForTests();
   }
 });
 
