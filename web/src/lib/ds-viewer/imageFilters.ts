@@ -612,6 +612,11 @@ export function applyImageFilters(
     out = suppressSensorScanlines(out, width, height);
   }
 
+  // Scanline pre-filter before high-gain clinical filters that need it
+  if (state.embossment || state.clahe || state.sharpen) {
+    out = suppressSensorScanlines(out, width, height);
+  }
+
   // Clinical filters applied in order
   if (state.normalize) out = applyNormalize(out);
   if (state.denoise) out = applyDenoise(out, width, height);
