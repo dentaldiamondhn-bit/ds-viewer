@@ -58,7 +58,7 @@ test('X-ray editor modal is wide three-pane workstation with no footer strip', (
   assert.ok(text.includes('w-[95vw] max-w-[1440px] h-[94vh] max-h-[94vh]'), 'modal is wide and full height');
   assert.ok(text.includes('w-40 min-w-40 overflow-y-auto rounded-xl bg-black/20'), 'left pane is photo list');
   assert.ok(text.includes('flex-1 min-w-0 flex flex-col overflow-hidden bg-black'), 'center pane fills center');
-  assert.ok(text.includes('w-[272px] shrink-0 min-w-[272px] max-w-[272px] min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5'), 'right pane is function area');
+  assert.ok(text.includes('w-[272px] shrink-0 min-w-[272px] max-w-[272px] min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 pb-3 space-y-1.5'), 'right pane is function area');
   assert.ok(text.includes('Mover'), 'pan mode button present');
   assert.ok(text.includes('Regla'), 'ruler mode button present');
   assert.ok(text.includes('Calibrar'), 'calibrate mode button present');
@@ -140,7 +140,7 @@ test('X-ray editor modal is wide three-pane workstation', () => {
   assert.ok(text.includes('Calibrar'), 'Calibrate tool button present');
   assert.ok(text.includes('Guardar'), 'Save button present');
   assert.ok(text.includes('Restablecer Filtros'), 'Reset filters button present');
-  assert.ok(text.includes('overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5'), 'right pane is scrollable');
+  assert.ok(text.includes('overflow-y-auto overflow-x-hidden pr-1 pb-3 space-y-1.5'), 'right pane is scrollable');
   assert.ok(!text.includes('Preview only — not saved'), 'no bottom footer strip');
 });
 

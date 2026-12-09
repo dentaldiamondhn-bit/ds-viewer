@@ -339,7 +339,7 @@ export default function XrayCanvas({
       stageY: Math.max(0, Math.min(stage.height, event.clientY - stage.top)),
       clientX: event.clientX,
       clientY: event.clientY,
-    };
+      };
   }
 
   // Prefer the offline JPEG cache; fall back to the synced public URL.
@@ -352,21 +352,8 @@ export default function XrayCanvas({
     async function load() {
       const db = openViewerDb();
 
-      try {
-        const frame = await getSensorFrame(db, image.imageId);
-        if (frame && !cancelled) {
-          // Sensor frame exists: use it but keep neutral window (f34=0, f38=4095)
-          // so isFilterStateNeutral() returns true and we draw the raw frame directly.
-          // User can click "Restablecer Ventana Automática" to apply auto-window.
-          const defaults = sensorWindowDefaults(frame);
-          setSource(toneMapSensorFrame(frame, 0, 4095));
-          setStatus('ready');
-          return;
-        }
-      } catch {
-        // No raw frame available: continue with the cached JPEG path.
-      }
-
+      // Always try to load the decoded JPEG/image first (from cache or network).
+      // This avoids vertical banding from raw sensor frame endianness issues.
       let src: string | null = null;
       let fromCache = false;
       try {
@@ -385,6 +372,18 @@ export default function XrayCanvas({
       }
       if (!src && canUsePublicUrl(image)) src = image.publicUrl;
       if (!src) {
+        // No decoded image available, try sensor frame as fallback
+        try {
+          const frame = await getSensorFrame(db, image.imageId);
+          if (frame && !cancelled) {
+            const defaults = sensorWindowDefaults(frame);
+            setSource(toneMapSensorFrame(frame, 0, 4095));
+            setStatus('ready');
+            return;
+          }
+        } catch {
+          // No raw frame available either
+        }
         setStatus('unavailable');
         return;
       }
@@ -424,7 +423,7 @@ export default function XrayCanvas({
           void (async () => {
             try {
               const response = await fetch(publicUrl!);
-              if (!response.ok) throw new Error(`JPEG fetch failed (${response.status})`);
+              if (!response.ok) throw new Error('JPEG fetch failed (' + response.status + '');
               const blob = await response.blob();
               if (cancelled) return;
               await putImageBlob(db, image.imageId, blob, new Set([image.imageId]));
@@ -440,7 +439,7 @@ export default function XrayCanvas({
       jpeg.src = src;
     }
 
-    void load();
+    load();
     return () => {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
@@ -625,7 +624,7 @@ export default function XrayCanvas({
         if (endTag !== undefined) context2d.fillText(endTag, b.x + 6, b.y - 6);
         context2d.font = previousFont;
       }
-    };
+      };
 
     const mmPerPixel = annotations.mmPerPixel ?? 0.020;
     const rulerLines = annotations.rulerLines ?? [];
@@ -715,7 +714,7 @@ export default function XrayCanvas({
       context2d.globalCompositeOperation = 'source-over';
       context2d.lineCap = 'round';
       context2d.lineJoin = 'round';
-    };
+      };
 
     // Build the stage-space path for a shape from its bounding pair (a, b).
     const shapePath = (shape: DrawingShape, a: Point, b: Point) => {
@@ -775,7 +774,7 @@ export default function XrayCanvas({
         default:
           break;
       }
-    };
+      };
 
     const renderDrawing = (
       points: readonly Point[],
@@ -800,7 +799,7 @@ export default function XrayCanvas({
       }
       shapePath(shape, stageOf(points[0]), stageOf(points[1]));
       context2d.stroke();
-    };
+      };
 
     for (const drawing of annotations.drawings ?? []) {
       renderDrawing(
@@ -1072,7 +1071,7 @@ export default function XrayCanvas({
         clientY: event.clientY,
         panX: pan.x,
         panY: pan.y,
-      };
+        };
       return;
     }
     if (mode === 'pan') {
@@ -1082,7 +1081,7 @@ export default function XrayCanvas({
         clientY: event.clientY,
         panX: pan.x,
         panY: pan.y,
-      };
+        };
       return;
     }
     // A ruler stroke, freehand draw or text label starts only on the
@@ -1106,7 +1105,7 @@ export default function XrayCanvas({
           id: hit.id,
           offsetX: hit.x - start.x,
           offsetY: hit.y - start.y,
-        };
+          };
         setTextDragPos({ id: hit.id, x: hit.x, y: hit.y });
         return;
       }
@@ -1312,7 +1311,7 @@ export default function XrayCanvas({
       color: rulerColor,
       strokeWidth: rulerStrokeWidth,
       highlighter: rulerHighlighter ?? false,
-    };
+      };
     const measured = measureMm(line, annotations.calibration);
     onChange({
       ...annotations,

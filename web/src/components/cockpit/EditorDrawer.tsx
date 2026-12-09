@@ -1854,13 +1854,13 @@ export default function EditorDrawer({
           </div>
 
           {/* Right pane — Function Area */}
-          <div className="w-[272px] shrink-0 min-w-[272px] max-w-[272px] min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 pb-4 space-y-2.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-2">
+          <div className="w-[272px] shrink-0 min-w-[272px] max-w-[272px] min-h-0 h-full overflow-y-auto overflow-x-hidden pr-1 pb-3 space-y-1.5 rounded-xl bg-clinical-surface/50 ds-rim border border-white/10 p-1.5">
             {/* Color Adjust */}
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <label className="block text-xs font-medium text-clinical-muted">
                 Ajuste de Color
               </label>
-              <div className="space-y-1">
+              <div className="space-y-0.75">
                 <label className="flex items-center gap-2 text-xs text-clinical-muted">
                   <div className="w-1 h-1 rounded bg-red-500" />
                   <span className="ml-0.5">Rojo</span>
@@ -1931,8 +1931,8 @@ export default function EditorDrawer({
             </div>
 
             {f34 !== undefined && f38 !== undefined && (
-              <div className="mt-4">
-                <label className="block text-xs font-medium text-clinical-muted mb-1">
+              <div className="mt-2.5">
+                <label className="block text-xs font-medium text-clinical-muted mb-0.5">
                   Ventana del Sensor F34 / F38
                 </label>
                 <label className="block text-xs text-clinical-muted">
@@ -1943,7 +1943,7 @@ export default function EditorDrawer({
                     max={4095}
                     value={f34}
                     onChange={event => setF34(Number(event.target.value))}
-                    className="mt-1 w-full accent-clinical-accent"
+                    className="mt-0.5 w-full accent-clinical-accent"
                   />
                 </label>
                 <label className="block text-xs text-clinical-muted">
@@ -1954,7 +1954,7 @@ export default function EditorDrawer({
                     max={4095}
                     value={f38}
                     onChange={event => setF38(Number(event.target.value))}
-                    className="mt-1 w-full accent-clinical-accent"
+                    className="mt-0.5 w-full accent-clinical-accent"
                   />
                 </label>
                 <button
@@ -1977,11 +1977,11 @@ export default function EditorDrawer({
               </div>
             )}
 
-            <div className="mt-4">
-              <label className="block text-xs font-medium text-clinical-muted mb-1">
+            <div className="mt-2.5">
+              <label className="block text-xs font-medium text-clinical-muted mb-0.5">
                 Procesamiento de Imagen
               </label>
-              <div className="mt-1 grid grid-cols-2 gap-1.5">
+              <div className="mt-0.5 grid grid-cols-2 gap-1">
                 <button
                   key="clahe"
                   type="button"
@@ -2081,44 +2081,44 @@ export default function EditorDrawer({
               </div>
             </div>
 
-            <div className="mt-4">
-              <label className="block text-xs font-medium text-clinical-muted mb-1">
+            <div className="mt-2.5">
+              <label className="block text-xs font-medium text-clinical-muted mb-0.5">
                 Diagnóstico de Simulación
               </label>
-              <div className="mt-1 grid grid-cols-2 gap-1">
+              <div className="mt-0.5 grid grid-cols-2 gap-0.75">
                 <button
                   key="saprodontia"
                   type="button"
                   onClick={() => selectDiagnosisTool('saprodontia')}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-1.5 py-0.75 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Caries
                 </button>
                 <button
                   key="rootcanal"
                   type="button"
                   onClick={() => selectDiagnosisTool('root-canal')}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-1.5 py-0.75 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Conducto Radicular
                 </button>
                 <button
                   key="periodontal"
                   type="button"
                   onClick={() => selectDiagnosisTool('periodontal')}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-1.5 py-0.75 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Periodontal
                 </button>
                 <button
                   key="crown"
                   type="button"
                   onClick={() => selectDiagnosisTool('crown')}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-1.5 py-0.75 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Corona
                 </button>
                 <button
                   key="diagnosis"
                   type="button"
                   onClick={() => selectDiagnosisTool('diagnosis')}
-                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-2 py-1 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
+                  className="rounded-lg border border-clinical-accent/40 bg-clinical-accent/10 px-1.5 py-0.75 text-xs text-clinical-ink outline-none transition hover:bg-clinical-accent/20 focus-visible:ring-2 focus-visible:ring-clinical-accent">
                   Diagnóstico
                 </button>
               </div>
