@@ -21,78 +21,76 @@ function clamp(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
 }
 
-/** Gentle 1D scanline-ripple pre-filter.
- *  Blends each pixel with its vertical neighbors only when the local difference
- *  is small (|delta| <= 6 gray levels), preserving real anatomical edges where
- *  |delta| > 6. Removes +/-2-4 gray level CMOS readout ripple without blurring
- *  trabecular bone, root canals, or enamel margins.
+/** CxImage::HistogramStretch-style pure 1D luminance stretch with midtone
+ *  S-curve. Builds a single 256-entry LUT from the image histogram:
+ *  finds the 1st-percentile black point and 99th-percentile white point,
+ *  then maps [low, high] → [0, 255] with a gentle smoothstep contrast
+ *  boost in midtones (contrastBoost ~1.25). Zero spatial tile grid —
+ *  mathematically incapable of producing vertical bands or horizontal
+ *  combing, unlike CLAHE which processes independent tiles.
  */
-function suppressSensorScanlines(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(data);
-  const THRESHOLD = 6;
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = (y * width + x) * 4;
-      const val = data[idx];
-      const above = data[((y - 1) * width + x) * 4];
-      const below = data[((y + 1) * width + x) * 4];
-      const avg = (above + below) / 2;
-      if (Math.abs(val - avg) <= THRESHOLD) {
-        const blended = (val + avg) / 2;
-        out[idx] = blended;
-        out[idx + 1] = blended;
-        out[idx + 2] = blended;
-      }
-    }
-  }
-  return out;
-}
-
-/** Column-mean normalization to suppress Fixed-Pattern Noise (FPN).
- *  Computes per-column mean, then subtracts column mean and adds global mean.
- *  This removes vertical streaks from CMOS sensor column gain variations
- *  before high-gain stages (CLAHE, unsharp) amplify them into artifacts.
- */
-export function suppressColumnFPN(
+export function applyHistogramStretch(
   data: Uint8ClampedArray,
   width: number,
   height: number,
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(data.length);
-  const columnSums = new Float64Array(width);
-  
-  // Compute per-column mean of luminance
-  for (let x = 0; x < width; x++) {
-    let sum = 0;
-    for (let y = 0; y < height; y++) {
-      const idx = (y * width + x) * 4;
-      sum += (data[idx] + data[idx + 1] + data[idx + 2]) / 3;
-    }
-    columnSums[x] = sum / height;
+
+  // Build 256-bin luminance histogram
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+    hist[Math.round(lum)]++;
   }
-  
-  // Global mean of column means
-  let globalSum = 0;
-  for (let x = 0; x < width; x++) globalSum += columnSums[x];
-  const globalMean = globalSum / width;
-  
-  // Apply correction: (pixel - columnMean) + globalMean
-  for (let y = 0; y < height; y++) {
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      const idx = (row + x) * 4;
-      for (let c = 0; c < 3; c++) {
-        const corrected = data[idx + c] - columnSums[x] + globalMean;
-        out[idx + c] = clamp(corrected);
-      }
-      out[idx + 3] = data[idx + 3];
-    }
+
+  const totalPixels = width * height;
+  const thresholdCount = Math.floor(totalPixels * 0.01);
+
+  // Find black point (1st percentile)
+  let low = 0;
+  let intense = 0;
+  for (low = 0; low < 255; low++) {
+    intense += hist[low];
+    if (intense > thresholdCount) break;
   }
-  
+
+  // Find white point (99th percentile)
+  intense = 0;
+  let high = 255;
+  for (high = 255; high > 0; high--) {
+    intense += hist[high];
+    if (intense > thresholdCount) break;
+  }
+
+  if (low >= high) return data; // Unreasonable contrast; identity pass
+
+  const range = high - low;
+  const contrastBoost = 1.25;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const gray = (data[i] + data[i + 1] + data[i + 2]) / 3;
+    let v: number;
+
+    if (gray <= low) {
+      v = 0;
+    } else if (gray >= high) {
+      v = 255;
+    } else {
+      // Percentile stretch: map [low, high] → [0, 255]
+      const stretched = ((gray - low) / range) * 255;
+      // Smoothstep S-curve for gentle midtone contrast boost
+      const t = stretched / 255;
+      const sCurve = t * t * (3 - 2 * t);
+      const enhanced = stretched * (1 - 0.25) + sCurve * 0.25;
+      v = clamp(enhanced);
+    }
+
+    out[i] = v;
+    out[i + 1] = v;
+    out[i + 2] = v;
+    out[i + 3] = data[i + 3];
+  }
+
   return out;
 }
 
@@ -160,149 +158,14 @@ export function applyInvert(data: Uint8ClampedArray): Uint8ClampedArray {
   return out;
 }
 
-/** Sensor windowing: map 12-bit [f38..f34] range to 8-bit [0..255].
- *  Input data is 8-bit grayscale (0..255) from JPEG.
- *  Scale to 12-bit (×16), apply window, clamp to [0,255].
+/** CxImage::HistogramStretch-style pure 1D luminance stretch with midtone
+ *  S-curve. Builds a single 256-entry LUT from the image histogram:
+ *  finds the 1st-percentile black point and 99th-percentile white point,
+ *  then maps [low, high] → [0, 255] with a gentle smoothstep contrast
+ *  boost in midtones (contrastBoost ~1.25). Zero spatial tile grid —
+ *  mathematically incapable of producing vertical bands or horizontal
+ *  comb streaks, unlike CLAHE which processes independent tiles.
  */
-export function applySensorWindow(
-  data: Uint8ClampedArray,
-  f34: number,
-  f38: number,
-): Uint8ClampedArray {
-  // Neutral window (no-op): f34=0, f38=4095
-  if (f34 === 0 && f38 === 4095) return data;
-
-  const out = new Uint8ClampedArray(data.length);
-  const windowMin = Math.max(0, Math.min(4095, f38));
-  const windowMax = Math.max(0, Math.min(4095, f34));
-  if (windowMax <= windowMin) return data; // invalid window, no-op
-
-  const scale = 255 / (windowMax - windowMin);
-  for (let i = 0; i < data.length; i += 4) {
-    // Scale 8-bit to 12-bit (×16)
-    const val12 = data[i] * 16;
-    // Apply window: (val12 - windowMin) * scale
-    const val = (val12 - windowMin) * scale;
-    const clamped = val <= 0 ? 0 : val >= 255 ? 255 : Math.round(val);
-    out[i] = clamped;
-    out[i + 1] = clamped;
-    out[i + 2] = clamped;
-    out[i + 3] = data[i + 3];
-  }
-  return out;
-}
-
-/** Contrast-limited adaptive histogram equalization (CLAHE). */
-export function applyClahe(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  tiles = 9,
-  clipLimit = 2.4,
-): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(data.length);
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return out;
-
-  // Minimum tile size 16x16 pixels so each tile has enough samples for
-  // meaningful histogram equalization. Smaller tiles create vertical banding.
-  const tilesX = Math.max(1, Math.min(tiles, Math.floor(width / 16)));
-  const tilesY = Math.max(1, Math.min(tiles, Math.floor(height / 16)));
-  const luts: Uint8ClampedArray[] = new Array(tilesX * tilesY);
-
-  for (let ty = 0; ty < tilesY; ty++) {
-    const y0 = Math.floor((ty * height) / tilesY);
-    const y1 = Math.floor(((ty + 1) * height) / tilesY);
-    for (let tx = 0; tx < tilesX; tx++) {
-      const x0 = Math.floor((tx * width) / tilesX);
-      const x1 = Math.floor(((tx + 1) * width) / tilesX);
-      const hist = new Uint32Array(256);
-      for (let y = y0; y < y1; y++) {
-        const row = y * width;
-        for (let x = x0; x < x1; x++) hist[data[row * 4 + x * 4]]++;
-      }
-      const tilePixels = (x1 - x0) * (y1 - y0);
-      const lut = new Uint8ClampedArray(256);
-      let nonEmptyBins = 0;
-      for (let i = 0; i < 256; i++) if (hist[i] > 0) nonEmptyBins++;
-
-      if (nonEmptyBins <= 1) {
-        for (let i = 0; i < 256; i++) lut[i] = i;
-      } else {
-        const limit = Math.max(1, Math.floor((clipLimit * tilePixels) / 256));
-        let excess = 0;
-        for (let i = 0; i < 256; i++) {
-          if (hist[i] > limit) {
-            excess += hist[i] - limit;
-            hist[i] = limit;
-          }
-        }
-        const share = Math.floor(excess / 256);
-        let remainder = excess % 256;
-        if (share > 0) for (let i = 0; i < 256; i++) hist[i] += share;
-        for (let i = 0; i < 256 && remainder > 0; i++, remainder--) hist[i]++;
-
-        const cdf = new Uint32Array(256);
-        let running = 0;
-        let cdfMin = -1;
-        for (let i = 0; i < 256; i++) {
-          running += hist[i];
-          cdf[i] = running;
-          if (cdfMin < 0 && running > 0) cdfMin = running;
-        }
-        const range = tilePixels - cdfMin;
-        if (range <= 0) {
-          for (let i = 0; i < 256; i++) lut[i] = i;
-        } else {
-          for (let i = 0; i < 256; i++) {
-            lut[i] = clamp(((cdf[i] - cdfMin) * 255) / range);
-          }
-        }
-      }
-      luts[ty * tilesX + tx] = lut;
-    }
-  }
-
-  // Blend CLAHE result 65% with original 35% to avoid over-amplifying
-  // low-signal background regions. Apply smoothstep shadow roll-off so dark
-  // background (lum < 8) stays untouched and mid-tones (lum > 32) get full CLAHE.
-  for (let y = 0; y < height; y++) {
-    const gy = Math.min(tilesY - 1, Math.max(0, ((y + 0.5) * tilesY) / height - 0.5));
-    const y0 = Math.floor(gy);
-    const y1 = Math.min(tilesY - 1, y0 + 1);
-    const fy = gy - y0;
-    for (let x = 0; x < width; x++) {
-      const gx = Math.min(tilesX - 1, Math.max(0, ((x + 0.5) * tilesX) / width - 0.5));
-      const x0 = Math.floor(gx);
-      const x1 = Math.min(tilesX - 1, x0 + 1);
-      const fx = gx - x0;
-      const idx = y * width * 4 + x * 4;
-      const value = data[idx];
-      const tl = luts[y0 * tilesX + x0][value];
-      const tr = luts[y0 * tilesX + x1][value];
-      const bl = luts[y1 * tilesX + x0][value];
-      const br = luts[y1 * tilesX + x1][value];
-      const top = tl + (tr - tl) * fx;
-      const bottom = bl + (br - bl) * fx;
-      const claheVal = clamp(top + (bottom - top) * fy);
-
-      // Shadow roll-off: smoothstep(8, 32, origLum) reduces CLAHE influence
-      // in dark background where sensor noise dominates.
-      const origLum = data[idx];
-      const t = clamp((origLum - 8) / (32 - 8));
-      const rollOff = t * t * (3 - 2 * t);
-      const blended = claheVal * rollOff + value * (1 - rollOff);
-
-      // Blend 65% CLAHE + 35% original to avoid over-amplifying background.
-      const finalVal = clamp(blended * 0.65 + value * 0.35);
-
-      out[idx] = finalVal;
-      out[idx + 1] = finalVal;
-      out[idx + 2] = finalVal;
-      out[idx + 3] = data[idx + 3];
-    }
-  }
-  return out;
-}
 
 /** 3×3 unsharp mask sharpening. */
 export function applyUnsharpMask(
@@ -495,10 +358,9 @@ export function applyColorize(data: Uint8ClampedArray): Uint8ClampedArray {
 }
 
 /** 3×3 directional embossment [[-1,-1,0],[-1,1,1],[0,1,1]] + 128, 45% relief.
- *  Expects input pre-filtered by suppressSensorScanlines. Attenuates relief
- *  gain in dark background (lum < 24) so bone trabeculae and root contours
- *  stand out cleanly without turning background sensor scanlines into deep
- *  vertical grooves.
+ *  Attenuates relief gain in dark background (lum < 24) so bone trabeculae
+ *  and root contours stand out cleanly without turning background sensor
+ *  scanlines into deep vertical grooves.
  */
 export function applyEmbossment(
   data: Uint8ClampedArray,
@@ -591,31 +453,12 @@ export function applyImageFilters(
   if (isFilterStateNeutral(state)) {
     return data;
   }
-  
-  // Sensor windowing first: map 12-bit [f38..f34] to 8-bit [0..255]
-  let out = applySensorWindow(data, state.f34, state.f38);
-  
-  // FPN suppression: only when the sensor window is non-neutral.
-  // Suppressing FPN on a plain 8-bit JPEG shifts each column's mean toward
-  // the global mean, creating vertical banding between tooth and background
-  // columns. Only applies when the user actually moved F34/F38 sliders.
-  if (!(state.f34 === 0 && state.f38 === 4095)) {
-    out = suppressColumnFPN(out, width, height);
-  }
-  
+
+  let out = data;
+
   out = applyBrightnessContrast(out, state.brightness, state.contrast);
   out = applyGamma(out, state.gamma);
   out = applyColorAdjust(out, state.colorR, state.colorG, state.colorB);
-  
-  // Scanline pre-filter before high-gain clinical filters that need it
-  if (state.embossment || state.sharpen) {
-    out = suppressSensorScanlines(out, width, height);
-  }
-
-  // Scanline pre-filter before high-gain clinical filters that need it
-  if (state.embossment || state.clahe || state.sharpen) {
-    out = suppressSensorScanlines(out, width, height);
-  }
 
   // Clinical filters applied in order
   if (state.normalize) out = applyNormalize(out);
@@ -623,12 +466,12 @@ export function applyImageFilters(
   if (state.soft) out = applySoft(out, width, height);
   if (state.embossment) out = applyEmbossment(out, width, height);
   if (state.colorize) out = applyColorize(out);
-  
+
   // High-gain stages after FPN suppression
-  if (state.clahe) out = applyClahe(out, width, height);
+  if (state.clahe) out = applyHistogramStretch(out, width, height);
   if (state.sharpen) out = applyUnsharpMask(out, width, height, 1, 1);
   if (state.invert) out = applyInvert(out);
-  
+
   return out;
 }
 

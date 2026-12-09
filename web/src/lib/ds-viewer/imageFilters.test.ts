@@ -13,7 +13,7 @@ import {
   applyNormalize,
   applySoft,
   applyUnsharpMask,
-  applyClahe,
+  applyHistogramStretch,
   rotate90,
   appendStrokePoint,
   displayToSource,
@@ -188,9 +188,9 @@ test('Smart Sharpen (unsharp mask) enhances contrast', () => {
   assert.notStrictEqual(out[0], 128);
 });
 
-test('CLAHE on flat image is identity', () => {
+test('HistogramStretch on flat image is identity', () => {
   const data = grayImage(128, 9, 9);
-  const out = applyClahe(data, 9, 9);
+  const out = applyHistogramStretch(data, 9, 9);
   for (let i = 0; i < data.length; i += 4) {
     assert.strictEqual(out[i], data[i]);
   }
