@@ -172,8 +172,10 @@ export function applyClahe(
   const out = new Uint8ClampedArray(data.length);
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return out;
 
-  const tilesX = Math.max(1, Math.min(tiles, Math.floor(width / 3)));
-  const tilesY = Math.max(1, Math.min(tiles, Math.floor(height / 3)));
+  // Minimum tile size 16x16 pixels so each tile has enough samples for
+  // meaningful histogram equalization. Smaller tiles create vertical banding.
+  const tilesX = Math.max(1, Math.min(tiles, Math.floor(width / 16)));
+  const tilesY = Math.max(1, Math.min(tiles, Math.floor(height / 16)));
   const luts: Uint8ClampedArray[] = new Array(tilesX * tilesY);
 
   for (let ty = 0; ty < tilesY; ty++) {
@@ -339,7 +341,7 @@ export function rotate90(
 
 /** 3×3 Gaussian softening kernel [[1,2,1],[2,4,2],[1,2,1]] / 16. */
 export function applySoft(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(data.length);
+  const out = new Uint8ClampedArray(data);
   const kernel = [1, 2, 1, 2, 4, 2, 1, 2, 1];
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
@@ -366,7 +368,7 @@ export function applySoft(data: Uint8ClampedArray, width: number, height: number
 
 /** 3×3 median denoise across luminance neighborhoods. */
 export function applyDenoise(data: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(data.length);
+  const out = new Uint8ClampedArray(data);
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       const neighbors: number[] = [];
@@ -453,7 +455,7 @@ export function applyEmbossment(
   width: number,
   height: number,
 ): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(data.length);
+  const out = new Uint8ClampedArray(data);
   const kernel = [-2, -1, 0, -1, 1, 1, 0, 1, 2];
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
@@ -538,8 +540,13 @@ export function applyImageFilters(
   // Sensor windowing first: map 12-bit [f38..f34] to 8-bit [0..255]
   let out = applySensorWindow(data, state.f34, state.f38);
   
-  // FPN suppression before high-gain stages to prevent column artifacts
-  out = suppressColumnFPN(out, width, height);
+  // FPN suppression: only when the sensor window is non-neutral.
+  // Suppressing FPN on a plain 8-bit JPEG shifts each column's mean toward
+  // the global mean, creating vertical banding between tooth and background
+  // columns. Only applies when the user actually moved F34/F38 sliders.
+  if (!(state.f34 === 0 && state.f38 === 4095)) {
+    out = suppressColumnFPN(out, width, height);
+  }
   
   out = applyBrightnessContrast(out, state.brightness, state.contrast);
   out = applyGamma(out, state.gamma);

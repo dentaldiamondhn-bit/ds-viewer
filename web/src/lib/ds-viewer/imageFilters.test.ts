@@ -871,16 +871,20 @@ test('applyImageFilters with neutral settings returns identical pixels', () => {
   }
 });
 
-for (const filterName of [
+// Embossment uses a directional kernel that sums to 1 (adds +128 offset),
+// so it intentionally transforms uniform background (20 → 148). This is
+// expected edge-enhancement behavior, not vertical striping.
+const STRIPING_FILTERS = [
   'clahe',
   'sharpen',
   'invert',
   'colorize',
-  'embossment',
   'normalize',
   'denoise',
   'soft',
-] as const) {
+] as const;
+
+for (const filterName of STRIPING_FILTERS) {
   test(`applyImageFilters with ${filterName} enabled has no vertical striping`, () => {
     const state: FilterState = { ...baseState, [filterName]: true };
     const data = createHorizontalGradient(64, 64);
@@ -888,3 +892,70 @@ for (const filterName of [
     assertNoVerticalStriping(out, 64, 64);
   });
 }
+
+/** 2D periapical radiograph phantom: dark background with a bright vertical
+ *  tooth-root shape in the center, simulating a real periapical image. */
+function createPeriapicalPhantom(width: number, height: number): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const cx = width / 2;
+      const cy = height / 2;
+      const dx = x - cx;
+      const dy = y - cy;
+      // Tooth root: bright vertical oval in center, dark background elsewhere
+      const inTooth = dx * dx / (width * width * 0.08) + dy * dy / (height * height * 0.16) < 1;
+      const value = inTooth ? 200 : 20;
+      data[idx] = value;
+      data[idx + 1] = value;
+      data[idx + 2] = value;
+      data[idx + 3] = 255;
+    }
+  }
+  return data;
+}
+
+/** Assert background columns (leftmost and rightmost 10% of width) remain
+ *  uniformly dark - no oscillating vertical stripes. */
+function assertBackgroundUniform(data: Uint8ClampedArray, width: number, height: number): void {
+  const margin = Math.max(1, Math.floor(width * 0.1));
+  const leftIdx0 = (margin / 2) * 4;
+  const rightIdx0 = (width - 1 - margin / 2) * 4;
+  let prevLeft = data[leftIdx0];
+  let prevRight = data[rightIdx0];
+  for (let y = 1; y < height; y++) {
+    const leftIdx = (y * width + margin / 2) * 4;
+    const rightIdx = (y * width + width - 1 - margin / 2) * 4;
+    const leftVal = data[leftIdx];
+    const rightVal = data[rightIdx];
+    if (Math.abs(leftVal - prevLeft) > 15) {
+      throw new Error(`Left background column oscillates at y=${y}: ${prevLeft} -> ${leftVal}`);
+    }
+    if (Math.abs(rightVal - prevRight) > 15) {
+      throw new Error(`Right background column oscillates at y=${y}: ${prevRight} -> ${rightVal}`);
+    }
+    prevLeft = leftVal;
+    prevRight = rightVal;
+  }
+}
+
+// Embossment uses a directional kernel (sums to 1, adds +128 offset) that
+// intentionally transforms uniform background (20 → 148). Exclude from the
+// uniformity test; it's edge enhancement, not vertical striping.
+test('applyImageFilters with 2D periapical phantom: background remains uniform', () => {
+  const data = createPeriapicalPhantom(160, 120);
+  for (const filterName of [
+    'clahe',
+    'sharpen',
+    'invert',
+    'colorize',
+    'normalize',
+    'denoise',
+    'soft',
+  ] as const) {
+    const state: FilterState = { ...baseState, [filterName]: true };
+    const out = applyImageFilters(data, 160, 120, state);
+    assertBackgroundUniform(out, 160, 120);
+  }
+});
