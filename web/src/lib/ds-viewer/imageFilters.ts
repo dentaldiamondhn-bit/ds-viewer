@@ -21,6 +21,37 @@ function clamp(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
 }
 
+/** Gentle 1D scanline-ripple pre-filter.
+ *  Blends each pixel with its vertical neighbors only when the local difference
+ *  is small (|delta| <= 6 gray levels), preserving real anatomical edges where
+ *  |delta| > 6. Removes +/-2-4 gray level CMOS readout ripple without blurring
+ *  trabecular bone, root canals, or enamel margins.
+ */
+function suppressSensorScanlines(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(data);
+  const THRESHOLD = 6;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 4;
+      const val = data[idx];
+      const above = data[((y - 1) * width + x) * 4];
+      const below = data[((y + 1) * width + x) * 4];
+      const avg = (above + below) / 2;
+      if (Math.abs(val - avg) <= THRESHOLD) {
+        const blended = (val + avg) / 2;
+        out[idx] = blended;
+        out[idx + 1] = blended;
+        out[idx + 2] = blended;
+      }
+    }
+  }
+  return out;
+}
+
 /** Column-mean normalization to suppress Fixed-Pattern Noise (FPN).
  *  Computes per-column mean, then subtracts column mean and adds global mean.
  *  This removes vertical streaks from CMOS sensor column gain variations
@@ -167,7 +198,7 @@ export function applyClahe(
   width: number,
   height: number,
   tiles = 9,
-  clipLimit = 2,
+  clipLimit = 2.4,
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(data.length);
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return out;
@@ -231,6 +262,9 @@ export function applyClahe(
     }
   }
 
+  // Blend CLAHE result 65% with original 35% to avoid over-amplifying
+  // low-signal background regions. Apply smoothstep shadow roll-off so dark
+  // background (lum < 8) stays untouched and mid-tones (lum > 32) get full CLAHE.
   for (let y = 0; y < height; y++) {
     const gy = Math.min(tilesY - 1, Math.max(0, ((y + 0.5) * tilesY) / height - 0.5));
     const y0 = Math.floor(gy);
@@ -249,10 +283,21 @@ export function applyClahe(
       const br = luts[y1 * tilesX + x1][value];
       const top = tl + (tr - tl) * fx;
       const bottom = bl + (br - bl) * fx;
-      const v = clamp(top + (bottom - top) * fy);
-      out[idx] = v;
-      out[idx + 1] = v;
-      out[idx + 2] = v;
+      const claheVal = clamp(top + (bottom - top) * fy);
+
+      // Shadow roll-off: smoothstep(8, 32, origLum) reduces CLAHE influence
+      // in dark background where sensor noise dominates.
+      const origLum = data[idx];
+      const t = clamp((origLum - 8) / (32 - 8));
+      const rollOff = t * t * (3 - 2 * t);
+      const blended = claheVal * rollOff + value * (1 - rollOff);
+
+      // Blend 65% CLAHE + 35% original to avoid over-amplifying background.
+      const finalVal = clamp(blended * 0.65 + value * 0.35);
+
+      out[idx] = finalVal;
+      out[idx + 1] = finalVal;
+      out[idx + 2] = finalVal;
       out[idx + 3] = data[idx + 3];
     }
   }
@@ -449,14 +494,19 @@ export function applyColorize(data: Uint8ClampedArray): Uint8ClampedArray {
   return out;
 }
 
-/** 3×3 directional embossment [[-2,-1,0],[-1,1,1],[0,1,2]] + 128. */
+/** 3×3 directional embossment [[-1,-1,0],[-1,1,1],[0,1,1]] + 128, 45% relief.
+ *  Expects input pre-filtered by suppressSensorScanlines. Attenuates relief
+ *  gain in dark background (lum < 24) so bone trabeculae and root contours
+ *  stand out cleanly without turning background sensor scanlines into deep
+ *  vertical grooves.
+ */
 export function applyEmbossment(
   data: Uint8ClampedArray,
   width: number,
   height: number,
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(data);
-  const kernel = [-2, -1, 0, -1, 1, 1, 0, 1, 2];
+  const kernel = [-1, -1, 0, -1, 1, 1, 0, 1, 1];
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) {
       let sum = 0;
@@ -466,11 +516,16 @@ export function applyEmbossment(
           sum += data[src] * kernel[(ky + 1) * 3 + (kx + 1)];
         }
       }
-      const v = clamp(sum + 128);
+      const relief = clamp(sum + 128);
       const base = (y * width + x) * 4;
-      out[base] = v;
-      out[base + 1] = v;
-      out[base + 2] = v;
+      const origLum = data[base];
+      const baseLum = data[base];
+      // Dark background attenuation: relief vanishes below lum 24.
+      const att = clamp(origLum / 24);
+      const blended = baseLum * (1 - 0.45 * att) + relief * (0.45 * att);
+      out[base] = clamp(blended);
+      out[base + 1] = clamp(blended);
+      out[base + 2] = clamp(blended);
       out[base + 3] = data[base + 3];
     }
   }
@@ -552,6 +607,11 @@ export function applyImageFilters(
   out = applyGamma(out, state.gamma);
   out = applyColorAdjust(out, state.colorR, state.colorG, state.colorB);
   
+  // Scanline pre-filter before high-gain clinical filters that need it
+  if (state.embossment || state.sharpen) {
+    out = suppressSensorScanlines(out, width, height);
+  }
+
   // Clinical filters applied in order
   if (state.normalize) out = applyNormalize(out);
   if (state.denoise) out = applyDenoise(out, width, height);
