@@ -155,12 +155,26 @@ try {
 """
 
 
+def gray_from_rgb(rgb: np.ndarray) -> np.ndarray:
+    """Reduce 24-bpp RGB to luma the way the Phase 12 reference did.
+
+    GDI+ averaged the three channels and banker-rounded the result. Keeping
+    that formula in the portable path means both platforms compare against
+    the same reference definition; only the underlying JPEG decoder can still
+    differ.
+    """
+    channels = np.asarray(rgb).astype(np.float64, copy=False)
+    if channels.ndim != 3 or channels.shape[2] != 3:
+        raise ValueError("expected an (H, W, 3) RGB array")
+    return np.round(channels.mean(axis=2)).astype(np.uint8)
+
+
 def _decode_reference_gray(jpeg_path: Path) -> np.ndarray:
     """Decode the paired JPEG the same way the Phase 12 validation did.
 
     The recorded Phase 12 metrics used GDI+ 24-bpp RGB with banker-rounded
-    channel averages. Pillow's R channel is the portable fallback, but it
-    produces slightly different JPEG decoder output on Windows.
+    channel averages. Non-Windows builds decode with Pillow and apply the same
+    banker-rounded average, so the two paths differ only in decoder output.
     """
     if os.name == "nt":
         temporary = Path(tempfile.gettempdir()) / f"handy-decoder-gray-{uuid.uuid4().hex}.bin"
@@ -187,7 +201,7 @@ def _decode_reference_gray(jpeg_path: Path) -> np.ndarray:
                 temporary.unlink()
 
     with Image.open(jpeg_path) as image:
-        return np.asarray(image.convert("RGB"))[:, :, 0].copy()
+        return gray_from_rgb(np.asarray(image.convert("RGB")))
 
 
 def validate_against_jpeg(predicted: np.ndarray, jpeg_path: Path) -> ValidationMetrics:
