@@ -14,7 +14,10 @@ export interface StudyGridProps {
   onSelect: (imageId: string) => void;
   onSelectMultiple: (ids: Set<string>) => void;
   /** Opens the editor for EXACTLY the double-clicked tile's radiograph — the
-   *  section-level handler used the stale `selectedImageId` selection. */
+   *  section-level handler used the stale `selectedImageId` selection. */  selectedSlotIndex?: number | null;
+  onSelectEmptySlot?: (slotIndex: number) => void;
+  onOpenEmptySlot?: (slotIndex: number) => void;
+
   onEdit?: (imageId: string) => void;
   className?: string;
   tileLayout?: boolean;
@@ -25,8 +28,11 @@ export default function StudyGrid({
   images,
   selectedImageId,
   selectedImageIds,
+  selectedSlotIndex = null,
   onSelect,
   onSelectMultiple,
+  onSelectEmptySlot,
+  onOpenEmptySlot,
   onEdit,
   className = 'ds-glass rounded-2xl pt-1.5 px-3 pb-3',
   tileLayout = false,
@@ -94,14 +100,21 @@ export default function StudyGrid({
               >
                 <div className="ds-rim relative overflow-hidden rounded-xl bg-neutral-950/90 focus-within:ring-2 focus-within:ring-clinical-accent h-full min-h-0 border border-white/10">
                   {!active ? (
-                    <div
-                      role="img"
-                      aria-label={`Espacio vacío ${slot.slot + 1}`}
-                      className={`${tileBase} flex-col gap-1`}
+                    <button
+                      type="button"
+                      onClick={() => onSelectEmptySlot?.(slot.slot)}
+                      onDoubleClick={() => onOpenEmptySlot?.(slot.slot)}
+                      aria-label={`Espacio vac\u00edo ${slot.slot + 1}`}
+                      aria-pressed={selectedSlotIndex === slot.slot}
+                      className={`${tileBase} select-none cursor-pointer flex-col gap-1 outline-none transition ${
+                        selectedSlotIndex === slot.slot
+                          ? 'border-sky-400 ring-2 ring-sky-400/50 bg-sky-500/10'
+                          : 'hover:bg-white/5'
+                      }`}
                     >
                       <span className="text-2xl font-semibold">{slot.slot + 1}</span>
-                      <span className="text-xs text-white/70">Espacio vacío</span>
-                    </div>
+                      <span className="text-xs text-white/70">Espacio vac\u00edo</span>
+                    </button>
                   ) : (
                     <>
                       <div className="relative w-full h-full">

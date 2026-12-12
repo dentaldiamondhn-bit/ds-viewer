@@ -12,6 +12,7 @@ import {
   connectExistingWebUsb,
   createPreviewRenderer,
   disconnect,
+  requestWebUsbSensor,
   retoneMapFrame,
   setTriggerSensitivity,
   type ClinicalCaptureMode,
@@ -109,8 +110,8 @@ export default function SensorCapturePanel({
   const autoCaptureLoopRef = useRef<Promise<void> | null>(null);
   const autoCaptureAbortRef = useRef<AbortController | null>(null);
 
-  const [status, setStatus] = useState<CapturePanelStatus>('waiting');
-  const [message, setMessage] = useState('Esperando disparo de rayos X...');
+  const [status, setStatus] = useState<CapturePanelStatus>('idle');
+  const [message, setMessage] = useState('No se encontró dispositivo USB');
   const [warning, setWarning] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetryState>({
     peakSignal: 0,
@@ -178,7 +179,7 @@ export default function SensorCapturePanel({
     });
     setMessage(
       next === 'ready'
-        ? `Radiograf?a de ${WIDTH}?${HEIGHT} capturada.`
+        ? `Radiografía de ${WIDTH}?${HEIGHT} capturada.`
         : capturePrompt(mapped, 'immediate'),
     );
   };
@@ -222,7 +223,7 @@ export default function SensorCapturePanel({
     setSliders(next.sliders);
     setInvert(false);
     setStatus('ready');
-    setMessage(`Radiograf?a de ${WIDTH}?${HEIGHT} capturada.`);
+    setMessage(`Radiografía de ${WIDTH}?${HEIGHT} capturada.`);
     setWarning(null);
     setUsbDebug(prev => ({ ...prev, state: 'ready' }));
     if (next.decoded && next.decoded.corrected) {
@@ -278,6 +279,23 @@ export default function SensorCapturePanel({
     if (rezeroPromiseRef.current === pending) rezeroPromiseRef.current = null;
   }
 
+
+  async function connectSensor() {
+    try {
+      setStatus('connecting');
+      setMessage('Conectando al sensor...');
+      const info = await requestWebUsbSensor();
+      if (info) {
+        setUsbDebug(prev => ({ ...prev, connected: true, state: 'initializing', lastError: null }));
+        setStatus('waiting');
+        setMessage('Esperando disparo de rayos X...');
+      }
+    } catch (error) {
+      setStatus('idle');
+      setUsbDebug(prev => ({ ...prev, connected: false, state: 'disconnected', lastError: errorMessage(error) }));
+      setMessage('No se encontr\u00f3 dispositivo USB');
+    }
+  }
   async function runAutoCaptureLoop() {
     if (autoCaptureLoopRef.current) return;
 
@@ -324,7 +342,7 @@ export default function SensorCapturePanel({
             } else if (study) {
               // Manual mode: leave preview ready for explicit Guardar.
               setStatus('ready');
-              setMessage(`Radiograf?a de ${WIDTH}?${HEIGHT} capturada.`);
+              setMessage(`Radiografía de ${WIDTH}?${HEIGHT} capturada.`);
               while (!controller.signal.aborted && !autoSaveRef.current && resultRef.current !== null && savedResultRef.current !== resultRef.current) {
                 await new Promise(resolve => setTimeout(resolve, 150));
               }
@@ -416,7 +434,7 @@ export default function SensorCapturePanel({
       } else {
         setResult(null);
         setStatus('complete');
-        setMessage('Serie completa ? todas las ranuras est?n ocupadas.');
+        setMessage('Serie completa — todas las ranuras están ocupadas.');
         setUsbDebug(prev => ({ ...prev, state: 'ready' }));
         autoCaptureAbortRef.current?.abort();
       }
@@ -456,10 +474,20 @@ export default function SensorCapturePanel({
       // still releasing the shared controller.
       if (pendingTeardown) await pendingTeardown;
       const info = await connectExistingWebUsb();
-      if (!info || generationRef.current !== generation) return;
+      if (generationRef.current !== generation) return;
+      if (!info) {
+        setUsbDebug(prev => ({ ...prev, connected: false, state: 'disconnected' }));
+        setStatus('idle');
+        setMessage('No se encontró dispositivo USB');
+        return;
+      }
       setUsbDebug(prev => ({ ...prev, connected: true, state: 'initializing' }));
+      setStatus('waiting');
+      setMessage('Esperando disparo de rayos X...');
     })().catch(() => {
-      // Silent fallback: the operator can still use either capture button.
+      setUsbDebug(prev => ({ ...prev, connected: false, state: 'disconnected' }));
+      setStatus('idle');
+      setMessage('No se encontró dispositivo USB');
     });
     startupPromiseRef.current = startup;
     return () => {
@@ -489,7 +517,7 @@ export default function SensorCapturePanel({
         setMessage('Esperando disparo de rayos X...');
       }
       void runAutoCaptureLoop();
-    } else if (status === 'error' || status === 'complete' || !usbDebug.connected) {
+    } else if ((status === 'error' || status === 'complete' || !usbDebug.connected) && autoCaptureLoopRef.current) {
       autoCaptureAbortRef.current?.abort();
       autoCaptureLoopRef.current = null;
     }
@@ -580,21 +608,37 @@ export default function SensorCapturePanel({
           <div className="flex min-h-0 flex-col gap-2 overflow-y-auto" aria-label="Estado y acciones de captura">
             <div className="grid gap-1.5 rounded-xl bg-white/5 p-2 text-xs text-clinical-ink">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Informaci?n</span>
+                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Información</span>
                 <span className={`rounded-full border px-2 py-0.5 font-semibold ${presentation.toneClass}`} data-status-tone={presentation.ariaTone}>
                   {presentation.label}
                 </span>
               </div>
-              <p className={`min-h-[3rem] rounded-lg border px-3 py-3 text-sm font-semibold ${statusBoxTone}`} role="status" aria-live="polite">
-                {message || 'Inicializando sensor...'}
-              </p>
+              {!usbDebug.connected && status !== 'connecting' ? (
+                <div className="grid gap-2">
+                  <p className="min-h-[3rem] rounded-lg border border-red-500/60 bg-red-600 px-3 py-3 text-sm font-semibold text-white" role="status" aria-live="polite">
+                    No se encontró dispositivo USB
+                  </p>
+                  <button
+                    type="button"
+                    className={COMPACT_PRIMARY_BUTTON_CLASSES}
+                    onClick={() => { void connectSensor(); }}
+                    aria-label="Conectar sensor USB"
+                  >
+                    Conectar Sensor USB
+                  </button>
+                </div>
+              ) : (
+                <p className={`min-h-[3rem] rounded-lg border px-3 py-3 text-sm font-semibold ${statusBoxTone}`} role="status" aria-live="polite">
+                  {message || 'Inicializando sensor...'}
+                </p>
+              )}
               {warning && (
                 <p className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-2 text-amber-200" role="alert">
                   {warning}
                 </p>
               )}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Calibraciones / Configuraci?n Avanzada</span>
+                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Calibraciones / Configuración Avanzada</span>
               </div>
               <dl className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-slate-950/40 p-2">
@@ -643,8 +687,8 @@ export default function SensorCapturePanel({
 
             <div className="grid gap-1.5 rounded-xl bg-white/5 p-2 text-xs text-clinical-ink">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Ubicaci?n de Dientes</span>
-                <span className="text-[0.7rem] text-clinical-muted">Posici?n {selectedSlot + 1}</span>
+                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Ubicación de Dientes</span>
+                <span className="text-[0.7rem] text-clinical-muted">Posición {selectedSlot + 1}</span>
               </div>
               <div>
                 <p className="font-semibold">SAlignment {study?.sAlignment ?? '—'} · {layout.label}</p>

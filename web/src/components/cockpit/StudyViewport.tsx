@@ -13,9 +13,12 @@ export interface StudyViewportProps {
   images: readonly ClinicImage[];
   selectedImageId: string | null;
   selectedImageIds: Set<string>;
+  selectedSlotIndex?: number | null;
   pinnedStudies: readonly ClinicStudy[];
   onSelect: (imageId: string) => void;
   onSelectMultiple: (ids: Set<string>) => void;
+  onSelectEmptySlot?: (slotIndex: number) => void;
+  onOpenEmptySlot?: (slotIndex: number) => void;
   onEdit: (imageId: string) => void;
   onOpenStudy: (studyId: string) => void;
   onCreateStudy: () => void;
@@ -28,8 +31,11 @@ export default function StudyViewport({
   images,
   selectedImageId,
   selectedImageIds,
+  selectedSlotIndex = null,
   onSelect,
   onSelectMultiple,
+  onSelectEmptySlot,
+  onOpenEmptySlot,
   pinnedStudies,
   onEdit,
   onOpenStudy,
@@ -81,8 +87,11 @@ export default function StudyViewport({
         images={images}
         selectedImageId={selectedImageId}
         selectedImageIds={selectedImageIds}
+        selectedSlotIndex={selectedSlotIndex}
         onSelect={onSelect}
         onSelectMultiple={onSelectMultiple}
+        onSelectEmptySlot={onSelectEmptySlot}
+        onOpenEmptySlot={onOpenEmptySlot}
         onEdit={onEdit}
         className={RADIOGRAPH_CARD_CLASSES}
         tileLayout={tileLayout}

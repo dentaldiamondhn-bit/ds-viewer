@@ -35,7 +35,7 @@ test('a real capture failure still surfaces its error', () => {
 test('capturePrompt uses the direct-readout instruction during immediate capture', () => {
   assert.equal(
     capturePrompt('transferring', 'immediate'),
-    'Lectura directa del sensor ? transfiriendo imagen...',
+    'Lectura directa del sensor — transfiriendo imagen...',
   );
   assert.equal(
     capturePrompt('waiting', 'auto-trigger'),

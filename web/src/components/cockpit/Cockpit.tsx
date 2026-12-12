@@ -117,6 +117,8 @@ export default function Cockpit({
   const [editorOpen, setEditorOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureInitialSlot, setCaptureInitialSlot] = useState<number | null>(null);
+  const [selectedSlotIndex, setSelectedSlotIndex] = useState<number | null>(null);
+  const [slotAlertOpen, setSlotAlertOpen] = useState(false);
   const [slideshow, setSlideshow] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [leftVisible, setLeftVisible] = useState(true);
@@ -327,27 +329,20 @@ export default function Cockpit({
         setStatusMessage('Seleccione un estudio antes de capturar.');
         return;
       }
-      const { resolveCaptureSlot } = await import('./sensorCaptureState.ts');
       const { pickInitialSensorSlot } = await import('./sensorCaptureState.ts');
-      const state = resolveCaptureSlot({
-        sAlignment: activeStudy.sAlignment,
-        description: activeStudy.sDescription,
-        images: studyImages,
-        studyId: activeStudy.studyId,
-        selectedSlot: activeImage?.iArrayPos ?? null,
-      });
       const picked = pickInitialSensorSlot({
         sAlignment: activeStudy.sAlignment,
         description: activeStudy.sDescription,
         images: studyImages,
         studyId: activeStudy.studyId,
-        selectedSlot: activeImage?.iArrayPos ?? null,
+        selectedSlot: selectedSlotIndex ?? activeImage?.iArrayPos ?? null,
       });
       if (picked.slot == null) {
-        window.alert(picked.alert ?? 'Seleccione una ranura vac?a');
-        setStatusMessage(picked.alert ?? 'Seleccione una ranura vac?a');
+        setSlotAlertOpen(true);
+        setStatusMessage('Seleccione una ranura vac\u00eda');
         return;
       }
+      setSelectedSlotIndex(picked.slot);
       setCaptureInitialSlot(picked.slot);
       setCaptureOpen(true);
       setStatusMessage(`Captura por sensor abierta para ${activeStudy.patientName}.`);
@@ -545,6 +540,15 @@ export default function Cockpit({
   }
 
   // Keyboard handler for Delete key
+  useEffect(() => {
+    if (!slotAlertOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' || event.key === 'Enter') { event.preventDefault(); setSlotAlertOpen(false); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [slotAlertOpen]);
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       // Ignore if focus is in an input, textarea, or select
@@ -779,11 +783,22 @@ export default function Cockpit({
                 images={studyImages}
                 selectedImageId={selectedImageId}
                 selectedImageIds={selectedImageIds}
-                onSelect={setSelectedImageId}
+                selectedSlotIndex={selectedSlotIndex}
+                onSelect={(imageId) => { setSelectedImageId(imageId); setSelectedSlotIndex(null); }}
                 onSelectMultiple={setSelectedImageIds}
+                onSelectEmptySlot={(slotIndex) => { setSelectedSlotIndex(slotIndex); setSelectedImageId(null); }}
+                onOpenEmptySlot={(slotIndex) => {
+                  setSelectedSlotIndex(slotIndex);
+                  setSelectedImageId(null);
+                  if (!activeStudy) { setStatusMessage('Seleccione un estudio antes de capturar.'); return; }
+                  setCaptureInitialSlot(slotIndex);
+                  setCaptureOpen(true);
+                  setStatusMessage(`Captura por sensor abierta para ${activeStudy.patientName}.`);
+                }}
                 pinnedStudies={pinnedStudies}
                 onEdit={(imageId) => {
                   setSelectedImageId(imageId);
+                  setSelectedSlotIndex(null);
                   setEditorOpen(true);
                 }}
                 onOpenStudy={openStudy}
@@ -904,7 +919,24 @@ export default function Cockpit({
       )}
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
-            {captureOpen && (
+            {slotAlertOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Seleccione una ranura vac\u00eda">
+          <div className="ds-glass ds-rim w-full max-w-sm rounded-2xl border-white/10 p-5 text-center">
+            <p className="text-sm font-medium text-clinical-ink">Seleccione una ranura vac\u00eda</p>
+            <p className="mt-2 text-xs text-clinical-muted">Elija un espacio vac\u00edo en el montaje antes de capturar con el sensor.</p>
+            <button
+              type="button"
+              autoFocus
+              className="ds-rim mt-4 rounded-lg bg-sky-600/80 px-4 py-2 text-sm font-medium text-white outline-none transition hover:bg-sky-500 focus-visible:ring-2 focus-visible:ring-sky-400"
+              onClick={() => setSlotAlertOpen(false)}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); setSlotAlertOpen(false); } }}
+            >
+              Aceptar
+            </button>
+          </div>
+        </div>
+      )}
+      {captureOpen && (
         <SensorCapturePanel
           study={activeStudy}
           images={studyImages}

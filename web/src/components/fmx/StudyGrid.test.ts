@@ -743,3 +743,13 @@ test('empty viewport shows the PWA icon instead of the DS monogram', () => {
   assert.ok(viewport.includes('onCreateStudy'), 'create action is wired through Cockpit');
   assert.ok(viewport.includes('radiografías'), 'empty state copy is Spanish');
 });
+
+
+test('empty mount slot is clickable and double-clickable with active blue selection', () => {
+  const text = source('../../components/fmx/StudyGrid.tsx');
+  assert.ok(text.includes('onSelectEmptySlot?.(slot.slot)'), 'single click selects empty slot');
+  assert.ok(text.includes('onOpenEmptySlot?.(slot.slot)'), 'double click opens capture on empty slot');
+  assert.ok(text.includes('select-none cursor-pointer'), 'empty slot avoids accidental text selection');
+  assert.ok(text.includes('border-sky-400 ring-2 ring-sky-400/50 bg-sky-500/10'), 'active empty slot has blue selection');
+  assert.ok(text.includes('selectedSlotIndex'), 'grid tracks selected empty slot index');
+});

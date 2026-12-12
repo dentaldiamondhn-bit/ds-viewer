@@ -41,7 +41,20 @@ test('panel source wires armed waiting, save/advance, and full-series completion
   assert.ok(s.includes("setStatus('saving')"));
   assert.ok(s.includes("saveCapturedRadiograph"));
   assert.ok(s.includes("nextCaptureSlot"));
-  assert.ok(s.includes("Serie completa ? todas las ranuras est?n ocupadas."));
-  assert.ok(s.includes("Ubicaci?n de Dientes"));
-  assert.ok(s.includes("Informaci?n"));
+  assert.ok(s.includes("Serie completa \u2014 todas las ranuras est\u00e1n ocupadas."));
+  assert.ok(s.includes("Ubicaci\u00f3n de Dientes"));
+  assert.ok(s.includes("Informaci\u00f3n"));
 });
+
+test('panel shows disconnected USB state with connect action and no window.alert', () => {
+  const panel = source('../cockpit/SensorCapturePanel.tsx');
+  const cockpit = source('../cockpit/Cockpit.tsx');
+  assert.ok(panel.includes("No se encontr\u00f3 dispositivo USB"));
+  assert.ok(panel.includes('Conectar Sensor USB'));
+  assert.ok(panel.includes('requestWebUsbSensor'));
+  assert.ok(panel.includes('bg-red-600'));
+  assert.ok(!cockpit.includes('window.alert'));
+  assert.ok(cockpit.includes('Seleccione una ranura vac\\u00eda'));
+  assert.ok(cockpit.includes('slotAlertOpen'));
+});
+

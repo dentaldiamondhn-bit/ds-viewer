@@ -351,6 +351,7 @@ function session(): BenchSession {
 }
 
 export const connectWebUsb = (): Promise<DeviceInfo> => session().connectWebUsb();
+export const requestWebUsbSensor = (): Promise<DeviceInfo> => session().connectWebUsb();
 export const connectExistingWebUsb = (): Promise<DeviceInfo | undefined> =>
   session().connectExistingWebUsb();
 export const calibrateClinicalBaseline = (

@@ -26,7 +26,7 @@ export const STATUS_PRESENTATION: Record<CapturePanelStatus, StatusPresentation>
     ariaTone: 'sky',
   },
   calibrating: {
-    label: 'Calibrando l?nea base...',
+    label: 'Calibrando línea base...',
     toneClass: 'border-indigo-400/40 bg-indigo-500/10 text-indigo-200',
     ariaTone: 'indigo',
   },
@@ -46,7 +46,7 @@ export const STATUS_PRESENTATION: Record<CapturePanelStatus, StatusPresentation>
     ariaTone: 'amber',
   },
   ready: {
-    label: 'Radiograf?a lista',
+    label: 'Radiografía lista',
     toneClass: 'border-cyan-400/40 bg-cyan-500/10 text-cyan-200',
     ariaTone: 'cyan',
   },
@@ -68,22 +68,22 @@ export const STATUS_PRESENTATION: Record<CapturePanelStatus, StatusPresentation>
 };
 
 const STATUS_PROMPTS: Record<CapturePanelStatus, string> = {
-  idle: 'A?n no hay conexi?n con el sensor.',
+  idle: 'Aún no hay conexión con el sensor.',
   connecting: 'Conectando al sensor...',
-  calibrating: 'Midiendo la l?nea base oscura. Mantenga el sensor sin exponer.',
+  calibrating: 'Midiendo la línea base oscura. Mantenga el sensor sin exponer.',
   waiting: 'Esperando disparo de rayos X...',
   transferring: 'Transfiriendo imagen...',
   saving: 'Guardando imagen...',
-  ready: 'Radiograf?a lista',
+  ready: 'Radiografía lista',
   saved: 'Guardado en el estudio',
-  complete: 'Serie completa ? todas las ranuras est?n ocupadas.',
+  complete: 'Serie completa — todas las ranuras están ocupadas.',
   error: 'Error de captura',
 };
 
 /** Direct readout has an operator instruction; the armed wait does not. */
 export function capturePrompt(status: CapturePanelStatus, mode: ClinicalCaptureMode): string {
   if (status === 'transferring' && mode === 'immediate') {
-    return 'Lectura directa del sensor ? transfiriendo imagen...';
+    return 'Lectura directa del sensor — transfiriendo imagen...';
   }
   return STATUS_PROMPTS[status];
 }
@@ -231,7 +231,7 @@ export function canAutoSave(input: AutoSaveGate): boolean {
   );
 }
 
-export const EMPTY_SLOT_ALERT = 'Seleccione una ranura vac?a';
+export const EMPTY_SLOT_ALERT = 'Seleccione una ranura vacía';
 
 export function resolveSensorOpenSlot(input: CaptureSlotInput): { open: boolean; slot: number | null; alert: string | null } {
   const state = resolveCaptureSlot(input);
