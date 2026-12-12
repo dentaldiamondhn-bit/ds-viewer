@@ -344,14 +344,25 @@ export class CaptureController implements SensorTransport {
   }
 
   /**
-   * Arms the sensor and waits for the hardware X-ray trigger (CMD_B5).
-   * CMD_B5 blocks on the bulk-IN pipe until the sensor's internal
-   * X-ray trigger circuitry detects flux. This is the TRUE hardware trigger,
-   * not pixel-delta math. The method returns only when X-ray has been detected.
+   * Arms the sensor and waits for the hardware X-ray trigger via CMD_B8 polling.
    *
-   * Implements continuous retry: if bulkInByteCount times out, returns 0 bytes,
-   * or throws a transient timeout while waiting for the X-ray operator to fire,
-   * it automatically retries CMD_B5 continuously while armed (!abortSignal.aborted).
+   * True trigger protocol (matching native DS Viewer):
+   * 1. On arm, capture the settled idle ADC baseline (baselineAdc ~65,490-65,535
+   *    for inverting CMOS, or ~0-500 for non-inverting) by taking the first
+   *    CMD_B8 sample after arming.
+   * 2. Poll CMD_B8 in a loop while armed (!abortSignal.aborted):
+   *    - Compute bidirectional ADC delta: delta = Math.abs(sampleAdc - baselineAdc)
+   *    - Only trigger when delta >= triggerThreshold (triggerMargin, default 1000)
+   *    - Ignores normal ±100 idle noise around 65,535 (inverting CMOS dark current)
+   *    - Catches BOTH downward (65,500 → <64,500) and upward X-ray pulses!
+   * 3. Only AFTER delta >= triggerThreshold fires:
+   *    - Transition to yellow "Transfiriendo imagen...", read full frame,
+   *    - Validate frame (allow mean < baseline for inverting CMOS),
+   *    - Transition to yellow "Guardando imagen...", save to Dexie + queue Supabase Storage (diamond_xrays),
+   *    - Advance targetSlot to next empty slot, re-arm back to green "Esperando disparo de rayos X...".
+   * 4. NEVER leave UI stuck in yellow "transferring": if frame readout/validation
+   *    fails, immediately reset status back to green "Esperando disparo de rayos X..."
+   *    and continue polling!
    */
   async armXrayTrigger(signal: AbortSignal): Promise<void> {
     return this.serialize('armXrayTrigger', async () => {
@@ -368,79 +379,145 @@ export class CaptureController implements SensorTransport {
       else signal.addEventListener('abort', forwardAbort, { once: true });
       const waitTimer = setTimeout(() => wait.abort(), this.triggerWaitTimeoutMs);
 
-      let lastSignal = 0;
-      let lastBad = 0;
+      let baselineAdc: number | null = null;
       let peakSignal = 0;
 
       try {
-        // Arm the sensor for hardware trigger (CMD_B7)
+        // Arm the sensor for trigger (CMD_B7)
         await this.outEcho(CMD_B7, wait.signal);
-        console.debug('[handy-sensor] armXrayTrigger: sensor armed, waiting for CMD_B5 trigger...');
+        console.debug('[handy-sensor] armXrayTrigger: sensor armed, starting CMD_B8 baseline + trigger loop...');
 
-        // Continuously poll CMD_B5 until X-ray trigger fires or abort
-        // Uses shorter individual timeouts (5s) so we can retry on timeout/0-byte packets
-        const SINGLE_POLL_TIMEOUT_MS = 5000;
-
-        while (!wait.signal.aborted) {
-          console.debug('[handy-sensor] armXrayTrigger: polling CMD_B5 for X-ray trigger...');
-
+        // Phase 1: Establish idle ADC baseline (first few CMD_B8 samples)
+        console.debug('[handy-sensor] armXrayTrigger: establishing idle ADC baseline...');
+        for (let baselinePoll = 0; baselinePoll < 5 && !wait.signal.aborted; baselinePoll++) {
           try {
-            // Issue CMD_B5 and wait for bulk-IN with short timeout
-            await this.vendorOut(CMD_B5, Uint8Array.of(0));
-            const payload = await this.transport.bulkInByteCount(
-              this.triggerSampleBytes,
-              wait.signal,
-              SINGLE_POLL_TIMEOUT_MS,
-            );
-            await this.echoIn(CMD_B5, wait.signal);
+            const sample = await this.sampleTrigger(wait.signal);
+            if (sample && baselineAdc === null) {
+              baselineAdc = sample.mean;
+              this.triggerBaseline = baselineAdc;
+              this.baselineMeasured = true;
+              this.baseline = {
+                baseline: baselineAdc,
+                signal: baselineAdc,
+                bad: sample.bad,
+                cycles: Object.freeze([{ ...sample }]),
+                calibratedAt: Date.now(),
+              };
+              console.debug('[handy-sensor] armXrayTrigger: idle ADC baseline established', {
+                baselineAdc,
+              });
+            }
+          } catch (error) {
+            if (wait.signal.aborted) throw new UserAbortError();
+            const err = error as Error & { code?: string };
+            if (err.name === 'TimeoutError' || ('code' in err && err.code === 'ETIMEDOUT')) {
+              await this.delay(this.triggerPollDelayMs, wait.signal);
+              continue;
+            }
+            return this.recoverAfterAbort(normalizeAbort(error, wait.signal));
+          }
+        }
 
-            // If we got a payload, the hardware trigger fired - X-ray detected!
-            const sample = this.measureTrigger(payload, wait.signal);
-            lastSignal = sample.mean;
-            lastBad = sample.bad;
-            peakSignal = sample.mean;
+        if (baselineAdc === null) {
+          // Fallback: use configured baseline
+          baselineAdc = this.configuredBaseline || 65535;
+          this.triggerBaseline = baselineAdc;
+          this.baselineMeasured = true;
+          console.debug('[handy-sensor] armXrayTrigger: using fallback baseline', { baselineAdc });
+        }
+
+        // Notify UI: armed & waiting (green "Esperando disparo de rayos X...")
+        this.notifyTriggerTelemetry({
+          phase: 'armed',
+          baseline: baselineAdc,
+          signal: baselineAdc,
+          peakSignal: baselineAdc,
+          bad: 0,
+          margin: this.triggerMargin,
+          triggered: false,
+          cycle: 0,
+        });
+
+        // Phase 2: Continuous trigger polling loop
+        console.debug('[handy-sensor] armXrayTrigger: entering continuous trigger poll loop...', {
+          baselineAdc,
+          triggerThreshold: this.triggerMargin,
+        });
+
+        let pollCount = 0;
+        while (!wait.signal.aborted) {
+          pollCount++;
+          try {
+            const sample = await this.sampleTrigger(wait.signal);
+            if (!sample) {
+              // Not ready, brief delay before next poll
+              await this.delay(this.triggerPollDelayMs, wait.signal);
+              continue;
+            }
+
+            const sampleAdc = sample.mean;
+            const delta = Math.abs(sampleAdc - baselineAdc!);
+            peakSignal = Math.max(peakSignal, sampleAdc);
+
+            // Bidirectional delta check: trigger on EITHER direction
+            const triggered = delta >= this.triggerMargin;
 
             this.notifyTriggerTelemetry({
               phase: 'armed',
-              baseline: this.triggerBaseline,
-              signal: lastSignal,
+              baseline: baselineAdc,
+              signal: sampleAdc,
               peakSignal,
-              bad: lastBad,
-              margin: this.triggerMargin,
-              triggered: true,
-              cycle: 1,
-            });
-
-            console.debug('[handy-sensor] armXrayTrigger: X-ray trigger detected!', {
-              mean: sample.mean,
               bad: sample.bad,
-              baseline: this.triggerBaseline,
+              margin: this.triggerMargin,
+              triggered,
+              cycle: pollCount,
             });
 
-            this.currentState = 'initialized';
-            return;
-          } catch (error) {
-            // Check if aborted
-            if (wait.signal.aborted) {
-              throw new UserAbortError();
+            if (triggered) {
+              // X-RAY TRIGGER DETECTED!
+              console.debug('[handy-sensor] armXrayTrigger: X-RAY TRIGGER DETECTED!', {
+                baselineAdc,
+                sampleAdc,
+                delta,
+                threshold: this.triggerMargin,
+                direction: sampleAdc > baselineAdc! ? 'UP' : 'DOWN',
+              });
+
+              // Notify UI: transitioning to yellow "Transfiriendo imagen..."
+              this.notifyTriggerTelemetry({
+                phase: 'armed',
+                baseline: baselineAdc,
+                signal: sampleAdc,
+                peakSignal,
+                bad: sample.bad,
+                margin: this.triggerMargin,
+                triggered: true,
+                cycle: pollCount,
+              });
+
+              this.currentState = 'initialized';
+              return;
             }
 
+            // No trigger yet, brief delay before next poll
+            await this.delay(this.triggerPollDelayMs, wait.signal);
+          } catch (error) {
+            if (wait.signal.aborted) throw new UserAbortError();
+
             const err = error as Error & { name?: string; code?: string };
-            const isTimeout = err.name === 'TimeoutError' || err.code === 'ETIMEDOUT';
+            const isTimeout = err.name === 'TimeoutError' || ('code' in err && err.code === 'ETIMEDOUT');
             const isTransferTimeout = error instanceof TransferTimeoutError;
 
-            // On timeout or transient error, log and retry (continue loop)
             if (isTimeout || isTransferTimeout) {
-              console.debug('[handy-sensor] armXrayTrigger: CMD_B5 timeout, retrying...', {
+              console.debug('[handy-sensor] armXrayTrigger: CMD_B8 poll timeout, retrying...', {
                 error: err.message,
               });
               await this.delay(this.triggerPollDelayMs, wait.signal);
               continue;
             }
 
-            // On other errors, recover and rethrow
-            console.debug('[handy-sensor] armXrayTrigger: CMD_B5 error, recovering', {
-              error: err.message,
+            console.debug('[handy-sensor] armXrayTrigger: CMD_B8 error, recovering', {
+              error: (error as Error).message,
             });
             return this.recoverAfterAbort(normalizeAbort(error, wait.signal));
           }
@@ -594,6 +671,7 @@ export class CaptureController implements SensorTransport {
   /**
    * Captures a full frame and validates it contains genuine X-ray exposure.
    * Retries on invalid frames (dark noise, saturation) up to maxCaptureRetries.
+   * NEVER leaves UI stuck in yellow - if validation fails, logs and retries.
    */
   async captureValidatedFrame(signal?: AbortSignal): Promise<Uint8Array> {
     for (let attempt = 0; attempt <= this.maxCaptureRetries; attempt += 1) {

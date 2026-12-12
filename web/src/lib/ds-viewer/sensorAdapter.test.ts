@@ -414,17 +414,19 @@ test('bench session connects, arms, captures, and decodes a full frame', async (
   assert.equal(result.luma8, result.decoded.tonemapped);
   assert.equal(result.luma8.length, 1_920_000);
   assert.equal(controller.state, 'ready');
-  // New hardware trigger flow: direct CMD_B5 polling, no CMD_B8 sampleTrigger
-  assert.ok(!primitive.inCalls.some((call) => call.bRequest === CMD_B8 && call.wIndex === 1));
+  // New hardware trigger flow: CMD_B8 baseline (5 polls) + CMD_B8 trigger poll (1 poll) = 6 CMD_B8 calls
+  // Each poll requests triggerSampleBytes (22528) via CMD_B5 bulk IN
+  const cmdB8Calls = primitive.inCalls.filter(call => call.bRequest === CMD_B8 && call.wIndex === 1).length;
+  assert.equal(cmdB8Calls, 6, '5 baseline polls + 1 trigger poll');
   assert.deepEqual(
     primitive.bulkCalls,
-    [22528, WIRE_BYTES],
-    'single CMD_B5 poll (trigger detected on first payload) then full-frame read',
+    [22528, 22528, 22528, 22528, 22528, 22528, WIRE_BYTES],
+    '5 baseline polls (22528 each) + 1 trigger poll (22528) + full-frame read (WIRE_BYTES)',
   );
   assert.equal(
     primitive.outCalls.filter(request => request === CMD_B5).length,
-    1,
-    '0xb5 sent once for hardware X-ray trigger wait (trigger detected on first poll)',
+    6,
+    '0xb5 sent 6 times: 5 baseline polls + 1 trigger poll',
   );
   assert.ok(primitive.outCalls.includes(CMD_BE), 'capture uses the Force Dark Frame command');
   assert.ok(primitive.outCalls.includes(CMD_B6), 'capture reads the full frame after 0xbe');
@@ -748,9 +750,10 @@ test('acquireClinicalRadiograph immediate capture does not re-arm', async () => 
   assert.equal(first.mode, 'auto-trigger');
   const triggerCalls = primitive.inCalls.filter(call => call.bRequest === CMD_B8).length;
   const b5Calls = primitive.outCalls.filter(request => request === CMD_B5).length;
-  // New hardware trigger flow: direct CMD_B5 polling, no CMD_B8 sampleTrigger
-  assert.equal(triggerCalls, 0);
-  assert.ok(b5Calls >= 1);
+  // New hardware trigger flow: CMD_B8 baseline (5 polls) + CMD_B8 trigger poll (1 poll) = 6
+  assert.equal(triggerCalls, 6, '5 baseline polls + 1 trigger poll');
+  // Each poll sends CMD_B5 to request trigger sample payload
+  assert.equal(b5Calls, 6, 'CMD_B5 for each baseline poll + trigger poll');
   assert.equal(controller.state, 'ready');
   primitive.bulkCalls.length = 0;
 
