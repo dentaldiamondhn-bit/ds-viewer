@@ -104,10 +104,6 @@ function isAbortRecovery(error: unknown): boolean {
   return error instanceof UserAbortError || error instanceof TransferTimeoutError;
 }
 
-/**
- * Platform transports outside this package may still emit plain abort errors.
- * An aborted signal is authoritative; device message text never is.
- */
 function normalizeAbort(error: unknown, signal?: AbortSignal): unknown {
   if (isAbortRecovery(error)) return error;
   if (signal?.aborted) {
@@ -116,10 +112,6 @@ function normalizeAbort(error: unknown, signal?: AbortSignal): unknown {
   return error;
 }
 
-/**
- * Serializes every USB operation and owns the recovered state machine.
- * The controller never stores the redacted device-info bytes from 0xb1.
- */
 export class CaptureController implements SensorTransport {
   readonly kind: 'webusb' | 'capacitor-android';
   private currentState: CaptureState = 'disconnected';
@@ -181,7 +173,6 @@ export class CaptureController implements SensorTransport {
     this.mutableTriggerTelemetry = listener;
   }
 
-  /** Adjusts the exposure threshold between arm attempts without a new session. */
   setTriggerMargin(margin: number): void {
     if (!Number.isFinite(margin) || margin < 0) {
       throw new RangeError('trigger margin must be a non-negative finite number');
@@ -325,12 +316,6 @@ export class CaptureController implements SensorTransport {
     return this.measureTrigger(payload, signal);
   }
 
-  /**
-   * `0xb5` blocks on the bulk-IN pipe until X-ray flux arrives, so a dark
-   * baseline cannot be sampled with that command. Reset to the configured
-   * baseline without issuing any USB traffic; the armed wait below is the
-   * hardware's own trigger.
-   */
   async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
     return this.serialize('calibrateTriggerBaseline', async () => {
       throwIfAborted(signal);
@@ -357,6 +342,12 @@ export class CaptureController implements SensorTransport {
     });
   }
 
+  /**
+   * Arms the sensor and waits for the hardware X-ray trigger (CMD_B5).
+   * CMD_B5 blocks on the bulk-IN pipe until the sensor's internal
+   * X-ray trigger circuitry detects flux. This is the TRUE hardware trigger,
+   * not pixel-delta math. The method returns only when X-ray has been detected.
+   */
   async armXrayTrigger(signal: AbortSignal): Promise<void> {
     return this.serialize('armXrayTrigger', async () => {
       const reusable =
@@ -366,65 +357,54 @@ export class CaptureController implements SensorTransport {
       if (!reusable) throw new Error(`cannot arm from ${this.currentState}`);
       this.currentState = 'armed';
 
-      // 0xb5 blocks until X-ray flux arrives. Bound that wait to the clinical
-      // window and forward an operator Cancel into the same abort signal.
       const wait = new AbortController();
       const forwardAbort = () => wait.abort();
       if (signal.aborted) wait.abort();
       else signal.addEventListener('abort', forwardAbort, { once: true });
       const waitTimer = setTimeout(() => wait.abort(), this.triggerWaitTimeoutMs);
-      // Keep the last known reading so even a gated 0xb8 poll (which returns
-      // no 0xb5 packet) emits a heartbeat the UI can display.
+
       let lastSignal = 0;
       let lastBad = 0;
       let peakSignal = 0;
+
       try {
-        for (let poll = 0; poll < this.maxTriggerPolls; poll += 1) {
-          throwIfAborted(wait.signal);
-          const sample = await this.sampleTrigger(wait.signal);
-          if (sample) {
-            lastSignal = sample.mean;
-            lastBad = sample.bad;
-            peakSignal = Math.max(peakSignal, sample.mean);
-          }
-          if (sample && !this.baselineMeasured) {
-            // The first returned packet is the resting sensor state. A 0xb8
-            // gate alone cannot distinguish dark from exposure, so learn this
-            // mean once and require a real rise before capturing.
-            this.triggerBaseline = sample.mean;
-            this.baselineMeasured = true;
-            this.baseline = {
-              baseline: sample.mean,
-              signal: sample.mean,
-              bad: sample.bad,
-              cycles: Object.freeze([{ ...sample }]),
-              calibratedAt: Date.now(),
-            };
-          }
-          const triggered =
-            sample !== undefined &&
-            this.baselineMeasured &&
-            sample.bad <= TRIGGER_BAD_LIMIT &&
-            sample.mean > this.triggerBaseline + this.triggerMargin;
-          this.notifyTriggerTelemetry({
-            phase: 'armed',
-            baseline: this.baselineMeasured ? this.triggerBaseline : null,
-            signal: lastSignal,
-            peakSignal,
-            bad: lastBad,
-            margin: this.triggerMargin,
-            triggered,
-            cycle: poll + 1,
-          });
-          if (triggered) {
-            this.currentState = 'initialized';
-            return;
-          }
+        // Arm the sensor for hardware trigger (CMD_B7)
+        await this.outEcho(CMD_B7, wait.signal);
+
+        // Wait for hardware X-ray trigger via CMD_B5.
+        // This BLOCKS on the bulk-IN endpoint until the sensor's
+        // internal trigger circuitry detects X-ray flux.
+        await this.vendorOut(CMD_B5, Uint8Array.of(0));
+        await this.transport.bulkInByteCount(
+          this.triggerSampleBytes,
+          wait.signal,
+          this.triggerWaitTimeoutMs,
+        );
+        await this.echoIn(CMD_B5, wait.signal);
+
+        // Hardware trigger fired - X-ray detected!
+        // Read a quick sample for telemetry
+        const sample = await this.sampleTrigger(wait.signal);
+        if (sample) {
+          lastSignal = sample.mean;
+          lastBad = sample.bad;
+          peakSignal = sample.mean;
         }
-        throw new Error('xray trigger timeout');
+
+        this.notifyTriggerTelemetry({
+          phase: 'armed',
+          baseline: this.triggerBaseline,
+          signal: lastSignal,
+          peakSignal,
+          bad: lastBad,
+          margin: this.triggerMargin,
+          triggered: true,
+          cycle: 1,
+        });
+
+        this.currentState = 'initialized';
+        return;
       } catch (error) {
-        // A timeout, bad echo or aborted poll can leave the sensor mid-read.
-        // Recover from every failure so the next arm/Capture Now starts clean.
         return this.recoverAfterAbort(normalizeAbort(error, wait.signal));
       } finally {
         clearTimeout(waitTimer);
@@ -458,6 +438,57 @@ export class CaptureController implements SensorTransport {
     this.currentState = 'initialized';
   }
 
+  /**
+   * Validates that a captured frame contains a genuine X-ray exposure
+   * and not a dark/noise frame. A valid frame must have:
+   * - Sufficient dynamic range (not flat)
+   * - Not be saturated at 65535 (dark current saturation)
+   * - Minimum contrast above noise floor
+   */
+  private validateExposureFrame(corrected: Uint16Array): { valid: boolean; reason?: string } {
+    if (!corrected || corrected.length === 0) {
+      return { valid: false, reason: 'empty frame' };
+    }
+
+    let min = 65535;
+    let max = 0;
+    let sum = 0;
+    let saturatedCount = 0;
+    const SATURATION_THRESHOLD = 65500;
+
+    for (let i = 0; i < corrected.length; i++) {
+      const v = corrected[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
+      if (v >= SATURATION_THRESHOLD) saturatedCount++;
+    }
+
+    const mean = sum / corrected.length;
+    const dynamicRange = max - min;
+    const saturationRatio = saturatedCount / corrected.length;
+
+    // Reject frames that are:
+    // 1. Flat (dynamic range too small - indicates no X-ray attenuation)
+    // 2. Saturated at dark current level (65535 - no exposure)
+    // 3. Too dark (mean near baseline - no exposure)
+    const MIN_DYNAMIC_RANGE = 500; // Minimum contrast for genuine exposure
+    const MAX_SATURATION_RATIO = 0.1; // Max 10% pixels at saturation
+    const MIN_MEAN_ABOVE_BASELINE = 200; // Mean must be significantly above dark baseline
+
+    if (dynamicRange < MIN_DYNAMIC_RANGE) {
+      return { valid: false, reason: `insufficient dynamic range (${dynamicRange} < ${MIN_DYNAMIC_RANGE})` };
+    }
+    if (saturationRatio > MAX_SATURATION_RATIO) {
+      return { valid: false, reason: `excessive saturation (${(saturationRatio * 100).toFixed(1)}% pixels at dark current)` };
+    }
+    if (this.baselineMeasured && mean < this.triggerBaseline + MIN_MEAN_ABOVE_BASELINE) {
+      return { valid: false, reason: `mean too close to baseline (${mean.toFixed(0)} vs baseline ${this.triggerBaseline})` };
+    }
+
+    return { valid: true };
+  }
+
   async captureFullFrame(signal?: AbortSignal): Promise<Uint8Array> {
     return this.serialize('captureFullFrame', async () => {
       const reusable =
@@ -465,8 +496,6 @@ export class CaptureController implements SensorTransport {
         this.currentState === 'ready' ||
         this.currentState === 'armed';
       if (!reusable) throw new Error(`cannot capture from ${this.currentState}`);
-      // A signal already aborted on entry issued no commands, so there is no
-      // mid-command state to flush. In-flight aborts are recovered below.
       const abortedOnEntry = signal?.aborted === true;
       if (abortedOnEntry) {
         this.currentState = 'initialized';
@@ -484,8 +513,6 @@ export class CaptureController implements SensorTransport {
             wire = await this.transport.bulkInByteCount(WIRE_BYTES, signal);
           } catch (error) {
             const classified = normalizeAbort(error, signal);
-            // Aborts own a single recovery in the outer catch; only device
-            // failures are recovered here and retried.
             if (isAbortRecovery(classified)) throw classified;
             if (attempt >= this.maxCaptureRetries) throw classified;
             await this.recover(signal);
@@ -505,6 +532,38 @@ export class CaptureController implements SensorTransport {
       }
       throw new Error('capture retry limit reached');
     });
+  }
+
+  /**
+   * Captures a full frame and validates it contains genuine X-ray exposure.
+   * Retries on invalid frames (dark noise, saturation) up to maxCaptureRetries.
+   */
+  async captureValidatedFrame(signal?: AbortSignal): Promise<Uint8Array> {
+    for (let attempt = 0; attempt <= this.maxCaptureRetries; attempt += 1) {
+      const wire = await this.captureFullFrame(signal);
+      // Decode to check frame validity
+      const { decodeWire } = await import('../index.ts');
+      const decoded = decodeWire(wire);
+      const validation = this.validateExposureFrame(decoded.corrected);
+      if (validation.valid) {
+        return wire;
+      }
+      // Invalid frame - log and retry
+      this.notifyTriggerTelemetry({
+        phase: 'armed',
+        baseline: this.triggerBaseline,
+        signal: 0,
+        peakSignal: 0,
+        bad: 0,
+        margin: this.triggerMargin,
+        triggered: false,
+        cycle: 0,
+      });
+      if (attempt < this.maxCaptureRetries) {
+        await this.recover(signal);
+      }
+    }
+    throw new Error(`capture validation failed after ${this.maxCaptureRetries + 1} attempts: dark/noise frames rejected`);
   }
 
   async disconnect(): Promise<void> {

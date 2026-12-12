@@ -156,6 +156,11 @@ export interface BenchSession {
     signal?: AbortSignal;
     decodeOptions?: DecodeOptions;
   }): Promise<BenchCaptureResult>;
+  /** Captures a frame with hardware trigger and validates it contains genuine X-ray exposure. */
+  captureValidatedFrame(options?: {
+    signal?: AbortSignal;
+    decodeOptions?: DecodeOptions;
+  }): Promise<BenchCaptureResult>;
   disconnect(): Promise<void>;
 }
 
@@ -174,8 +179,6 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
   const defaultDecodeOptions = options.decodeOptions ?? {};
 
   const connectWebUsb = async (): Promise<DeviceInfo> => {
-    // A previous modal or failed capture may have left the shared device open
-    // in a non-usable state; start every explicit connect from a clean slate.
     if (controller.state !== 'disconnected') await controller.disconnect();
     const info = await controller.connect();
     await controller.initialize();
@@ -226,9 +229,15 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     return { wire, decoded, luma8: decoded.tonemapped };
   };
 
-  // The controller serializes every operation and throws if a second one
-  // starts while its lock is held. The adapter therefore owns the one active
-  // operation: a new request aborts and awaits it before touching the device.
+  const captureValidatedInternal = async ({
+    signal,
+    decodeOptions,
+  }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> => {
+    const wire = await controller.captureValidatedFrame(signal);
+    const decoded = decodeWire(wire, { ...defaultDecodeOptions, ...decodeOptions });
+    return { wire, decoded, luma8: decoded.tonemapped };
+  };
+
   interface ActiveOperation {
     signal: AbortController;
     promise: Promise<unknown>;
@@ -272,8 +281,6 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
       }
     })();
     record.promise = pending;
-    // A caller may never await the operation it abandons; keep that rejection
-    // silent without consuming it for callers that do await the returned promise.
     pending.catch(() => {});
     return pending;
   };
@@ -295,6 +302,14 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
   }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> =>
     startOperation(signal, internalSignal =>
       captureAndDecodeInternal({ signal: internalSignal, decodeOptions }),
+    );
+
+  const captureValidated = ({
+    signal,
+    decodeOptions,
+  }: { signal?: AbortSignal; decodeOptions?: DecodeOptions } = {}): Promise<BenchCaptureResult> =>
+    startOperation(signal, internalSignal =>
+      captureValidatedInternal({ signal: internalSignal, decodeOptions }),
     );
 
   const armAndCapture = ({
@@ -320,7 +335,7 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
       onArmingStart?.();
       await controller.armXrayTrigger(internalSignal);
       onCaptureStart?.();
-      return captureAndDecodeInternal({ signal: internalSignal, decodeOptions });
+      return captureValidatedInternal({ signal: internalSignal, decodeOptions });
     });
 
   const captureNow = ({
@@ -338,6 +353,7 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
     armAndCapture,
     captureAndDecode,
     captureNow,
+    captureValidatedFrame: captureValidated,
     async disconnect() {
       await controller.disconnect();
     },
@@ -345,7 +361,7 @@ export function createBenchSession(options: BenchSessionOptions = {}): BenchSess
 }
 
 let defaultSession: BenchSession | undefined;
-function session(): BenchSession {
+export function session(): BenchSession {
   defaultSession ??= createBenchSession();
   return defaultSession;
 }
@@ -367,6 +383,11 @@ export const captureNow = (options?: {
   decodeOptions?: DecodeOptions;
   session?: BenchSession;
 }): Promise<BenchCaptureResult> => (options?.session ?? session()).captureNow(options);
+export const captureValidatedFrame = (options?: {
+  signal?: AbortSignal;
+  decodeOptions?: DecodeOptions;
+  session?: BenchSession;
+}): Promise<BenchCaptureResult> => (options?.session ?? session()).captureValidatedFrame(options);
 export const disconnect = (): Promise<void> => session().disconnect();
 
 /** Applies a UI sensitivity preset to the shared controller before arming. */
@@ -388,7 +409,8 @@ export function retoneMapFrame(decoded: DecodedFrame, sliders: PreviewSliders): 
 
 /**
  * Clinical entry point: one calibrated capture with UI-facing status updates.
- * `immediate` reuses a session already in `ready`, so it skips X-ray arming.
+ * `auto-trigger` uses hardware trigger (CMD_B5) + frame validation.
+ * `immediate` reads a frame directly (for testing).
  */
 export async function acquireClinicalRadiograph(
   options: ClinicalCaptureOptions,
@@ -409,8 +431,6 @@ export async function acquireClinicalRadiograph(
 
     let captureResult: BenchCaptureResult;
     if (mode === 'auto-trigger') {
-      // Keep calibration inside the tracked arm operation so a direct capture
-      // can cancel it before it reaches the shared controller lock.
       captureResult = await activeSession.armAndCapture({
         signal,
         decodeOptions: calibration,
@@ -421,7 +441,7 @@ export async function acquireClinicalRadiograph(
       });
     } else {
       onStatus?.('capturing');
-      captureResult = await activeSession.captureNow({ signal, decodeOptions: calibration });
+      captureResult = await activeSession.captureValidatedFrame({ signal, decodeOptions: calibration });
     }
 
     onStatus?.('ready');
@@ -442,24 +462,34 @@ export async function acquireClinicalRadiograph(
 
 const PREVIEW_SOURCE: ImageSize = { width: 1200, height: 1600 };
 
-export function createPreviewRenderer(canvas: Canvas2DLike, source?: ImageSize): CanvasRenderer;
-export function createPreviewRenderer(
-  webglCanvas: WebGlCanvasLike,
-  fallbackCanvas: Canvas2DLike,
-  source?: ImageSize,
-): WebGlRenderer;
-export function createPreviewRenderer(
-  canvas: Canvas2DLike,
-  fallbackOrSource?: Canvas2DLike | ImageSize,
-  source: ImageSize = PREVIEW_SOURCE,
-): CanvasRenderer | WebGlRenderer {
-  if (fallbackOrSource && 'getContext' in fallbackOrSource) {
-    return new WebGlRenderer(canvas as WebGlCanvasLike, source, fallbackOrSource);
-  }
-  return new CanvasRenderer(canvas, fallbackOrSource ?? source);
+/**
+ * Creates a preview renderer for the sensor.
+ * Two calling conventions:
+ *   - createPreviewRenderer(canvas, source?) -> CanvasRenderer (2D canvas)
+ *   - createPreviewRenderer(webglCanvas, fallbackCanvas, source?) -> WebGlRenderer
+ */
+function createCanvasRenderer(canvas: Canvas2DLike, source: ImageSize): CanvasRenderer {
+  return new CanvasRenderer(canvas, source);
 }
 
-export const sensorDecode = {
-  wire: decodeWire,
-  frame: decodeFrame,
-};
+function createWebGlRenderer(webglCanvas: WebGlCanvasLike, fallbackCanvas: Canvas2DLike, source: ImageSize): WebGlRenderer {
+  // WebGlRenderer constructor: (canvas, source, fallbackCanvas)
+  return new WebGlRenderer(webglCanvas, source, fallbackCanvas);
+}
+
+export function createPreviewRenderer(
+  canvasOrWebgl: Canvas2DLike | WebGlCanvasLike,
+  fallbackOrSource: Canvas2DLike | ImageSize = PREVIEW_SOURCE,
+  source: ImageSize = PREVIEW_SOURCE,
+): CanvasRenderer | WebGlRenderer {
+  const isCanvas2D = 'getContext' in canvasOrWebgl && 'width' in canvasOrWebgl;
+  if (isCanvas2D) {
+    const canvas: Canvas2DLike = canvasOrWebgl as Canvas2DLike;
+    const src: ImageSize = fallbackOrSource as ImageSize;
+    const renderer = createCanvasRenderer(canvas, src);
+    return renderer;
+  }
+  const webglCanvas: WebGlCanvasLike = canvasOrWebgl as WebGlCanvasLike;
+  const fallbackCanvas: Canvas2DLike = fallbackOrSource as Canvas2DLike;
+  return createWebGlRenderer(webglCanvas, fallbackCanvas, source);
+}

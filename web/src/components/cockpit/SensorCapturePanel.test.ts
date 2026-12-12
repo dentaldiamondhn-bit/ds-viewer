@@ -71,7 +71,7 @@ test('panel has simplified 2-column glassmorphic layout without tone controls or
   assert.ok(!panel.includes('Invertir escala de grises'));
   assert.ok(!panel.includes('Restablecer Ventana Autom\u00e1tica'));
   // Should have the simplified layout
-  assert.ok(panel.includes('lg:grid-cols-[260px_minmax(0,1fr)]'));
+  assert.ok(panel.includes('flex-1 min-h-0 flex gap-3 overflow-hidden'));
   assert.ok(panel.includes('Calibraciones'));
   assert.ok(panel.includes('Config. Avanzada'));
   assert.ok(panel.includes('Ubicaci\u00f3n de Dientes'));

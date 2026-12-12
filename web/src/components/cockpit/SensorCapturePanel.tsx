@@ -81,6 +81,7 @@ function errorMessage(error: unknown): string {
 /**
  * Hands-free Intraoral X-Ray Sensor capture panel.
  * Simplified glassmorphic 2-column layout matching native DS Viewer.
+ * Uses hardware trigger (CMD_B5) + frame validation for true X-ray detection.
  */
 export default function SensorCapturePanel({
   study,
@@ -317,8 +318,9 @@ export default function SensorCapturePanel({
           try {
             setStatus('waiting');
             setMessage('Esperando disparo de rayos X...');
+            // Use auto-trigger mode with hardware trigger + frame validation
             const captureResult = await acquireClinicalRadiograph({
-              mode: 'immediate',
+              mode: 'auto-trigger',
               signal: controller.signal,
               onStatus: handleStatus,
               onTelemetry: handleTelemetry,
@@ -550,12 +552,12 @@ export default function SensorCapturePanel({
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm">
       <section
-        className="ds-glass ds-rim flex h-[94vh] max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl p-4"
+        className="ds-glass ds-rim flex flex-col h-[86vh] max-h-[86vh] w-full max-w-4xl overflow-hidden rounded-2xl p-4"
         role="dialog"
         aria-modal="true"
         aria-labelledby="sensor-capture-title"
       >
-        <header className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
+        <header className="flex items-center justify-between gap-3 pb-3 border-b border-white/10 shrink-0">
           <div>
             <h2 id="sensor-capture-title" className="text-base font-semibold text-clinical-ink">
               Sensor de Rayos X Intraoral
@@ -579,11 +581,11 @@ export default function SensorCapturePanel({
           </button>
         </header>
 
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
-          {/* Left Column - Fixed width, full height, flex column with scroll */}
-          <div className="w-[260px] shrink-0 h-full min-h-0 flex flex-col justify-between gap-2 overflow-y-auto">
+        <div className="flex-1 min-h-0 flex gap-3 overflow-hidden">
+          {/* Left Column - Fixed width, full height, flex column */}
+          <div className="w-[260px] shrink-0 h-full min-h-0 flex flex-col gap-2">
             {/* Top: Compact control card */}
-            <div className="ds-rim rounded-xl bg-white/5 p-2.5 border border-white/10 space-y-2">
+            <div className="ds-rim rounded-xl bg-white/5 p-2.5 border border-white/10 space-y-2 shrink-0">
               {/* Calibraciones / Configuración Avanzada side-by-side */}
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -634,18 +636,18 @@ export default function SensorCapturePanel({
               </label>
             </div>
 
-            {/* Middle: Ubicación de Dientes mini-grid - compact */}
+            {/* Middle: Ubicación de Dientes mini-grid - flex-1 fills available space */}
             <div className="ds-rim rounded-xl bg-white/5 p-2.5 border border-white/10 flex-1 min-h-0 overflow-y-auto">
-              <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
                 <span className="text-[0.65rem] uppercase tracking-wide text-clinical-muted">Ubicación de Dientes</span>
                 <span className="text-[0.65rem] text-clinical-muted">Posición {selectedSlot + 1}</span>
               </div>
-              <div>
+              <div className="shrink-0">
                 <p className="font-semibold text-[11px] text-clinical-ink">SAlignment {study?.sAlignment ?? '—'} · {layout.label}</p>
                 <p className="text-[10px] text-clinical-muted">Descripción {study?.sDescription || '—'}</p>
               </div>
               <div
-                className="mt-2 grid gap-1"
+                className="mt-2 grid gap-1 flex-1 min-h-0"
                 style={{ gridTemplateColumns: `repeat(${slotColumns}, minmax(0, 1fr))` }}
                 role="group"
                 aria-label="Matriz de ranuras de captura"
@@ -694,14 +696,14 @@ export default function SensorCapturePanel({
             </div>
           </div>
 
-          {/* Right Column - Radiograph Preview */}
-          <div className="flex flex-col gap-2 min-w-0">
+          {/* Right Column - Radiograph Preview - flex-1 fills remaining space */}
+          <div className="flex-1 min-w-0 flex flex-col gap-2">
             <div className="ds-rim flex-1 min-h-0 rounded-xl bg-black/60 border border-white/10 relative overflow-hidden">
               <canvas
                 ref={canvasRef}
                 width={WIDTH}
                 height={HEIGHT}
-                className="max-h-full max-w-full object-contain w-full h-full"
+                className="w-full h-full object-contain"
                 aria-label="Vista previa de radiografía en vivo"
               />
               {/* Secondary connect button in preview pane when disconnected */}
@@ -728,8 +730,8 @@ export default function SensorCapturePanel({
                 <span className="rounded-md bg-slate-900/80 px-2 py-1">{layout.label}</span>
               </div>
             </div>
-            {/* Footer with Guardar button */}
-            <div className="flex items-center justify-end gap-2">
+            {/* Footer with Guardar button - shrink-0 */}
+            <div className="shrink-0 flex items-center justify-end gap-2">
               <button
                 type="button"
                 className={PRIMARY_COMPACT_CLASSES}

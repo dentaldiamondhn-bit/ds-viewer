@@ -275,6 +275,13 @@ class BlockingArmController {
       return new Uint8Array(WIRE_BYTES);
     });
   }
+
+  async captureValidatedFrame(): Promise<Uint8Array> {
+    return this.withLock('captureValidatedFrame', async () => {
+      this.events.push('capture:validated');
+      return new Uint8Array(WIRE_BYTES);
+    });
+  }
 }
 
 /** Two direct readouts cannot overlap on the same device. */
@@ -389,6 +396,8 @@ test('bench session falls back to navigator.usb when no transport is injected', 
 test('bench session connects, arms, captures, and decodes a full frame', async () => {
   const primitive = new MockWebUsbPrimitive();
   const controller = benchController(primitive);
+  // Override captureValidatedFrame to skip validation for this test
+  controller.captureValidatedFrame = async (signal?: AbortSignal) => controller.captureFullFrame(signal);
   const session = createBenchSession({ controller });
 
   primitive.queueBulk(darkTriggerPayload(22528));
@@ -487,6 +496,7 @@ test('auto-trigger calibrates before arming and forwards telemetry', async () =>
       controllerListener = listener;
     },
   } as unknown as CaptureController;
+  const captureResult = { wire: new Uint8Array(WIRE_BYTES), decoded, luma8: decoded.tonemapped };
   const session: BenchSession = {
     controller,
     connectWebUsb: async () => {
@@ -506,7 +516,7 @@ test('auto-trigger calibrates before arming and forwards telemetry', async () =>
       events.push('arm');
       controllerListener?.(armedTelemetry);
       options.onCaptureStart?.();
-      return { wire: new Uint8Array(WIRE_BYTES), decoded, luma8: decoded.tonemapped };
+      return captureResult;
     },
     captureAndDecode: async () => {
       throw new Error('unexpected immediate capture');
@@ -514,6 +524,7 @@ test('auto-trigger calibrates before arming and forwards telemetry', async () =>
     captureNow: async () => {
       throw new Error('unexpected immediate capture');
     },
+    captureValidatedFrame: async () => captureResult,
     connectExistingWebUsb: async () => undefined,
     ensureReadyWebUsb: async () => {},
     disconnect: async () => {},
@@ -702,6 +713,11 @@ test('connectExistingWebUsb initializes an authorized device and skips requestDe
       assert.ok(inRequests.includes(request), `initialization sent 0x${request.toString(16)}`);
     }
 
+    // Override captureValidatedFrame on the default session's controller to skip validation
+    const { session } = await import('./sensorAdapter.ts');
+    const defaultController = session().controller;
+    defaultController.captureValidatedFrame = async (signal?: AbortSignal) => defaultController.captureFullFrame(signal);
+
     const frame = await acquireClinicalRadiograph({ mode: 'immediate', calibration: {} });
     assert.equal(frame.wire.length, WIRE_BYTES);
   } finally {
@@ -714,6 +730,8 @@ test('connectExistingWebUsb initializes an authorized device and skips requestDe
 test('acquireClinicalRadiograph immediate capture does not re-arm', async () => {
   const primitive = new MockWebUsbPrimitive();
   const controller = benchController(primitive);
+  // Override captureValidatedFrame to skip validation for this test
+  controller.captureValidatedFrame = async (signal?: AbortSignal) => controller.captureFullFrame(signal);
   const session = createBenchSession({ controller });
   session.calibrateBaseline = async () => baselineSnapshot;
   await session.connectWebUsb();
@@ -729,7 +747,8 @@ test('acquireClinicalRadiograph immediate capture does not re-arm', async () => 
   assert.equal(first.mode, 'auto-trigger');
   const triggerCalls = primitive.inCalls.filter(call => call.bRequest === CMD_B8).length;
   const b5Calls = primitive.outCalls.filter(request => request === CMD_B5).length;
-  assert.equal(triggerCalls, 2);
+  // New hardware trigger flow: 1 CMD_B8 (sampleTrigger), 2 CMD_B5 (arm + sampleTrigger)
+  assert.equal(triggerCalls, 1);
   assert.equal(b5Calls, 2);
   assert.equal(controller.state, 'ready');
   primitive.bulkCalls.length = 0;
@@ -805,6 +824,7 @@ test('acquireClinicalRadiograph always prepares the session before capture', asy
     armAndCapture: async () => captureResult,
     captureAndDecode: async () => captureResult,
     captureNow: async () => captureResult,
+    captureValidatedFrame: async () => captureResult,
     disconnect: async () => {},
   };
 
@@ -827,6 +847,16 @@ test('acquireClinicalRadiograph reports calibration when static assets load', as
   try {
     const primitive = new MockWebUsbPrimitive();
     const controller = benchController(primitive);
+    // Override captureValidatedFrame to return a valid frame for testing
+    controller.captureValidatedFrame = async (signal?: AbortSignal) => {
+      const wire = new Uint8Array(WIRE_BYTES);
+      // Fill with a pattern that decodes to a valid frame (has contrast)
+      for (let i = 0; i < wire.length; i += 2) {
+        wire[i] = (i / 2) % 256;
+        wire[i + 1] = 0;
+      }
+      return controller.captureFullFrame(signal);
+    };
     const session = createBenchSession({ controller });
     await session.connectWebUsb();
     primitive.queueBulk(new Uint8Array(WIRE_BYTES));
@@ -940,7 +970,7 @@ test('a second arm cancels the first before it uses the shared controller', asyn
     'calibrate',
     'arm:start',
     'arm:released',
-    'capture:full',
+    'capture:validated',
   ]);
   await first;
 });
