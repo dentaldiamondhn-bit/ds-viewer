@@ -5,8 +5,8 @@ import type { ClinicalCaptureMode, TriggerTelemetry } from '../../lib/ds-viewer/
 import type { ClinicImage } from '../../lib/ds-viewer/types.ts';
 
 export type CapturePanelStatus =
-  | 'idle' | 'connecting' | 'calibrating' | 'armed'
-  | 'capturing' | 'ready' | 'saved' | 'error';
+  | 'idle' | 'connecting' | 'calibrating' | 'waiting'
+  | 'transferring' | 'saving' | 'ready' | 'saved' | 'error' | 'complete';
 
 export interface StatusPresentation {
   label: string;
@@ -26,27 +26,37 @@ export const STATUS_PRESENTATION: Record<CapturePanelStatus, StatusPresentation>
     ariaTone: 'sky',
   },
   calibrating: {
-    label: 'Calibrando línea base...',
+    label: 'Calibrando l?nea base...',
     toneClass: 'border-indigo-400/40 bg-indigo-500/10 text-indigo-200',
     ariaTone: 'indigo',
   },
-  armed: {
-    label: 'Armado — Esperando disparo de rayos X...',
-    toneClass: 'border-green-400/40 bg-green-500/10 text-green-200',
+  waiting: {
+    label: 'Esperando disparo de rayos X...',
+    toneClass: 'border-emerald-500/60 bg-emerald-950 text-emerald-100',
     ariaTone: 'green',
   },
-  capturing: {
-    label: 'Capturando...',
-    toneClass: 'border-amber-400/40 bg-amber-500/10 text-amber-200',
+  transferring: {
+    label: 'Transfiriendo imagen...',
+    toneClass: 'border-amber-300 bg-amber-400 text-slate-950',
+    ariaTone: 'amber',
+  },
+  saving: {
+    label: 'Guardando imagen...',
+    toneClass: 'border-amber-300 bg-amber-400 text-slate-950',
     ariaTone: 'amber',
   },
   ready: {
-    label: 'Radiografía lista',
+    label: 'Radiograf?a lista',
     toneClass: 'border-cyan-400/40 bg-cyan-500/10 text-cyan-200',
     ariaTone: 'cyan',
   },
   saved: {
     label: 'Guardado',
+    toneClass: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200',
+    ariaTone: 'emerald',
+  },
+  complete: {
+    label: 'Serie completa',
     toneClass: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200',
     ariaTone: 'emerald',
   },
@@ -58,20 +68,22 @@ export const STATUS_PRESENTATION: Record<CapturePanelStatus, StatusPresentation>
 };
 
 const STATUS_PROMPTS: Record<CapturePanelStatus, string> = {
-  idle: 'Aún no hay conexión con el sensor.',
+  idle: 'A?n no hay conexi?n con el sensor.',
   connecting: 'Conectando al sensor...',
-  calibrating: 'Midiendo la línea base oscura. Mantenga el sensor sin exponer.',
-  armed: 'Listo — Dispare Rayos X',
-  capturing: 'Capturando...',
-  ready: 'Radiografía lista',
+  calibrating: 'Midiendo la l?nea base oscura. Mantenga el sensor sin exponer.',
+  waiting: 'Esperando disparo de rayos X...',
+  transferring: 'Transfiriendo imagen...',
+  saving: 'Guardando imagen...',
+  ready: 'Radiograf?a lista',
   saved: 'Guardado en el estudio',
+  complete: 'Serie completa ? todas las ranuras est?n ocupadas.',
   error: 'Error de captura',
 };
 
 /** Direct readout has an operator instruction; the armed wait does not. */
 export function capturePrompt(status: CapturePanelStatus, mode: ClinicalCaptureMode): string {
-  if (status === 'capturing' && mode === 'immediate') {
-    return 'Lectura directa del sensor — dispare la exposición de rayos X ahora...';
+  if (status === 'transferring' && mode === 'immediate') {
+    return 'Lectura directa del sensor ? transfiriendo imagen...';
   }
   return STATUS_PROMPTS[status];
 }
@@ -217,4 +229,29 @@ export function canAutoSave(input: AutoSaveGate): boolean {
     input.status === 'ready' &&
     !input.alreadySaved
   );
+}
+
+export const EMPTY_SLOT_ALERT = 'Seleccione una ranura vac?a';
+
+export function resolveSensorOpenSlot(input: CaptureSlotInput): { open: boolean; slot: number | null; alert: string | null } {
+  const state = resolveCaptureSlot(input);
+  const selectedOccupied = state.occupiedSlots.has(state.selectedSlot);
+  if (selectedOccupied) {
+    if (state.firstOpenSlot == null) return { open: false, slot: null, alert: EMPTY_SLOT_ALERT };
+    // occupied selected, but there is an open slot: do NOT auto-steal unless nothing selected was meaningful; caller decides.
+    return { open: false, slot: null, alert: EMPTY_SLOT_ALERT };
+  }
+  return { open: true, slot: state.selectedSlot, alert: null };
+}
+
+export function pickInitialSensorSlot(input: CaptureSlotInput): { slot: number | null; alert: string | null } {
+  const state = resolveCaptureSlot(input);
+  if (input.selectedSlot == null) {
+    if (state.firstOpenSlot == null) return { slot: null, alert: EMPTY_SLOT_ALERT };
+    return { slot: state.firstOpenSlot, alert: null };
+  }
+  if (state.occupiedSlots.has(input.selectedSlot)) {
+    return { slot: null, alert: EMPTY_SLOT_ALERT };
+  }
+  return { slot: state.selectedSlot, alert: null };
 }

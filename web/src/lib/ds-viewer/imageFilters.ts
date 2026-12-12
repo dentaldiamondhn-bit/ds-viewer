@@ -6,19 +6,40 @@
  * deterministic — making each filter unit-testable.
  *
  * Filter pipeline (applied in order inside XrayCanvas.tsx):
- *   brightness/contrast → gamma → RGB channel gain → CLAHE → unsharp mask → invert
- * 
+ *   brightness/contrast → gamma → RGB channel gain → normalize → denoise →
+ *   soft → embossment → colorize → histogram stretch (1D LUT) → unsharp mask →
+ *   invert
+ *
  * Additional clinical filters (legacy Procesamiento de Imagen):
  *   colorize, embossment, normalize, denoise, soft
- * 
- * FPN (Fixed-Pattern Noise) suppression: column-mean normalization is applied
- * before high-gain stages (CLAHE, unsharp) to suppress sensor column streaks.
+ *
+ * Callers must hand in RGBA buffers (4 bytes per pixel). A single-channel
+ * gray plane makes every `i += 4` stride land on the wrong pixel and paints
+ * period-4 vertical stripes.
  */
 
 
 /** Clamp a value into [0, 255]. */
 function clamp(v: number): number {
   return Math.max(0, Math.min(255, Math.round(v)));
+}
+
+/**
+ * Expand a single-channel gray plane (1 byte per pixel) into the RGBA layout
+ * (4 bytes per pixel) the filter chain expects. Every filter strides by 4
+ * bytes; feeding them a gray plane lands each stride on the wrong pixel and
+ * paints period-4 vertical stripes.
+ */
+export function grayscaleToRgba(gray: Uint8ClampedArray): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(gray.length * 4);
+  for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+    const value = gray[i]!;
+    out[p] = value;
+    out[p + 1] = value;
+    out[p + 2] = value;
+    out[p + 3] = 255;
+  }
+  return out;
 }
 
 /** CxImage::HistogramStretch-style pure 1D luminance stretch with midtone
@@ -382,8 +403,12 @@ export function applyEmbossment(
       const base = (y * width + x) * 4;
       const origLum = data[base];
       const baseLum = data[base];
-      // Dark background attenuation: relief vanishes below lum 24.
-      const att = clamp(origLum / 24);
+      // Dark background attenuation: relief fades out below lum 24. The
+      // factor stays fractional — `clamp` rounds to an integer, which would
+      // turn the fade into a hard switch and cut a visible edge into every
+      // smooth shadow region. The factor is not capped at 1: bright regions
+      // keep the stronger relief gain the native kernel gives them.
+      const att = origLum / 24;
       const blended = baseLum * (1 - 0.45 * att) + relief * (0.45 * att);
       out[base] = clamp(blended);
       out[base + 1] = clamp(blended);

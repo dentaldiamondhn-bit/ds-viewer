@@ -116,6 +116,7 @@ export default function Cockpit({
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [captureInitialSlot, setCaptureInitialSlot] = useState<number | null>(null);
   const [slideshow, setSlideshow] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const [leftVisible, setLeftVisible] = useState(true);
@@ -295,7 +296,7 @@ export default function Cockpit({
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
 
-  function handleAction(id: string) {
+  async function handleAction(id: string) {
     if (id.startsWith('preset:')) {
       const presetName = id.slice('preset:'.length);
       const preset = findClinicalPreset(presetName);
@@ -322,10 +323,34 @@ export default function Cockpit({
       return;
     }
     if (id === 'capture-sensor') {
+      if (!activeStudy) {
+        setStatusMessage('Seleccione un estudio antes de capturar.');
+        return;
+      }
+      const { resolveCaptureSlot } = await import('./sensorCaptureState.ts');
+      const { pickInitialSensorSlot } = await import('./sensorCaptureState.ts');
+      const state = resolveCaptureSlot({
+        sAlignment: activeStudy.sAlignment,
+        description: activeStudy.sDescription,
+        images: studyImages,
+        studyId: activeStudy.studyId,
+        selectedSlot: activeImage?.iArrayPos ?? null,
+      });
+      const picked = pickInitialSensorSlot({
+        sAlignment: activeStudy.sAlignment,
+        description: activeStudy.sDescription,
+        images: studyImages,
+        studyId: activeStudy.studyId,
+        selectedSlot: activeImage?.iArrayPos ?? null,
+      });
+      if (picked.slot == null) {
+        window.alert(picked.alert ?? 'Seleccione una ranura vac?a');
+        setStatusMessage(picked.alert ?? 'Seleccione una ranura vac?a');
+        return;
+      }
+      setCaptureInitialSlot(picked.slot);
       setCaptureOpen(true);
-      setStatusMessage(activeStudy
-        ? `Captura por sensor abierta para ${activeStudy.patientName}.`
-        : 'Captura por sensor abierta; seleccione un estudio antes de guardar.');
+      setStatusMessage(`Captura por sensor abierta para ${activeStudy.patientName}.`);
       return;
     }
     if (id === 'new-study') {
@@ -879,16 +904,14 @@ export default function Cockpit({
       )}
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
-      {captureOpen && (
+            {captureOpen && (
         <SensorCapturePanel
           study={activeStudy}
-          images={images}
+          images={studyImages}
           mode={mode}
-          onClose={() => setCaptureOpen(false)}
-          onSaved={(saved) => {
-            onRefresh();
-            setStatusMessage(`Radiografía local guardada como ${saved.storagePath.split(/[\\/]/).pop() || saved.imageId}.`);
-          }}
+          initialSlot={captureInitialSlot}
+          onSaved={onRefresh}
+          onClose={() => { setCaptureOpen(false); setCaptureInitialSlot(null); }}
         />
       )}
       {deleteConfirmOpen && (

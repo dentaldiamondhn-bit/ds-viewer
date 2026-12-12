@@ -14,6 +14,8 @@ import {
   resolveCaptureSlot,
   shouldResumeCapture,
   STATUS_PRESENTATION,
+  EMPTY_SLOT_ALERT,
+  pickInitialSensorSlot,
 } from './sensorCaptureState.ts';
 
 test('an aborted capture stays cancelled instead of becoming an error', () => {
@@ -32,14 +34,14 @@ test('a real capture failure still surfaces its error', () => {
 
 test('capturePrompt uses the direct-readout instruction during immediate capture', () => {
   assert.equal(
-    capturePrompt('capturing', 'immediate'),
-    'Lectura directa del sensor — dispare la exposición de rayos X ahora...',
+    capturePrompt('transferring', 'immediate'),
+    'Lectura directa del sensor ? transfiriendo imagen...',
   );
   assert.equal(
-    capturePrompt('armed', 'auto-trigger'),
-    'Listo — Dispare Rayos X',
+    capturePrompt('waiting', 'auto-trigger'),
+    'Esperando disparo de rayos X...',
   );
-  assert.equal(capturePrompt('capturing', 'auto-trigger'), 'Capturando...');
+  assert.equal(capturePrompt('transferring', 'auto-trigger'), 'Transfiriendo imagen...');
 });
 
 test('capture start gate blocks re-entry during an arm handoff', () => {
@@ -99,15 +101,17 @@ test('auto-save requires an enabled toggle, ready status, idle capture and an un
   assert.equal(canAutoSave(readyGate), true);
 });
 
-test('status presentation maps armed to green, capturing to amber and saved to emerald', () => {
-  assert.equal(STATUS_PRESENTATION.armed.label, 'Armado — Esperando disparo de rayos X...');
-  assert.match(STATUS_PRESENTATION.armed.toneClass, /green/);
-  assert.equal(STATUS_PRESENTATION.armed.ariaTone, 'green');
-  assert.equal(STATUS_PRESENTATION.capturing.label, 'Capturando...');
-  assert.match(STATUS_PRESENTATION.capturing.toneClass, /amber/);
-  assert.equal(STATUS_PRESENTATION.capturing.ariaTone, 'amber');
+test('status presentation maps waiting to dark green and transferring/saving to yellow', () => {
+  assert.equal(STATUS_PRESENTATION.waiting.label, 'Esperando disparo de rayos X...');
+  assert.match(STATUS_PRESENTATION.waiting.toneClass, /bg-emerald-950/);
+  assert.match(STATUS_PRESENTATION.waiting.toneClass, /border-emerald-500/);
+  assert.equal(STATUS_PRESENTATION.waiting.ariaTone, 'green');
+  assert.equal(STATUS_PRESENTATION.transferring.label, 'Transfiriendo imagen...');
+  assert.match(STATUS_PRESENTATION.transferring.toneClass, /bg-amber-400/);
+  assert.equal(STATUS_PRESENTATION.saving.label, 'Guardando imagen...');
+  assert.match(STATUS_PRESENTATION.saving.toneClass, /bg-amber-400/);
   assert.match(STATUS_PRESENTATION.saved.toneClass, /emerald/);
-  assert.equal(STATUS_PRESENTATION.saved.ariaTone, 'emerald');
+  assert.equal(STATUS_PRESENTATION.complete.label, 'Serie completa');
 });
 
 test('resolveCaptureSlot reports occupied slots and first open slot for a 4x5 layout', () => {
@@ -211,4 +215,65 @@ test('mergeTelemetry prefers the controller running peak when provided', () => {
   };
 
   assert.deepEqual(mergeTelemetry(previous, next), { peakSignal: 135, bad: 2, baseline: 92 });
+});
+
+
+test('pickInitialSensorSlot requires an empty selected slot and shows Spanish alert when occupied', () => {
+  const images: readonly Pick<ClinicImage, 'studyId' | 'iArrayPos' | 'isDeleted'>[] = [
+    { studyId: 'study-1', iArrayPos: 0, isDeleted: false },
+  ];
+  const occupied = pickInitialSensorSlot({
+    sAlignment: 6,
+    description: null,
+    images,
+    studyId: 'study-1',
+    selectedSlot: 0,
+  });
+  assert.equal(occupied.slot, null);
+  assert.equal(occupied.alert, EMPTY_SLOT_ALERT);
+
+  const empty = pickInitialSensorSlot({
+    sAlignment: 6,
+    description: null,
+    images,
+    studyId: 'study-1',
+    selectedSlot: 1,
+  });
+  assert.equal(empty.slot, 1);
+  assert.equal(empty.alert, null);
+});
+
+test('pickInitialSensorSlot auto-selects first empty slot only when none selected and layout is configured', () => {
+  const images: readonly Pick<ClinicImage, 'studyId' | 'iArrayPos' | 'isDeleted'>[] = [
+    { studyId: 'study-1', iArrayPos: 0, isDeleted: false },
+    { studyId: 'study-1', iArrayPos: 1, isDeleted: false },
+  ];
+  const picked = pickInitialSensorSlot({
+    sAlignment: 6,
+    description: null,
+    images,
+    studyId: 'study-1',
+    selectedSlot: null,
+  });
+  assert.equal(picked.slot, 2);
+  assert.equal(picked.alert, null);
+});
+
+test('pickInitialSensorSlot reports no empty slot when series is full', () => {
+  const images: readonly Pick<ClinicImage, 'studyId' | 'iArrayPos' | 'isDeleted'>[] = [0,1,2,3].map(iArrayPos => ({ studyId: 'study-1', iArrayPos, isDeleted: false }));
+  const picked = pickInitialSensorSlot({
+    sAlignment: 6,
+    description: null,
+    images,
+    studyId: 'study-1',
+    selectedSlot: null,
+  });
+  assert.equal(picked.slot, null);
+  assert.equal(picked.alert, EMPTY_SLOT_ALERT);
+});
+
+test('full series has no next slot so capture flow can disarm with completion message', () => {
+  const layout = resolveLayout(6);
+  assert.equal(nextCaptureSlot({ occupiedSlots: new Set([0,1,2,3]), currentSlot: 3, layout }), null);
+  assert.equal(STATUS_PRESENTATION.complete.toneClass.includes('emerald'), true);
 });

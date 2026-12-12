@@ -14,6 +14,7 @@ import {
   applySoft,
   applyUnsharpMask,
   applyHistogramStretch,
+  grayscaleToRgba,
   rotate90,
   appendStrokePoint,
   displayToSource,
@@ -873,11 +874,12 @@ test('applyImageFilters with neutral settings returns identical pixels', () => {
 
 // Embossment uses a directional kernel that sums to 1 (adds +128 offset),
 // so it intentionally transforms uniform background (20 → 148). This is
-// expected edge-enhancement behavior, not vertical striping.
-// CLAHE processes each tile independently, producing different values at
-// tile boundaries on synthetic gradients - this is expected behavior, not
-// vertical striping.
+// expected edge-enhancement behavior, not vertical striping - embossment is
+// covered by the curvature test below, which tolerates a constant offset.
+// CLAHE is now a global 1D histogram stretch (no tile grid), so it no longer
+// produces tile-boundary steps on synthetic gradients.
 const STRIPING_FILTERS = [
+  'clahe',
   'sharpen',
   'invert',
   'colorize',
@@ -894,6 +896,148 @@ for (const filterName of STRIPING_FILTERS) {
     assertNoVerticalStriping(out, 64, 64);
   });
 }
+
+// Regression: the editor used to feed a 1-byte-per-pixel gray plane into the
+// RGBA filter chain. Every filter strides by 4 bytes, so each stride landed on
+// the wrong pixel and the 4th column of every group kept its old value while
+// its neighbours changed - period-4 vertical stripes.
+
+test('grayscaleToRgba expands a gray plane to opaque RGBA', () => {
+  const gray = new Uint8ClampedArray([0, 7, 200, 255]);
+  const rgba = grayscaleToRgba(gray);
+  assert.strictEqual(rgba.length, gray.length * 4);
+  for (let i = 0; i < gray.length; i++) {
+    assert.strictEqual(rgba[i * 4], gray[i]);
+    assert.strictEqual(rgba[i * 4 + 1], gray[i]);
+    assert.strictEqual(rgba[i * 4 + 2], gray[i]);
+    assert.strictEqual(rgba[i * 4 + 3], 255);
+  }
+});
+
+test('invert on a horizontal ramp yields the exact inverted ramp', () => {
+  const width = 64;
+  const height = 8;
+  const gray = new Uint8ClampedArray(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      gray[y * width + x] = Math.round((x / (width - 1)) * 255);
+    }
+  }
+  const out = applyImageFilters(grayscaleToRgba(gray), width, height, {
+    ...baseState,
+    invert: true,
+  });
+  for (let i = 0; i < width * height; i++) {
+    const expected = 255 - Math.round((i % width) / (width - 1) * 255);
+    assert.strictEqual(out[i * 4], expected, `red channel of pixel ${i}`);
+    assert.strictEqual(out[i * 4 + 1], expected, `green channel of pixel ${i}`);
+    assert.strictEqual(out[i * 4 + 2], expected, `blue channel of pixel ${i}`);
+    assert.strictEqual(out[i * 4 + 3], 255, `alpha of pixel ${i}`);
+  }
+  // Every row must carry the same inverted ramp - no column left untransformed.
+  const firstRow = Array.from({ length: width }, (_, x) => out[x * 4]);
+  for (let y = 1; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      assert.strictEqual(out[(y * width + x) * 4], firstRow[x], `row ${y} column ${x}`);
+    }
+  }
+});
+
+/** Step-edge phantom: horizontal ramp plus one vertical hard edge. */
+function createStepEdgePhantom(width: number, height: number, edgeX: number): Uint8ClampedArray {
+  const gray = new Uint8ClampedArray(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let v = 40 + 30 * (x / (width - 1)) + 10 * (y / (height - 1));
+      if (x >= edgeX) v += 50;
+      gray[y * width + x] = Math.round(v);
+    }
+  }
+  return gray;
+}
+
+/** Worst median horizontal curvature over columns. A vertical stripe repeats
+ *  down every row, so the median curvature of its column stays high; a single
+ *  localized edge does not survive the median. */
+function worstColumnCurvature(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  edgeX: number,
+): number {
+  const at = (x: number, y: number) => data[(y * width + x) * 4]!;
+  let worst = 0;
+  for (let x = 4; x < width - 4; x++) {
+    if (Math.abs(x - edgeX) <= 10) continue;
+    const curvatures: number[] = [];
+    for (let y = 1; y < height - 1; y++) {
+      curvatures.push(Math.abs(at(x - 1, y) - 2 * at(x, y) + at(x + 1, y)));
+    }
+    curvatures.sort((a, b) => a - b);
+    worst = Math.max(worst, curvatures[Math.floor(curvatures.length / 2)]!);
+  }
+  return worst;
+}
+
+/** Worst median vertical curvature over rows - detects horizontal combing. */
+function worstRowCurvature(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): number {
+  const at = (x: number, y: number) => data[(y * width + x) * 4]!;
+  let worst = 0;
+  for (let y = 4; y < height - 4; y++) {
+    const curvatures: number[] = [];
+    for (let x = 1; x < width - 1; x++) {
+      curvatures.push(Math.abs(at(x, y - 1) - 2 * at(x, y) + at(x, y + 1)));
+    }
+    curvatures.sort((a, b) => a - b);
+    worst = Math.max(worst, curvatures[Math.floor(curvatures.length / 2)]!);
+  }
+  return worst;
+}
+
+const PIPELINE_FILTERS = [
+  'clahe',
+  'sharpen',
+  'invert',
+  'colorize',
+  'embossment',
+  'normalize',
+  'denoise',
+  'soft',
+] as const;
+
+for (const filterName of PIPELINE_FILTERS) {
+  test(`applyImageFilters with ${filterName} enabled has no vertical bars or horizontal combing`, () => {
+    const width = 160;
+    const height = 100;
+    const edgeX = 80;
+    const state: FilterState = { ...baseState, [filterName]: true };
+    const gray = createStepEdgePhantom(width, height, edgeX);
+    const out = applyImageFilters(grayscaleToRgba(gray), width, height, state);
+    const bar = worstColumnCurvature(out, width, height, edgeX);
+    const comb = worstRowCurvature(out, width, height);
+    assert.ok(bar <= 4, `${filterName}: median column curvature ${bar} exceeds 4`);
+    assert.ok(comb <= 4, `${filterName}: median row curvature ${comb} exceeds 4`);
+  });
+}
+
+test('XrayCanvas filters an RGBA buffer, not a gray plane', () => {
+  const canvas = readFileSync(
+    new URL('../../components/editor/XrayCanvas.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(
+    canvas.includes('grayscaleToRgba(source.data)'),
+    'XrayCanvas expands the decoded gray plane before filtering',
+  );
+  assert.ok(
+    canvas.includes('output.data.set(data)'),
+    'XrayCanvas writes the filtered RGBA buffer back to the canvas',
+  );
+});
 
 /** 2D periapical radiograph phantom: dark background with a bright vertical
  *  tooth-root shape in the center, simulating a real periapical image. */
@@ -919,14 +1063,15 @@ function createPeriapicalPhantom(width: number, height: number): Uint8ClampedArr
 }
 
 /** Assert background columns (leftmost and rightmost 10% of width) remain
- *  uniformly dark - no oscillating vertical stripes. */
+ *  uniformly dark - no oscillating vertical stripes. First and last rows are
+ *  skipped: every filter leaves the border rows untouched while the rows
+ *  inside are filtered, so comparing them flags a border artifact, not
+ *  striping. */
 function assertBackgroundUniform(data: Uint8ClampedArray, width: number, height: number): void {
   const margin = Math.max(1, Math.floor(width * 0.1));
-  const leftIdx0 = (margin / 2) * 4;
-  const rightIdx0 = (width - 1 - margin / 2) * 4;
-  let prevLeft = data[leftIdx0];
-  let prevRight = data[rightIdx0];
-  for (let y = 1; y < height; y++) {
+  let prevLeft = data[(1 * width + margin / 2) * 4];
+  let prevRight = data[(1 * width + width - 1 - margin / 2) * 4];
+  for (let y = 2; y < height - 1; y++) {
     const leftIdx = (y * width + margin / 2) * 4;
     const rightIdx = (y * width + width - 1 - margin / 2) * 4;
     const leftVal = data[leftIdx];
@@ -942,9 +1087,6 @@ function assertBackgroundUniform(data: Uint8ClampedArray, width: number, height:
   }
 }
 
-// Embossment uses a directional kernel (sums to 1, adds +128 offset) that
-// intentionally transforms uniform background (20 → 148). Exclude from the
-// uniformity test; it's edge enhancement, not vertical striping.
 test('applyImageFilters with 2D periapical phantom: background remains uniform', () => {
   const data = createPeriapicalPhantom(160, 120);
   for (const filterName of [
@@ -952,6 +1094,7 @@ test('applyImageFilters with 2D periapical phantom: background remains uniform',
     'sharpen',
     'invert',
     'colorize',
+    'embossment',
     'normalize',
     'denoise',
     'soft',

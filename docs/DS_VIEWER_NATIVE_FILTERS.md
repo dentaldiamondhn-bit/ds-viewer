@@ -39,3 +39,9 @@
 | 10 | Update imageFilters.test.ts | todo |
 | 11 | Update docs/UI_AND_MENU_PHASE_PLAN.md | todo |
 | 12 | Run gates (test, tsc, build, security audits) | todo |
+
+## Web Implementation Note (2026-04-16)
+
+- web/src/lib/ds-viewer/imageFilters.ts now operates on RGBA buffers (Uint8ClampedArray, 4 bytes/pixel). grayscaleToRgba() expands the sensor gray plane before filtering.
+- web/src/components/editor/XrayCanvas.tsx converts decoded Luma8 (gray) to RGBA before pplyImageFilters(...) and writes RGBA back to canvas. This prevents period-4 vertical stripe artifacts caused by byte-stride mismatch.
+- suppressColumnFPN / suppressSensorScanlines remain removed; no synthetic line-removal heuristics in the web pipeline.

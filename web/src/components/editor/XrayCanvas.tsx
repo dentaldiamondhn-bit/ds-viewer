@@ -1,9 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import {
-  rotate90,
-} from './filters.ts';
 import { measureMm } from './calibration.ts';
 import {
   canUsePublicUrl,
@@ -14,7 +11,7 @@ import {
 } from '../../lib/ds-viewer/db.ts';
 import { getSensorFrame } from '../../lib/ds-viewer/localCapture.ts';
 import { shouldCacheLoadedImage } from '../../lib/ds-viewer/imageCache.ts';
-import { applyImageFilters, appendStrokePoint, displayToSource, isPointerInsideRect, sourceToStage, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
+import { applyImageFilters, appendStrokePoint, displayToSource, grayscaleToRgba, isPointerInsideRect, rotate90, sourceToStage, type FilterState } from '../../lib/ds-viewer/imageFilters.ts';
 import type {
   ClinicImage,
   DrawingShape,
@@ -480,7 +477,11 @@ export default function XrayCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !source || status !== 'ready') return;
-    let data = applyImageFilters(source.data, source.width, source.height, {
+    // Source pixels are a single-channel plane; the filter chain is RGBA.
+    // Feeding the plane directly makes every `i += 4` stride land on the
+    // wrong pixel and paints period-4 vertical stripes.
+    const rgba = grayscaleToRgba(source.data);
+    let data = applyImageFilters(rgba, source.width, source.height, {
       brightness,
       contrast,
       gamma,
@@ -513,13 +514,7 @@ export default function XrayCanvas({
     const context = canvas.getContext('2d');
     if (!context) return;
     const output = context.createImageData(width, height);
-    for (let i = 0, p = 0; i < data.length; i++, p += 4) {
-      const value = data[i]!;
-      output.data[p] = value;
-      output.data[p + 1] = value;
-      output.data[p + 2] = value;
-      output.data[p + 3] = 255;
-    }
+    output.data.set(data);
     if (!flipH && !flipV) {
       // Fast path: no flips — write the bitmap straight onto the canvas.
       context.putImageData(output, 0, 0);
