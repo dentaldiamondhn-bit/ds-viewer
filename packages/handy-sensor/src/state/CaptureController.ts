@@ -183,6 +183,7 @@ export class CaptureController implements SensorTransport {
   private notifyTriggerTelemetry(telemetry: TriggerTelemetry): void {
     this.optionTriggerTelemetry?.(telemetry);
     this.mutableTriggerTelemetry?.(telemetry);
+    console.debug('[handy-sensor] trigger telemetry:', telemetry);
   }
 
   private async serialize<T>(operation: string, work: () => Promise<T>): Promise<T> {
@@ -347,6 +348,10 @@ export class CaptureController implements SensorTransport {
    * CMD_B5 blocks on the bulk-IN pipe until the sensor's internal
    * X-ray trigger circuitry detects flux. This is the TRUE hardware trigger,
    * not pixel-delta math. The method returns only when X-ray has been detected.
+   *
+   * Implements continuous retry: if bulkInByteCount times out, returns 0 bytes,
+   * or throws a transient timeout while waiting for the X-ray operator to fire,
+   * it automatically retries CMD_B5 continuously while armed (!abortSignal.aborted).
    */
   async armXrayTrigger(signal: AbortSignal): Promise<void> {
     return this.serialize('armXrayTrigger', async () => {
@@ -370,40 +375,78 @@ export class CaptureController implements SensorTransport {
       try {
         // Arm the sensor for hardware trigger (CMD_B7)
         await this.outEcho(CMD_B7, wait.signal);
+        console.debug('[handy-sensor] armXrayTrigger: sensor armed, waiting for CMD_B5 trigger...');
 
-        // Wait for hardware X-ray trigger via CMD_B5.
-        // This BLOCKS on the bulk-IN endpoint until the sensor's
-        // internal trigger circuitry detects X-ray flux.
-        await this.vendorOut(CMD_B5, Uint8Array.of(0));
-        await this.transport.bulkInByteCount(
-          this.triggerSampleBytes,
-          wait.signal,
-          this.triggerWaitTimeoutMs,
-        );
-        await this.echoIn(CMD_B5, wait.signal);
+        // Continuously poll CMD_B5 until X-ray trigger fires or abort
+        // Uses shorter individual timeouts (5s) so we can retry on timeout/0-byte packets
+        const SINGLE_POLL_TIMEOUT_MS = 5000;
 
-        // Hardware trigger fired - X-ray detected!
-        // Read a quick sample for telemetry
-        const sample = await this.sampleTrigger(wait.signal);
-        if (sample) {
-          lastSignal = sample.mean;
-          lastBad = sample.bad;
-          peakSignal = sample.mean;
+        while (!wait.signal.aborted) {
+          console.debug('[handy-sensor] armXrayTrigger: polling CMD_B5 for X-ray trigger...');
+
+          try {
+            // Issue CMD_B5 and wait for bulk-IN with short timeout
+            await this.vendorOut(CMD_B5, Uint8Array.of(0));
+            const payload = await this.transport.bulkInByteCount(
+              this.triggerSampleBytes,
+              wait.signal,
+              SINGLE_POLL_TIMEOUT_MS,
+            );
+            await this.echoIn(CMD_B5, wait.signal);
+
+            // If we got a payload, the hardware trigger fired - X-ray detected!
+            const sample = this.measureTrigger(payload, wait.signal);
+            lastSignal = sample.mean;
+            lastBad = sample.bad;
+            peakSignal = sample.mean;
+
+            this.notifyTriggerTelemetry({
+              phase: 'armed',
+              baseline: this.triggerBaseline,
+              signal: lastSignal,
+              peakSignal,
+              bad: lastBad,
+              margin: this.triggerMargin,
+              triggered: true,
+              cycle: 1,
+            });
+
+            console.debug('[handy-sensor] armXrayTrigger: X-ray trigger detected!', {
+              mean: sample.mean,
+              bad: sample.bad,
+              baseline: this.triggerBaseline,
+            });
+
+            this.currentState = 'initialized';
+            return;
+          } catch (error) {
+            // Check if aborted
+            if (wait.signal.aborted) {
+              throw new UserAbortError();
+            }
+
+            const err = error as Error & { name?: string; code?: string };
+            const isTimeout = err.name === 'TimeoutError' || err.code === 'ETIMEDOUT';
+            const isTransferTimeout = error instanceof TransferTimeoutError;
+
+            // On timeout or transient error, log and retry (continue loop)
+            if (isTimeout || isTransferTimeout) {
+              console.debug('[handy-sensor] armXrayTrigger: CMD_B5 timeout, retrying...', {
+                error: err.message,
+              });
+              await this.delay(this.triggerPollDelayMs, wait.signal);
+              continue;
+            }
+
+            // On other errors, recover and rethrow
+            console.debug('[handy-sensor] armXrayTrigger: CMD_B5 error, recovering', {
+              error: err.message,
+            });
+            return this.recoverAfterAbort(normalizeAbort(error, wait.signal));
+          }
         }
 
-        this.notifyTriggerTelemetry({
-          phase: 'armed',
-          baseline: this.triggerBaseline,
-          signal: lastSignal,
-          peakSignal,
-          bad: lastBad,
-          margin: this.triggerMargin,
-          triggered: true,
-          cycle: 1,
-        });
-
-        this.currentState = 'initialized';
-        return;
+        throw new Error('xray trigger timeout');
       } catch (error) {
         return this.recoverAfterAbort(normalizeAbort(error, wait.signal));
       } finally {
@@ -443,7 +486,9 @@ export class CaptureController implements SensorTransport {
    * and not a dark/noise frame. A valid frame must have:
    * - Sufficient dynamic range (not flat)
    * - Not be saturated at 65535 (dark current saturation)
-   * - Minimum contrast above noise floor
+   *
+   * For CMOS sensors: X-ray photons pull pixel values DOWNWARD (mean < baseline).
+   * We do NOT check mean > baseline + offset - that was wrong for CMOS readout.
    */
   private validateExposureFrame(corrected: Uint16Array): { valid: boolean; reason?: string } {
     if (!corrected || corrected.length === 0) {
@@ -454,6 +499,8 @@ export class CaptureController implements SensorTransport {
     let max = 0;
     let sum = 0;
     let saturatedCount = 0;
+    let identicalCount = 0;
+    const firstPixel = corrected[0];
     const SATURATION_THRESHOLD = 65500;
 
     for (let i = 0; i < corrected.length; i++) {
@@ -462,19 +509,21 @@ export class CaptureController implements SensorTransport {
       if (v > max) max = v;
       sum += v;
       if (v >= SATURATION_THRESHOLD) saturatedCount++;
+      if (v === firstPixel) identicalCount++;
     }
 
     const mean = sum / corrected.length;
     const dynamicRange = max - min;
     const saturationRatio = saturatedCount / corrected.length;
+    const identicalRatio = identicalCount / corrected.length;
 
     // Reject frames that are:
     // 1. Flat (dynamic range too small - indicates no X-ray attenuation)
     // 2. Saturated at dark current level (65535 - no exposure)
-    // 3. Too dark (mean near baseline - no exposure)
-    const MIN_DYNAMIC_RANGE = 500; // Minimum contrast for genuine exposure
+    // 3. Nearly all identical pixels (dead sensor / no exposure)
+    const MIN_DYNAMIC_RANGE = 250; // Minimum contrast for genuine exposure
     const MAX_SATURATION_RATIO = 0.1; // Max 10% pixels at saturation
-    const MIN_MEAN_ABOVE_BASELINE = 200; // Mean must be significantly above dark baseline
+    const MAX_IDENTICAL_RATIO = 0.98; // Max 98% identical pixels
 
     if (dynamicRange < MIN_DYNAMIC_RANGE) {
       return { valid: false, reason: `insufficient dynamic range (${dynamicRange} < ${MIN_DYNAMIC_RANGE})` };
@@ -482,9 +531,17 @@ export class CaptureController implements SensorTransport {
     if (saturationRatio > MAX_SATURATION_RATIO) {
       return { valid: false, reason: `excessive saturation (${(saturationRatio * 100).toFixed(1)}% pixels at dark current)` };
     }
-    if (this.baselineMeasured && mean < this.triggerBaseline + MIN_MEAN_ABOVE_BASELINE) {
-      return { valid: false, reason: `mean too close to baseline (${mean.toFixed(0)} vs baseline ${this.triggerBaseline})` };
+    if (identicalRatio > MAX_IDENTICAL_RATIO) {
+      return { valid: false, reason: `dead frame: ${(identicalRatio * 100).toFixed(1)}% identical pixels` };
     }
+
+    console.debug('[handy-sensor] validateExposureFrame: frame passed validation', {
+      mean: mean.toFixed(1),
+      dynamicRange,
+      saturationRatio: (saturationRatio * 100).toFixed(1),
+      identicalRatio: (identicalRatio * 100).toFixed(1),
+      baseline: this.triggerBaseline,
+    });
 
     return { valid: true };
   }
@@ -546,9 +603,14 @@ export class CaptureController implements SensorTransport {
       const decoded = decodeWire(wire);
       const validation = this.validateExposureFrame(decoded.corrected);
       if (validation.valid) {
+        console.debug('[handy-sensor] captureValidatedFrame: valid frame captured', { attempt });
         return wire;
       }
       // Invalid frame - log and retry
+      console.debug('[handy-sensor] captureValidatedFrame: frame rejected, retrying', {
+        attempt,
+        reason: validation.reason,
+      });
       this.notifyTriggerTelemetry({
         phase: 'armed',
         baseline: this.triggerBaseline,

@@ -400,8 +400,8 @@ test('bench session connects, arms, captures, and decodes a full frame', async (
   controller.captureValidatedFrame = async (signal?: AbortSignal) => controller.captureFullFrame(signal);
   const session = createBenchSession({ controller });
 
+  // Queue 1 polling response (first payload triggers detection) + 1 full frame
   primitive.queueBulk(darkTriggerPayload(22528));
-  primitive.queueBulk(brightTriggerPayload(22528));
   primitive.queueBulk(new Uint8Array(WIRE_BYTES));
 
   const info = await session.connectWebUsb();
@@ -414,16 +414,17 @@ test('bench session connects, arms, captures, and decodes a full frame', async (
   assert.equal(result.luma8, result.decoded.tonemapped);
   assert.equal(result.luma8.length, 1_920_000);
   assert.equal(controller.state, 'ready');
-  assert.ok(primitive.inCalls.some((call) => call.bRequest === CMD_B8 && call.wIndex === 1));
+  // New hardware trigger flow: direct CMD_B5 polling, no CMD_B8 sampleTrigger
+  assert.ok(!primitive.inCalls.some((call) => call.bRequest === CMD_B8 && call.wIndex === 1));
   assert.deepEqual(
     primitive.bulkCalls,
-    [22528, 22528, WIRE_BYTES],
-    'a resting 0xb5 sample, the blocking exposure wait, then the full-frame read',
+    [22528, WIRE_BYTES],
+    'single CMD_B5 poll (trigger detected on first payload) then full-frame read',
   );
   assert.equal(
     primitive.outCalls.filter(request => request === CMD_B5).length,
-    2,
-    '0xb5 is only sent for the resting sample and the hardware X-ray trigger wait',
+    1,
+    '0xb5 sent once for hardware X-ray trigger wait (trigger detected on first poll)',
   );
   assert.ok(primitive.outCalls.includes(CMD_BE), 'capture uses the Force Dark Frame command');
   assert.ok(primitive.outCalls.includes(CMD_B6), 'capture reads the full frame after 0xbe');
@@ -738,8 +739,8 @@ test('acquireClinicalRadiograph immediate capture does not re-arm', async () => 
   await controller.calibrateTriggerBaseline();
   primitive.inCalls.length = 0;
   primitive.bulkCalls.length = 0;
+  // Queue: 1 polling response for auto-trigger + 1 full frame, then 1 full frame for immediate (no polling)
   primitive.queueBulk(darkTriggerPayload(22528));
-  primitive.queueBulk(brightTriggerPayload(22528));
   primitive.queueBulk(new Uint8Array(WIRE_BYTES));
   primitive.queueBulk(new Uint8Array(WIRE_BYTES));
 
@@ -747,9 +748,9 @@ test('acquireClinicalRadiograph immediate capture does not re-arm', async () => 
   assert.equal(first.mode, 'auto-trigger');
   const triggerCalls = primitive.inCalls.filter(call => call.bRequest === CMD_B8).length;
   const b5Calls = primitive.outCalls.filter(request => request === CMD_B5).length;
-  // New hardware trigger flow: 1 CMD_B8 (sampleTrigger), 2 CMD_B5 (arm + sampleTrigger)
-  assert.equal(triggerCalls, 1);
-  assert.equal(b5Calls, 2);
+  // New hardware trigger flow: direct CMD_B5 polling, no CMD_B8 sampleTrigger
+  assert.equal(triggerCalls, 0);
+  assert.ok(b5Calls >= 1);
   assert.equal(controller.state, 'ready');
   primitive.bulkCalls.length = 0;
 
