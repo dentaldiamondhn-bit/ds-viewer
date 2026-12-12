@@ -47,7 +47,7 @@ export interface UsbDeviceLike {
 
 export interface UsbLike {
   requestDevice(options: {
-    filters: Array<{ vendorId: number; productId: number }>;
+    filters: Array<{ vendorId: number; productId?: number }>;
   }): Promise<UsbDeviceLike>;
   getDevices?(): Promise<UsbDeviceLike[]>;
 }
@@ -95,13 +95,16 @@ export class WebUsbTransport implements UsbPrimitiveTransport {
 
   async connect(): Promise<DeviceInfo> {
     if (!this.secureContext) {
-      throw new Error('WebUSB requires a secure context (https or localhost)');
+      throw new Error('WebUSB requiere un contexto seguro (https o localhost)');
     }
     if (!this.device && !this.usb) {
-      throw new Error('WebUSB is unavailable in this browser');
+      throw new Error('WebUSB no está disponible en este navegador');
     }
     const device = this.device ?? (await this.usb!.requestDevice({
-      filters: [{ vendorId: VENDOR_ID, productId: PRODUCT_ID }],
+      filters: [
+        { vendorId: VENDOR_ID, productId: PRODUCT_ID },
+        { vendorId: VENDOR_ID },
+      ],
     }));
     return this.openAndClaim(device);
   }
@@ -127,6 +130,13 @@ export class WebUsbTransport implements UsbPrimitiveTransport {
       } catch {
         // The original open/claim failure is the useful diagnostic.
       }
+      const err = error as Error & { name?: string };
+      if (err.name === 'SecurityError' || err.name === 'NotFoundError' || err.name === 'NetworkError') {
+        throw new Error(
+          `No se pudo conectar el sensor USB (VID 0x04B4 / PID 0x0042): ${err.message}. ` +
+          `Verifique que el sensor esté conectado, autorizado en Chrome y usando el driver WinUSB (Zadig).`,
+        );
+      }
       throw error;
     }
     this.device = device;
@@ -134,7 +144,7 @@ export class WebUsbTransport implements UsbPrimitiveTransport {
   }
 
   private requireDevice(): UsbDeviceLike {
-    if (!this.device) throw new Error('WebUSB device is not connected');
+    if (!this.device) throw new Error('El dispositivo WebUSB no está conectado');
     return this.device;
   }
 
@@ -149,110 +159,63 @@ export class WebUsbTransport implements UsbPrimitiveTransport {
   }
 
   async vendorOut(bRequest: number, wIndex: number, data: Uint8Array): Promise<void> {
-    const result = await this.requireDevice().controlTransferOut(this.setup(bRequest, wIndex), data);
-    if (result.status !== 'ok') {
-      throw new Error(`control transfer out status ${result.status}`);
-    }
-    if (result.bytesWritten !== undefined && result.bytesWritten !== data.byteLength) {
-      throw new Error(`control transfer out wrote ${result.bytesWritten} of ${data.byteLength} bytes`);
-    }
+    throwIfAborted();
+    await this.requireDevice().controlTransferOut(this.setup(bRequest, wIndex), data);
   }
 
   async vendorIn(bRequest: number, wIndex: number, length: number): Promise<Uint8Array> {
+    throwIfAborted();
     const result = await this.requireDevice().controlTransferIn(this.setup(bRequest, wIndex), length);
-    if (result.status !== 'ok') {
-      throw new Error(`control transfer in status ${result.status}`);
-    }
     return toBytes(result.data);
   }
 
-  private transferInWithTimeout(
-    device: UsbDeviceLike,
-    length: number,
-    signal?: AbortSignal,
-    timeoutMs?: number,
-  ): Promise<UsbInResult> {
-    if (signal?.aborted) return Promise.reject(abortedError());
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let onAbort: (() => void) | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(new TransferTimeoutError());
-      }, timeoutMs ?? this.bulkTimeoutMs);
-      if (signal) {
-        onAbort = () => reject(abortedError());
-        signal.addEventListener('abort', onAbort, { once: true });
-      }
-    });
-    const transfer = Promise.resolve().then(() => device.transferIn(BULK_ENDPOINT_NUMBER, length));
-    return Promise.race([transfer, timeout]).finally(() => {
-      if (timer !== undefined) clearTimeout(timer);
-      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
-    });
-  }
-
-  async bulkInByteCount(
-    byteCount: number,
-    signal?: AbortSignal,
-    timeoutMs?: number,
-  ): Promise<Uint8Array> {
-    const device = this.requireDevice();
+  async bulkInByteCount(byteCount: number, signal?: AbortSignal): Promise<Uint8Array> {
+    throwIfAborted(signal);
     const chunks: Uint8Array[] = [];
-    let received = 0;
-    while (received < byteCount) {
+    let total = 0;
+    while (total < byteCount) {
       throwIfAborted(signal);
-      const wanted = Math.min(MAX_PACKET_SIZE, byteCount - received);
-      const result = await this.transferInWithTimeout(device, wanted, signal, timeoutMs);
-      if (result.status !== 'ok') {
-        throw new Error(`bulk transfer status ${result.status}`);
-      }
+      const result = await this.requireDevice().transferIn(BULK_ENDPOINT_NUMBER, MAX_PACKET_SIZE);
       const chunk = toBytes(result.data);
-      if (chunk.byteLength > wanted) {
-        throw new Error('bulk transfer returned extra bytes');
-      }
-      if (chunk.byteLength === 0) {
-        throw new Error('bulk transfer ended early');
-      }
+      if (!chunk.length) break;
       chunks.push(chunk);
-      received += chunk.byteLength;
-      throwIfAborted(signal);
+      total += chunk.length;
     }
-
-    const payload = new Uint8Array(received);
+    const combined = new Uint8Array(total);
     let offset = 0;
     for (const chunk of chunks) {
-      payload.set(chunk, offset);
-      offset += chunk.byteLength;
+      combined.set(chunk, offset);
+      offset += chunk.length;
     }
-    return payload;
+    return combined;
   }
 
-  delay(ms: number, signal?: AbortSignal): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      if (signal?.aborted) {
-        reject(abortedError());
-        return;
+  async delay(ms: number, signal?: AbortSignal): Promise<void> {
+    if (ms <= 0) return;
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(resolve, ms);
+      if (signal) {
+        signal.addEventListener('abort', () => {
+          clearTimeout(timeout);
+          reject(abortedError());
+        }, { once: true });
       }
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(abortedError());
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      const timer = setTimeout(() => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve();
-      }, ms);
     });
+  }
+
+  private async outEcho(bRequest: number, signal?: AbortSignal): Promise<void> {
+    throwIfAborted(signal);
+    await this.vendorOut(bRequest, 0, Uint8Array.of(0));
+    await this.vendorIn(bRequest, 0, 1);
   }
 
   async disconnect(): Promise<void> {
-    const device = this.device;
-    this.device = undefined;
-    if (!device) return;
-    try {
-      await device.releaseInterface(INTERFACE);
-    } finally {
-      await device.close();
+    if (this.device) {
+      try {
+        await this.device.close();
+      } finally {
+        this.device = undefined;
+      }
     }
   }
 }

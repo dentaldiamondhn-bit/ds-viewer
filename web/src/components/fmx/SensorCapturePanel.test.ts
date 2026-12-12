@@ -71,10 +71,54 @@ test('panel has simplified 2-column glassmorphic layout without tone controls or
   assert.ok(!panel.includes('Invertir escala de grises'));
   assert.ok(!panel.includes('Restablecer Ventana Autom\u00e1tica'));
   // Should have the simplified layout
-  assert.ok(panel.includes('lg:grid-cols-[250px_minmax(0,1fr)]'));
+  assert.ok(panel.includes('lg:grid-cols-[260px_minmax(0,1fr)]'));
   assert.ok(panel.includes('Calibraciones'));
-  assert.ok(panel.includes('Configuraci\u00f3n Avanzada'));
+  assert.ok(panel.includes('Config. Avanzada'));
   assert.ok(panel.includes('Ubicaci\u00f3n de Dientes'));
   assert.ok(panel.includes('Informaci\u00f3n'));
   assert.ok(panel.includes('Avance auto.'));
+});
+
+test('layout fix: Sensibilidad select and Avance auto. checkbox on separate non-overlapping rows', () => {
+  const panel = source('../cockpit/SensorCapturePanel.tsx');
+  // Sensibilidad on its own row with flex items-center justify-between
+  assert.ok(panel.includes('flex items-center justify-between gap-2'));
+  assert.ok(panel.includes('Sensibilidad'));
+  assert.ok(panel.includes('sensor-sensitivity'));
+  // Avance auto. on its own separate row with flex items-center gap-2
+  assert.ok(panel.includes('Avance auto.'));
+  assert.ok(panel.includes('aria-label="Avance autom\u00e1tico"'));
+  // They should be in separate divs, not in same grid grid-cols-2
+  assert.ok(panel.includes('grid grid-cols-2 gap-1.5')); // for Calibraciones / Config. Avanzada
+  // Sensibilidad and Avance auto. should NOT be in grid grid-cols-2 together
+  const topCard = panel.slice(panel.indexOf('Calibraciones'), panel.indexOf('Ubicaci\u00f3n de Dientes'));
+  // Count occurrences of grid grid-cols-2 - should be 1 (for the button row)
+  const gridCols2Matches = topCard.match(/grid grid-cols-2/g) ?? [];
+  assert.equal(gridCols2Matches.length, 1, 'Only one grid grid-cols-2 (for Calibraciones/Config), not for Sensibilidad/Avance');
+});
+
+test('Informaci\u00f3n card and Conectar Sensor USB button always visible at bottom (shrink-0)', () => {
+  const panel = source('../cockpit/SensorCapturePanel.tsx');
+  // Informaci\u00f3n card has shrink-0
+  assert.ok(panel.includes('shrink-0'));
+  // Connect button inside Informaci\u00f3n card with mt-2 w-full
+  assert.ok(panel.includes('mt-2 w-full'));
+  assert.ok(panel.includes('Conectar Sensor USB'));
+  // Secondary connect button in preview pane
+  const previewPane = panel.slice(panel.indexOf('Right Column'), panel.indexOf('Footer with Guardar'));
+  assert.ok(previewPane.includes('Conectar Sensor USB'), 'Secondary connect button in preview pane');
+});
+
+test('Ubicaci\u00f3n de Dientes mini-grid is compact with h-6 tiles', () => {
+  const panel = source('../cockpit/SensorCapturePanel.tsx');
+  assert.ok(panel.includes('h-6'));
+  assert.ok(panel.includes('text-[11px]'));
+  assert.ok(panel.includes('gap-1'));
+});
+
+test('WebUSB filters include VID 0x04B4 / PID 0x0042 and fallback vendorId only', () => {
+  const transport = source('../../../../packages/handy-sensor/src/transport/WebUsbTransport.ts');
+  assert.ok(transport.includes('vendorId: VENDOR_ID, productId: PRODUCT_ID'));
+  assert.ok(transport.includes('vendorId: VENDOR_ID'));
+  assert.ok(transport.includes('connectExisting') && transport.includes('getDevices'));
 });

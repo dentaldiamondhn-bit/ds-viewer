@@ -357,7 +357,7 @@ test('createDiamondLinkCapture forwards WebUSB options to the transport', async 
     secureContext: false,
   });
 
-  await assert.rejects(capture.controller.connect(), /secure context/);
+  await assert.rejects(capture.controller.connect(), /contexto seguro/);
   assert.equal(capture.controller.state, 'disconnected');
 });
 
@@ -371,7 +371,7 @@ test('bench session falls back to navigator.usb when no transport is injected', 
     controlTransferOut: async () => ({ status: 'ok' }),
     controlTransferIn: async () => ({ status: 'ok' }),
     transferIn: async () => ({ status: 'ok' }),
-  } as UsbDeviceLike;
+  } as UsbDeviceLike & { _bulkTransferred?: number };
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: { usb: { requestDevice: async () => device } },
@@ -662,7 +662,12 @@ test('connectExistingWebUsb initializes an authorized device and skips requestDe
       };
     },
     async transferIn(_endpointNumber: number, length: number) {
-      const chunk = new Uint8Array(Math.min(length, MAX_PACKET_SIZE));
+      // Track total bytes transferred to return a short packet on the last call
+      if (!this._bulkTransferred) this._bulkTransferred = 0;
+      const remaining = WIRE_BYTES - this._bulkTransferred;
+      const chunkSize = Math.min(length, MAX_PACKET_SIZE, remaining);
+      this._bulkTransferred += chunkSize;
+      const chunk = new Uint8Array(chunkSize);
       return {
         status: 'ok',
         data: {
@@ -672,7 +677,7 @@ test('connectExistingWebUsb initializes an authorized device and skips requestDe
         },
       };
     },
-  } as UsbDeviceLike;
+  } as UsbDeviceLike & { _bulkTransferred?: number };
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: {

@@ -67,7 +67,7 @@ const COMPACT_BUTTON_CLASSES =
 
 const PRIMARY_COMPACT_CLASSES =
   'ds-rim rounded-lg px-4 py-1.5 text-xs font-medium text-sky-100 outline-none transition ' +
-  'bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 focus-visible:ring-2 focus-visible:ring-sky-400 ' +
+  'bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/40 focus-visible:ring-2 focus-visible:ring-sky-400 ' +
   'disabled:cursor-not-allowed disabled:opacity-40';
 
 const CLOSE_BUTTON_CLASSES =
@@ -284,8 +284,9 @@ export default function SensorCapturePanel({
       }
     } catch (error) {
       setStatus('idle');
-      setUsbDebug(prev => ({ ...prev, connected: false, state: 'disconnected', lastError: errorMessage(error) }));
-      setMessage('No se encontró dispositivo USB');
+      const errorMsg = errorMessage(error);
+      setUsbDebug(prev => ({ ...prev, connected: false, state: 'disconnected', lastError: errorMsg }));
+      setMessage(`No se encontró dispositivo USB: ${errorMsg}`);
     }
   }
 
@@ -533,7 +534,7 @@ export default function SensorCapturePanel({
   const presentation = STATUS_PRESENTATION[status];
 
   const getStatusBoxClass = () => {
-    if (!usbDebug.connected && status !== 'connecting') return 'bg-red-950/80 border-red-500/50 text-red-100';
+    if (!usbDebug.connected && status !== 'connecting') return 'bg-red-950/85 border-red-500/50 text-red-100';
     if (status === 'waiting') return 'bg-emerald-950/90 border-emerald-500/50 text-emerald-100';
     if (status === 'transferring' || status === 'saving') return 'bg-amber-400/90 border-amber-300 text-slate-950 font-medium';
     if (status === 'error') return 'bg-rose-950/70 border-rose-400/50 text-rose-100';
@@ -578,15 +579,16 @@ export default function SensorCapturePanel({
           </button>
         </header>
 
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[250px_minmax(0,1fr)]">
-          {/* Left Column */}
-          <div className="flex flex-col gap-3 min-w-0">
-            {/* Calibraciones / Configuración Avanzada */}
-            <div className="ds-rim rounded-xl bg-white/5 p-3 border border-white/10">
-              <div className="flex flex-wrap gap-2">
+        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+          {/* Left Column - Fixed width, full height, flex column with scroll */}
+          <div className="w-[260px] shrink-0 h-full min-h-0 flex flex-col justify-between gap-2 overflow-y-auto">
+            {/* Top: Compact control card */}
+            <div className="ds-rim rounded-xl bg-white/5 p-2.5 border border-white/10 space-y-2">
+              {/* Calibraciones / Configuración Avanzada side-by-side */}
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
-                  className={COMPACT_BUTTON_CLASSES}
+                  className="ds-rim rounded-lg px-2 py-1 text-[11px] font-medium text-clinical-ink outline-none transition hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
                   onClick={rezero}
                   disabled={busy || rezeroing || status === 'connecting' || status === 'calibrating' || status === 'transferring'}
                   aria-label="Calibrar línea base"
@@ -595,50 +597,52 @@ export default function SensorCapturePanel({
                 </button>
                 <button
                   type="button"
-                  className={COMPACT_BUTTON_CLASSES}
+                  className="ds-rim rounded-lg px-2 py-1 text-[11px] font-medium text-clinical-ink outline-none transition hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={busy || status === 'connecting' || status === 'calibrating' || status === 'transferring'}
                   aria-label="Configuración avanzada"
                 >
-                  Configuración Avanzada
+                  Config. Avanzada
                 </button>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <label className="flex items-center justify-between gap-2 text-xs" htmlFor="sensor-sensitivity">
-                  <span className="text-clinical-muted">Sensibilidad</span>
-                  <select
-                    id="sensor-sensitivity"
-                    className="ds-rim rounded-md border border-slate-500/40 bg-slate-950/60 px-2 py-1 text-xs"
-                    value={sensitivity}
-                    onChange={event => changeSensitivity(event.target.value as TriggerSensitivity)}
-                    aria-label="Sensibilidad del disparo de rayos X"
-                  >
-                    <option value="low">Baja (1500)</option>
-                    <option value="normal">Normal (1000)</option>
-                    <option value="high">Alta (800)</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={autoSave}
-                    onChange={event => setAutoSave(event.target.checked)}
-                    className="h-4 w-4 accent-sky-500"
-                    aria-label="Avance automático"
-                  />
-                  <span className="text-clinical-ink">Avance auto.</span>
-                </label>
+
+              {/* Sensibilidad - own row */}
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs text-clinical-muted" htmlFor="sensor-sensitivity">Sensibilidad</label>
+                <select
+                  id="sensor-sensitivity"
+                  className="ds-rim rounded-md border border-slate-500/40 bg-slate-950/60 px-2 py-1 text-[11px] min-w-[100px]"
+                  value={sensitivity}
+                  onChange={event => changeSensitivity(event.target.value as TriggerSensitivity)}
+                  aria-label="Sensibilidad del disparo de rayos X"
+                >
+                  <option value="low">Baja (1500)</option>
+                  <option value="normal">Normal (1000)</option>
+                  <option value="high">Alta (800)</option>
+                </select>
               </div>
+
+              {/* Avance auto. - own row */}
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={autoSave}
+                  onChange={event => setAutoSave(event.target.checked)}
+                  className="h-3.5 w-3.5 accent-sky-500"
+                  aria-label="Avance automático"
+                />
+                <span className="text-clinical-ink">Avance auto.</span>
+              </label>
             </div>
 
-            {/* Ubicación de Dientes mini-grid */}
-            <div className="ds-rim rounded-xl bg-white/5 p-3 border border-white/10 flex-1 min-h-0 overflow-y-auto">
+            {/* Middle: Ubicación de Dientes mini-grid - compact */}
+            <div className="ds-rim rounded-xl bg-white/5 p-2.5 border border-white/10 flex-1 min-h-0 overflow-y-auto">
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[0.7rem] uppercase tracking-wide text-clinical-muted">Ubicación de Dientes</span>
-                <span className="text-[0.7rem] text-clinical-muted">Posición {selectedSlot + 1}</span>
+                <span className="text-[0.65rem] uppercase tracking-wide text-clinical-muted">Ubicación de Dientes</span>
+                <span className="text-[0.65rem] text-clinical-muted">Posición {selectedSlot + 1}</span>
               </div>
               <div>
-                <p className="font-semibold text-xs text-clinical-ink">SAlignment {study?.sAlignment ?? '—'} · {layout.label}</p>
-                <p className="text-xs text-clinical-muted">Descripción {study?.sDescription || '—'}</p>
+                <p className="font-semibold text-[11px] text-clinical-ink">SAlignment {study?.sAlignment ?? '—'} · {layout.label}</p>
+                <p className="text-[10px] text-clinical-muted">Descripción {study?.sDescription || '—'}</p>
               </div>
               <div
                 className="mt-2 grid gap-1"
@@ -653,7 +657,7 @@ export default function SensorCapturePanel({
                     <button
                       key={slot}
                       type="button"
-                      className={`ds-rim rounded-md border px-2 py-1 font-mono text-xs transition hover:bg-white/5 ${selected
+                      className={`ds-rim rounded-md border px-1.5 py-1 font-mono text-[11px] transition hover:bg-white/5 h-6 ${selected
                         ? 'border-sky-400 ring-2 ring-sky-400/50 bg-sky-500/10 text-sky-100'
                         : occupied
                         ? 'border-emerald-500/50 bg-emerald-900/40 text-emerald-100'
@@ -669,24 +673,25 @@ export default function SensorCapturePanel({
               </div>
             </div>
 
-            {/* Información status card */}
-            <div className={"ds-rim rounded-xl border h-24 flex items-center justify-center p-3 " + getStatusBoxClass()}>
-              <p className="text-sm font-semibold text-center" role="status" aria-live="polite">
-                {getStatusMessage()}
-              </p>
+            {/* Bottom: Información status card - always visible with shrink-0 */}
+            <div className="shrink-0 ds-rim rounded-xl border p-2.5">
+              <div className={getStatusBoxClass() + ' rounded-lg h-16 flex items-center justify-center p-2'}>
+                <p className="text-sm font-semibold text-center" role="status" aria-live="polite">
+                  {getStatusMessage()}
+                </p>
+              </div>
+              {/* Connect button when disconnected - full width */}
+              {!usbDebug.connected && status !== 'connecting' && (
+                <button
+                  type="button"
+                  className="mt-2 w-full ds-rim rounded-lg py-1.5 px-3 text-xs font-medium text-sky-100 outline-none transition bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/40 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  onClick={connectSensor}
+                  aria-label="Conectar sensor USB"
+                >
+                  Conectar Sensor USB
+                </button>
+              )}
             </div>
-
-            {/* Connect button when disconnected */}
-            {!usbDebug.connected && status !== 'connecting' && (
-              <button
-                type="button"
-                className={PRIMARY_COMPACT_CLASSES}
-                onClick={connectSensor}
-                aria-label="Conectar sensor USB"
-              >
-                Conectar Sensor USB
-              </button>
-            )}
           </div>
 
           {/* Right Column - Radiograph Preview */}
@@ -699,9 +704,18 @@ export default function SensorCapturePanel({
                 className="max-h-full max-w-full object-contain w-full h-full"
                 aria-label="Vista previa de radiografía en vivo"
               />
+              {/* Secondary connect button in preview pane when disconnected */}
               {!result && !usbDebug.connected && (
-                <div className="absolute inset-0 flex items-center justify-center">
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4">
                   <p className="text-center text-xs text-slate-400">Conecte el sensor para comenzar</p>
+                  <button
+                    type="button"
+                    className="ds-rim rounded-lg px-4 py-1.5 text-xs font-medium text-sky-100 outline-none transition bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/40 focus-visible:ring-2 focus-visible:ring-sky-400"
+                    onClick={connectSensor}
+                    aria-label="Conectar sensor USB"
+                  >
+                    Conectar Sensor USB
+                  </button>
                 </div>
               )}
               {!result && usbDebug.connected && (
