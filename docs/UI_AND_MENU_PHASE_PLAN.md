@@ -324,3 +324,12 @@ px.cmd tsc --noEmit,
 pm.cmd run build pass | [x] |
 
 Gate evidence: pending local run in this session.
+
+### Phase 22 — True X-Ray Hardware Trigger Gate & Simplified Glassmorphic Capture Modal
+
+| # | UI change / menu action | Target file | Supabase table / bucket / constraint | node:test verification check | Done |
+|---|---|---|---|---|---|
+| 22.1 | Fixed false X-ray trigger loop: idle ADC baseline (~65490–65535 ±100 counts) no longer triggers capture; TRIGGER_MARGIN_DEFAULT raised from 10 to 1000; sensitivity presets updated to Low 1500 / Normal 1000 / High 800 | packages/handy-sensor/src/constants.ts, web/src/lib/ds-viewer/sensorAdapter.ts | no DB change; hardware trigger logic only | sensorAdapter.test.ts: setTriggerSensitivity maps to new margins; sensorCalibration.test.ts: assets match byte-for-byte | [x] |
+| 22.2 | Fixed Espacio vacío literal text bug in empty mount slots; now renders proper UTF-8 Espacio vacío | web/src/components/fmx/StudyGrid.tsx | no DB change | StudyGrid.test.ts: empty slot renders correct text | [x] |
+| 22.3 | Simplified SensorCapturePanel to clean 2-column glassmorphic modal (max-w-4xl): removed Controles de tono (F34/F38/Gamma/Invert/Reset), Depuración USB, metric cards (LINEA BASE/SENAL MAXIMA/PIXELES), duplicate status pills, oversized buttons; kept header (title + Cerrar), left column (Calibraciones/Configuracion Avanzada + sensitivity/auto-advance, Ubicacion de Dientes mini-grid, Informacion status card with red/green/yellow states + Conectar Sensor USB), right column (radiograph preview + compact Guardar footer) | web/src/components/cockpit/SensorCapturePanel.tsx | no DB change | SensorCapturePanel.test.ts: no tone controls/USB debug/metric cards; has 2-column grid, sensitivity dropdown, auto-advance checkbox, status card, connect button | [x] |
+| 22.4 | Verification gate | tests + docs | no SUPABASE_SERVICE_ROLE_KEY; no .from('patients') queries/writes | npm.cmd test, npx.cmd tsc --noEmit, npm.cmd run build pass | [x] |

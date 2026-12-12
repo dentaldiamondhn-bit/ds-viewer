@@ -104,7 +104,7 @@ export default function StudyGrid({
                       type="button"
                       onClick={() => onSelectEmptySlot?.(slot.slot)}
                       onDoubleClick={() => onOpenEmptySlot?.(slot.slot)}
-                      aria-label={`Espacio vac\u00edo ${slot.slot + 1}`}
+                      aria-label={`Espacio vacío ${slot.slot + 1}`}
                       aria-pressed={selectedSlotIndex === slot.slot}
                       className={`${tileBase} select-none cursor-pointer flex-col gap-1 outline-none transition ${
                         selectedSlotIndex === slot.slot
@@ -113,7 +113,7 @@ export default function StudyGrid({
                       }`}
                     >
                       <span className="text-2xl font-semibold">{slot.slot + 1}</span>
-                      <span className="text-xs text-white/70">Espacio vac\u00edo</span>
+                      <span className="text-xs text-white/70">Espacio vacío</span>
                     </button>
                   ) : (
                     <>

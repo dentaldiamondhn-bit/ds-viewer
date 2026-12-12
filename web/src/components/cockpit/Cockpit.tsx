@@ -339,7 +339,7 @@ export default function Cockpit({
       });
       if (picked.slot == null) {
         setSlotAlertOpen(true);
-        setStatusMessage('Seleccione una ranura vac\u00eda');
+        setStatusMessage('Seleccione una ranura vacía');
         return;
       }
       setSelectedSlotIndex(picked.slot);
@@ -920,10 +920,10 @@ export default function Cockpit({
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
 
             {slotAlertOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Seleccione una ranura vac\u00eda">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-3 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Seleccione una ranura vacía">
           <div className="ds-glass ds-rim w-full max-w-sm rounded-2xl border-white/10 p-5 text-center">
-            <p className="text-sm font-medium text-clinical-ink">Seleccione una ranura vac\u00eda</p>
-            <p className="mt-2 text-xs text-clinical-muted">Elija un espacio vac\u00edo en el montaje antes de capturar con el sensor.</p>
+            <p className="text-sm font-medium text-clinical-ink">Seleccione una ranura vacía</p>
+            <p className="mt-2 text-xs text-clinical-muted">Elija un espacio vacío en el montaje antes de capturar con el sensor.</p>
             <button
               type="button"
               autoFocus

@@ -1004,7 +1004,7 @@ test('setTriggerSensitivity maps Low/Normal/High to trigger margins', () => {
   sensorAdapter.setTriggerSensitivity('normal', { session });
   sensorAdapter.setTriggerSensitivity('high', { session });
 
-  assert.deepEqual(margins, [20, 10, 6]);
+  assert.deepEqual(margins, [1500, 1000, 800]);
 });
 
 test('one-canvas createPreviewRenderer renders grayscale RGBA without a WebGL context', () => {

@@ -50,16 +50,16 @@ export const CMD_C6 = 0xc6;
 export const TRIGGER_BAD_LIMIT = 50;
 export const TRIGGER_PIXEL_LIMIT = 4000;
 /**
- * The reference DLL uses 20 (spec §10.3.3), but an 80–200 ms dental exposure
- * can raise the 0xb5 sample mean by less than that. Default to 10 and let the
- * operator trade sensitivity against dark-noise false triggers.
+ * Idle sensor ADC baseline sits at ~65490–65535 with noise of ±40–100 counts.
+ * A real X-ray exposure produces a signal delta far above this noise floor.
+ * Default margin of 1000 rejects idle fluctuations while catching true exposures.
  */
-export const TRIGGER_MARGIN_DEFAULT = 10;
+export const TRIGGER_MARGIN_DEFAULT = 1000;
 /** Sensitivity presets, ordered from least to most responsive. */
 export const TRIGGER_SENSITIVITY_MARGINS = {
-  low: 20,
-  normal: 10,
-  high: 6,
+  low: 1500,
+  normal: 1000,
+  high: 800,
 } as const;
 export type TriggerSensitivity = keyof typeof TRIGGER_SENSITIVITY_MARGINS;
 export const CALIBRATION_CYCLES = 3;
