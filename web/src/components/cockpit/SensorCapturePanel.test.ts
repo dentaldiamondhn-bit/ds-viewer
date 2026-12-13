@@ -92,9 +92,9 @@ test('layout fix: Sensibilidad select and Avance auto. checkbox on separate non-
   assert.ok(panel.includes('grid grid-cols-2 gap-1.5')); // for Calibraciones / Config. Avanzada
   // Sensibilidad and Avance auto. should NOT be in grid grid-cols-2 together
   const topCard = panel.slice(panel.indexOf('Calibraciones'), panel.indexOf('Ubicaci\u00f3n de Dientes'));
-  // Count occurrences of grid grid-cols-2 - should be 1 (for the button row)
+  // Count occurrences of grid grid-cols-2 - should be 2 (one for Calibraciones/Config buttons, one for expanded config panel)
   const gridCols2Matches = topCard.match(/grid grid-cols-2/g) ?? [];
-  assert.equal(gridCols2Matches.length, 1, 'Only one grid grid-cols-2 (for Calibraciones/Config), not for Sensibilidad/Avance');
+  assert.equal(gridCols2Matches.length, 2, 'Two grid grid-cols-2: one for Calibraciones/Config buttons, one for expanded config panel');
 });
 
 test('Informaci\u00f3n card and Conectar Sensor USB button always visible at bottom (shrink-0)', () => {

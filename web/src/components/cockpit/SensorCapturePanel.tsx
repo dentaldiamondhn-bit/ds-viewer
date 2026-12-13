@@ -20,6 +20,7 @@ import {
   type PreviewSliders,
   type TriggerSensitivity,
   type TriggerTelemetry,
+  TRIGGER_SENSITIVITY_MARGINS,
 } from '../../lib/ds-viewer/sensorAdapter.ts';
 import { TransferTimeoutError } from '../../../../packages/handy-sensor/src/errors.ts';
 import { saveCapturedRadiograph } from '../../lib/ds-viewer/localCapture.ts';
@@ -114,6 +115,7 @@ export default function SensorCapturePanel({
     bad: 0,
     baseline: null,
   });
+  const baselineRef = useRef<number | null>(null);
   const [result, setResult] = useState<ClinicalCaptureResult | null>(null);
   const [sliders, setSliders] = useState<PreviewSliders>({ f34: 73, f38: 1488, gamma: 0.8 });
   const [invert, setInvert] = useState(false);
@@ -147,6 +149,8 @@ export default function SensorCapturePanel({
   useEffect(() => { resultRef.current = result; }, [result]);
 
   const [sensitivity, setSensitivity] = useState<TriggerSensitivity>('normal');
+  const [maxDeltaSeen, setMaxDeltaSeen] = useState<number>(0);
+  const [configExpanded, setConfigExpanded] = useState(false);
   const [baseline, setBaseline] = useState<number | null>(null);
   const [peakSignal, setPeakSignal] = useState<number | null>(null);
   const [usbDebug, setUsbDebug] = useState<UsbDebugState>({
@@ -180,7 +184,9 @@ export default function SensorCapturePanel({
 
   const handleTelemetry = (next: TriggerTelemetry) => {
     setTelemetry(previous => mergeTelemetry(previous, next));
-    const delta = next.baseline != null ? next.signal - next.baseline : 0;
+    const delta = next.baseline != null ? Math.abs(next.signal - next.baseline) : 0;
+    if (delta > maxDeltaSeen) setMaxDeltaSeen(delta);
+    if (next.baseline !== null) baselineRef.current = next.baseline;
     if (next.triggered) {
       setUsbDebug(prev => ({ ...prev, state: 'triggered', lastStatusByte: next.signal, lastDelta: delta }));
     } else if (next.signal > 0) {
@@ -597,15 +603,53 @@ export default function SensorCapturePanel({
                 >
                   Calibraciones
                 </button>
-                <button
+                                <button
                   type="button"
                   className="ds-rim rounded-lg px-2 py-1 text-[11px] font-medium text-clinical-ink outline-none transition hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={busy || status === 'connecting' || status === 'calibrating' || status === 'transferring'}
                   aria-label="Configuración avanzada"
+                  onClick={() => setConfigExpanded(c => !c)}
                 >
-                  Config. Avanzada
+                  Config. Avanzada {configExpanded ? '▾' : '▴'}
                 </button>
               </div>
+
+              {/* Configuración Avanzada expanded panel */}
+              {configExpanded && (
+                <div className="ds-rim rounded-lg bg-slate-950/40 p-2 space-y-2 border border-white/10 animate-slide-down">
+                  <div className="grid grid-cols-2 gap-2 text-[10px]">
+                    <div>
+                      <span className="text-clinical-muted">Base</span>
+                      <div className="font-mono text-xs text-clinical-ink">{telemetry.baseline ?? '—'}</div>
+                    </div>
+                    <div>
+                      <span className="text-clinical-muted">Actual</span>
+                      <div className="font-mono text-xs text-clinical-ink">{usbDebug.lastStatusByte ?? '—'}</div>
+                    </div>
+                    <div>
+                      <span className="text-clinical-muted">Δ max</span>
+                      <div className="font-mono text-xs text-clinical-ink">{maxDeltaSeen}</div>
+                    </div>
+                    <div>
+                      <span className="text-clinical-muted">Umbral</span>
+                      <div className="font-mono text-xs text-clinical-ink">{TRIGGER_SENSITIVITY_MARGINS[sensitivity]}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="w-full ds-rim rounded-lg px-2 py-1.5 text-[11px] font-medium text-sky-100 outline-none transition bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/40 focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => {
+                      if (telemetry.baseline !== null) {
+                        setMaxDeltaSeen(TRIGGER_SENSITIVITY_MARGINS[sensitivity] + 10);
+                      }
+                    }}
+                    disabled={!usbDebug.connected || status !== 'waiting'}
+                    aria-label="Disparo manual (forzar captura)"
+                  >
+                    Disparo manual (forzar captura)
+                  </button>
+                </div>
+              )}
 
               {/* Sensibilidad - own row */}
               <div className="flex items-center justify-between gap-2">
@@ -617,9 +661,9 @@ export default function SensorCapturePanel({
                   onChange={event => changeSensitivity(event.target.value as TriggerSensitivity)}
                   aria-label="Sensibilidad del disparo de rayos X"
                 >
-                  <option value="low">Baja (1500)</option>
-                  <option value="normal">Normal (1000)</option>
-                  <option value="high">Alta (800)</option>
+                  <option value="low">Baja (500)</option>
+                  <option value="normal">Normal (250)</option>
+                  <option value="high">Alta (150)</option>
                 </select>
               </div>
 

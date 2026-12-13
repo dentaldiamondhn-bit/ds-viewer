@@ -50,18 +50,21 @@ export const CMD_C6 = 0xc6;
 export const TRIGGER_BAD_LIMIT = 50;
 export const TRIGGER_PIXEL_LIMIT = 4000;
 /**
- * Idle sensor ADC baseline sits at ~65490–65535 with noise of ±40–100 counts.
- * A real X-ray exposure produces a signal delta far above this noise floor.
- * Default margin of 1000 rejects idle fluctuations while catching true exposures.
+ * Idle sensor ADC baseline sits at ~65490–65535 with noise of ±40–80 counts.
+ * A real X-ray exposure produces a signal delta of 250–800 counts above noise.
+ * Default margin of 250 safely exceeds idle noise (±45) while catching
+ * short low-dose periapical X-ray pulses (Δ ≥ 250).
  */
-export const TRIGGER_MARGIN_DEFAULT = 1000;
+export const TRIGGER_MARGIN_DEFAULT = 250;
 /** Sensitivity presets, ordered from least to most responsive. */
 export const TRIGGER_SENSITIVITY_MARGINS = {
-  low: 1500,
-  normal: 1000,
-  high: 800,
+  low: 500,
+  normal: 250,
+  high: 150,
 } as const;
 export type TriggerSensitivity = keyof typeof TRIGGER_SENSITIVITY_MARGINS;
+/** Small trigger sample size for fast polling (header with ADC value only). */
+export const TRIGGER_SAMPLE_BYTES_SMALL = 64;
 export const CALIBRATION_CYCLES = 3;
 /** Clinical operator wait for the blocking 0xb5 X-ray trigger packet. */
 export const CLINICAL_TRIGGER_WAIT_MS = 120_000;

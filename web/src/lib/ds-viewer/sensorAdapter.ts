@@ -27,6 +27,7 @@ import {
   type TriggerTelemetry,
   type TriggerTelemetryListener,
   TRIGGER_SENSITIVITY_MARGINS,
+  TRIGGER_SAMPLE_BYTES_SMALL,
   type UsbDeviceLike,
   type UsbLike,
   type WebGlCanvasLike,
@@ -40,6 +41,8 @@ export type {
   TriggerTelemetry,
   TriggerTelemetryListener,
 } from '../../../../packages/handy-sensor/src/index.ts';
+
+export { TRIGGER_SENSITIVITY_MARGINS } from '../../../../packages/handy-sensor/src/index.ts';
 
 const controllerTelemetryListeners = new WeakMap<
   CaptureController,
@@ -106,9 +109,13 @@ export function createDiamondLinkCapture(
     kind === 'webusb'
       ? new WebUsbTransport(transportOptions)
       : new CapacitorAndroidTransport({ plugin: options.androidPlugin });
+  const controllerOptions = {
+    ...options.controllerOptions,
+    triggerSampleBytesSmall: TRIGGER_SAMPLE_BYTES_SMALL,
+  };
   return {
     transport,
-    controller: new CaptureController(transport, options.controllerOptions),
+    controller: new CaptureController(transport, controllerOptions),
   };
 }
 
