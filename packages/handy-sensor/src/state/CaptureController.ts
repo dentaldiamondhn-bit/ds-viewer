@@ -270,6 +270,12 @@ export class CaptureController implements SensorTransport {
           throw new Error('initialization response is incomplete');
         }
         await this.outEcho(CMD_BC);
+        // Post-enumeration init sequence from native: 0xbd (outEcho) + 3x 0xbe OUT/IN pairs
+        await this.outEcho(CMD_BD);
+        for (let i = 0; i < 3; i++) {
+          await this.outEcho(CMD_BE);
+          await this.echoIn(CMD_BE);
+        }
         if (mode !== 2) throw new Error(`mode 2 required, received ${mode}`);
         this.currentState = 'initialized';
         return { mode, binning, payStatus };
@@ -463,11 +469,12 @@ export class CaptureController implements SensorTransport {
             }
 
             const sampleAdc = sample.mean;
-            const delta = Math.abs(sampleAdc - baselineAdc!);
+            const delta = sampleAdc - baselineAdc!;  // signed delta (signal RISES on X-ray)
             peakSignal = Math.max(peakSignal, sampleAdc);
 
-            // Bidirectional delta check: trigger on EITHER direction
-            const triggered = delta >= this.triggerMargin;
+            // One-sided delta check: trigger when signal RISES above baseline + threshold
+            // Native condition: mean > baseline + triggerMargin
+            const triggered = (sampleAdc - baselineAdc!) >= this.triggerMargin;
 
             this.notifyTriggerTelemetry({
               phase: 'armed',
