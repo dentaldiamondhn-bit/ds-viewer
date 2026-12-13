@@ -271,15 +271,17 @@ export class CaptureController implements SensorTransport {
         }
         await this.outEcho(CMD_BC);
         // Post-enumeration init sequence from native (frames 71-86):
-        // 0xBE OUT/IN, 0xBD OUT/IN, 0xBE OUT/IN, 0xBD OUT/IN
+        // 0xBE OUT/IN, 0xBD OUT/IN, 0xBE OUT/IN, 0xC3 IN, 0xC6 IN, 0xBC OUT/IN
         await this.outEcho(CMD_BE);
         await this.echoIn(CMD_BE);
         await this.outEcho(CMD_BD);
         await this.echoIn(CMD_BD);
         await this.outEcho(CMD_BE);
         await this.echoIn(CMD_BE);
-        await this.outEcho(CMD_BD);
-        await this.echoIn(CMD_BD);
+        // Note: native also sends CMD_C3 (binning) and CMD_C6 (pay status) here
+        // but those were already read above. The native sequence continues:
+        await this.outEcho(CMD_BC);
+        await this.echoIn(CMD_BC);
         if (mode !== 2) throw new Error(`mode 2 required, received ${mode}`);
         this.currentState = 'initialized';
         return { mode, binning, payStatus };
@@ -340,16 +342,9 @@ export class CaptureController implements SensorTransport {
       return this.measureTrigger(payload, signal);
     }
     
-    // Trigger fired but only status check requested
-    // Read a minimal sample for telemetry
-    await this.vendorOut(CMD_B5, Uint8Array.of(0));
-    const payload = await this.transport.bulkInByteCount(
-      this.triggerSampleBytes,
-      signal,
-      this.triggerWaitTimeoutMs,
-    );
-    await this.echoIn(CMD_B5, signal);
-    return this.measureTrigger(payload, signal);
+      // Trigger fired but only status check requested
+    // We already detected trigger via CMD_B8 (0xFF), no need to read full frame
+    return { mean: 0, bad: 0 };
   }
 
   async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
