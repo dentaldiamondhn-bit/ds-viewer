@@ -319,32 +319,34 @@ export class CaptureController implements SensorTransport {
    * @param signal Abort signal
    * @param fullRead If true, reads full 22,528 bytes (for baseline/frame capture). If false, only checks trigger status via 1-byte CMD_B8.
    */
-  private async sampleTrigger(signal?: AbortSignal, fullRead: boolean = false): Promise<TriggerSample | undefined> {
+  private async sampleTrigger(signal?: AbortSignal): Promise<TriggerSample | undefined> {
     throwIfAborted(signal);
+    // Step 1: CMD_B7 outEcho (handshake) - every poll cycle
     await this.outEcho(CMD_B7, signal);
-    
-    // CMD_B8 IN (1 byte) - check if trigger fired
+
+    // Step 2: CMD_B8 IN (1 byte, wIndex=1) - 0xFF = sensor ready, 0 = not ready
     const ready = await this.transport.vendorIn(CMD_B8, 1, 1);
     if (!ready || ready[0] === 0) {
+      // Sensor not ready, delay and skip bulk read
       await this.delay(this.triggerPollDelayMs, signal);
       return undefined;
     }
-    
-    // Trigger fired! Read full 22,528-byte frame if requested
-    if (fullRead) {
-      await this.vendorOut(CMD_B5, Uint8Array.of(0));
-      const payload = await this.transport.bulkInByteCount(
-        this.triggerSampleBytes,
-        signal,
-        this.triggerWaitTimeoutMs,
-      );
-      await this.echoIn(CMD_B5, signal);
-      return this.measureTrigger(payload, signal);
-    }
-    
-      // Trigger fired but only status check requested
-    // We already detected trigger via CMD_B8 (0xFF), no need to read full frame
-    return { mean: 0, bad: 0 };
+
+    // Step 3: CMD_B5 OUT (0x00) - request trigger sample
+    await this.vendorOut(CMD_B5, Uint8Array.of(0));
+
+    // Step 4: Bulk IN - ALWAYS drain full 22,528 bytes (FX2LP FIFO sync)
+    const payload = await this.transport.bulkInByteCount(
+      this.triggerSampleBytes,
+      signal,
+      this.triggerWaitTimeoutMs,
+    );
+
+    // Step 5: CMD_B5 IN echo
+    await this.echoIn(CMD_B5, signal);
+
+    // Step 6: Compute real ADC mean from the 22,528-byte payload
+    return this.measureTrigger(payload, signal);
   }
 
   async calibrateTriggerBaseline(signal?: AbortSignal): Promise<TriggerBaselineSnapshot> {
@@ -422,7 +424,7 @@ export class CaptureController implements SensorTransport {
         for (let baselinePoll = 0; baselinePoll < 5 && !wait.signal.aborted; baselinePoll++) {
           try {
             // Use fullRead=true for baseline to get accurate ADC measurement
-            const sample = await this.sampleTrigger(wait.signal, true);
+            const sample = await this.sampleTrigger(wait.signal);
             if (sample && baselineAdc === null) {
               baselineAdc = sample.mean;
               this.triggerBaseline = baselineAdc;
@@ -480,7 +482,7 @@ export class CaptureController implements SensorTransport {
           pollCount++;
           try {
             // Fast 1-byte CMD_B8 check - only reads full frame when trigger fires
-            const sample = await this.sampleTrigger(wait.signal, false);
+            const sample = await this.sampleTrigger(wait.signal);
             if (!sample) {
               // Not ready, brief delay before next poll
               await this.delay(this.triggerPollDelayMs, wait.signal);
