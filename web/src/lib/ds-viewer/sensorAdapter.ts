@@ -27,7 +27,6 @@ import {
   type TriggerTelemetry,
   type TriggerTelemetryListener,
   TRIGGER_SENSITIVITY_MARGINS,
-  TRIGGER_SAMPLE_BYTES_SMALL,
   type UsbDeviceLike,
   type UsbLike,
   type WebGlCanvasLike,
@@ -109,13 +108,9 @@ export function createDiamondLinkCapture(
     kind === 'webusb'
       ? new WebUsbTransport(transportOptions)
       : new CapacitorAndroidTransport({ plugin: options.androidPlugin });
-  const controllerOptions = {
-    ...options.controllerOptions,
-    triggerSampleBytesSmall: TRIGGER_SAMPLE_BYTES_SMALL,
-  };
   return {
     transport,
-    controller: new CaptureController(transport, controllerOptions),
+    controller: new CaptureController(transport, options.controllerOptions),
   };
 }
 

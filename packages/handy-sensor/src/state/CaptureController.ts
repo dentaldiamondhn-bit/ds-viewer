@@ -15,7 +15,6 @@ import {
   TRIGGER_BAD_LIMIT,
   TRIGGER_MARGIN_DEFAULT,
   TRIGGER_PIXEL_LIMIT,
-  TRIGGER_SAMPLE_BYTES_SMALL,
   WIRE_BYTES,
   WIRE_WORDS_PER_ROW,
   PIXEL_WORD_OFFSET,
@@ -126,7 +125,6 @@ export class CaptureController implements SensorTransport {
   private baselineMeasured = false;
   private triggerMargin: number;
   private readonly triggerSampleBytes: number;
-  private readonly triggerSampleBytesSmall: number;
   private readonly triggerPollDelayMs: number;
   private readonly triggerWaitTimeoutMs: number;
   private readonly maxTriggerPolls: number;
@@ -150,7 +148,6 @@ export class CaptureController implements SensorTransport {
     this.triggerBaseline = this.configuredBaseline;
     this.triggerMargin = options.triggerMargin ?? TRIGGER_MARGIN_DEFAULT;
     this.triggerSampleBytes = options.triggerSampleBytes ?? 22528;
-    this.triggerSampleBytesSmall = options.triggerSampleBytesSmall ?? TRIGGER_SAMPLE_BYTES_SMALL;
     this.triggerPollDelayMs = options.triggerPollDelayMs ?? 30;
     this.triggerWaitTimeoutMs = options.triggerWaitTimeoutMs ?? CLINICAL_TRIGGER_WAIT_MS;
     this.maxTriggerPolls = options.maxTriggerPolls ?? 1000;
@@ -305,10 +302,10 @@ export class CaptureController implements SensorTransport {
 
   /**
    * Reads a trigger sample from the sensor.
+   * Always drains the full 22,528-byte (44 x 512) FIFO to keep the Cypress FX2LP endpoint synchronized.
    * @param signal Abort signal
-   * @param sampleBytes Number of bytes to read (defaults to full sample size; use small for fast polling)
    */
-  private async sampleTrigger(signal?: AbortSignal, sampleBytes?: number): Promise<TriggerSample | undefined> {
+  private async sampleTrigger(signal?: AbortSignal): Promise<TriggerSample | undefined> {
     throwIfAborted(signal);
     await this.outEcho(CMD_B7, signal);
     const ready = await this.transport.vendorIn(CMD_B8, 1, 1);
@@ -317,9 +314,8 @@ export class CaptureController implements SensorTransport {
       return undefined;
     }
     await this.vendorOut(CMD_B5, Uint8Array.of(0));
-    const bytesToRead = sampleBytes ?? this.triggerSampleBytes;
     const payload = await this.transport.bulkInByteCount(
-      bytesToRead,
+      this.triggerSampleBytes,
       signal,
       this.triggerWaitTimeoutMs,
     );
@@ -401,8 +397,7 @@ export class CaptureController implements SensorTransport {
         console.debug('[handy-sensor] armXrayTrigger: establishing idle ADC baseline...');
         for (let baselinePoll = 0; baselinePoll < 5 && !wait.signal.aborted; baselinePoll++) {
           try {
-            // Use full sample size for accurate baseline measurement
-            const sample = await this.sampleTrigger(wait.signal, this.triggerSampleBytes);
+            const sample = await this.sampleTrigger(wait.signal);
             if (sample && baselineAdc === null) {
               baselineAdc = sample.mean;
               this.triggerBaseline = baselineAdc;
@@ -459,8 +454,8 @@ export class CaptureController implements SensorTransport {
         while (!wait.signal.aborted) {
           pollCount++;
           try {
-            // Use small sample size (64 bytes) for fast polling
-            const sample = await this.sampleTrigger(wait.signal, this.triggerSampleBytesSmall);
+            // Always drain full 22,528 bytes to keep FX2LP FIFO synchronized
+            const sample = await this.sampleTrigger(wait.signal);
             if (!sample) {
               // Not ready, brief delay before next poll
               await this.delay(this.triggerPollDelayMs, wait.signal);

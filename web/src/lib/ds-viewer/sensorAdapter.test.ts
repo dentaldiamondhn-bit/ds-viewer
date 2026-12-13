@@ -420,8 +420,8 @@ test('bench session connects, arms, captures, and decodes a full frame', async (
   assert.equal(cmdB8Calls, 6, '5 baseline polls + 1 trigger poll');
   assert.deepEqual(
     primitive.bulkCalls,
-    [22528, 22528, 22528, 22528, 22528, 64, WIRE_BYTES],
-    '5 baseline polls (22528 each) + 1 trigger poll (64 bytes small) + full-frame read (WIRE_BYTES)',
+    [22528, 22528, 22528, 22528, 22528, 22528, WIRE_BYTES],
+    '5 baseline polls (22528 each) + 1 trigger poll (22528) + full-frame read (WIRE_BYTES)',
   );
   assert.equal(
     primitive.outCalls.filter(request => request === CMD_B5).length,

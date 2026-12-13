@@ -63,8 +63,6 @@ export const TRIGGER_SENSITIVITY_MARGINS = {
   high: 150,
 } as const;
 export type TriggerSensitivity = keyof typeof TRIGGER_SENSITIVITY_MARGINS;
-/** Small trigger sample size for fast polling (header with ADC value only). */
-export const TRIGGER_SAMPLE_BYTES_SMALL = 64;
 export const CALIBRATION_CYCLES = 3;
 /** Clinical operator wait for the blocking 0xb5 X-ray trigger packet. */
 export const CLINICAL_TRIGGER_WAIT_MS = 120_000;
