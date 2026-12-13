@@ -51,16 +51,15 @@ export const TRIGGER_BAD_LIMIT = 50;
 export const TRIGGER_PIXEL_LIMIT = 4000;
 /**
  * Idle sensor ADC baseline sits at ~65490–65535 with noise of ±40–80 counts.
- * A real X-ray exposure produces a signal delta of 250–800 counts above noise.
- * Default margin of 250 safely exceeds idle noise (±45) while catching
- * short low-dose periapical X-ray pulses (Δ ≥ 250).
+ * A real X-ray exposure produces a signal delta far above this noise floor.
+ * Native DLL default threshold is 20; presets scaled accordingly.
  */
-export const TRIGGER_MARGIN_DEFAULT = 250;
+export const TRIGGER_MARGIN_DEFAULT = 20;
 /** Sensitivity presets, ordered from least to most responsive. */
 export const TRIGGER_SENSITIVITY_MARGINS = {
-  low: 500,
-  normal: 250,
-  high: 150,
+  low: 40,
+  normal: 20,
+  high: 10,
 } as const;
 export type TriggerSensitivity = keyof typeof TRIGGER_SENSITIVITY_MARGINS;
 export const CALIBRATION_CYCLES = 3;
