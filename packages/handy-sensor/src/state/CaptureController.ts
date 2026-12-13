@@ -270,12 +270,16 @@ export class CaptureController implements SensorTransport {
           throw new Error('initialization response is incomplete');
         }
         await this.outEcho(CMD_BC);
-        // Post-enumeration init sequence from native: 0xbd (outEcho) + 3x 0xbe OUT/IN pairs
+        // Post-enumeration init sequence from native (frames 71-86):
+        // 0xBE OUT/IN, 0xBD OUT/IN, 0xBE OUT/IN, 0xBD OUT/IN
+        await this.outEcho(CMD_BE);
+        await this.echoIn(CMD_BE);
         await this.outEcho(CMD_BD);
-        for (let i = 0; i < 3; i++) {
-          await this.outEcho(CMD_BE);
-          await this.echoIn(CMD_BE);
-        }
+        await this.echoIn(CMD_BD);
+        await this.outEcho(CMD_BE);
+        await this.echoIn(CMD_BE);
+        await this.outEcho(CMD_BD);
+        await this.echoIn(CMD_BD);
         if (mode !== 2) throw new Error(`mode 2 required, received ${mode}`);
         this.currentState = 'initialized';
         return { mode, binning, payStatus };
@@ -308,17 +312,36 @@ export class CaptureController implements SensorTransport {
 
   /**
    * Reads a trigger sample from the sensor.
-   * Always drains the full 22,528-byte (44 x 512) FIFO to keep the Cypress FX2LP endpoint synchronized.
+   * Uses 1-byte CMD_B8 polling for trigger check (fast, enables LED blink).
+   * Only reads full 22,528-byte frame when trigger fires.
    * @param signal Abort signal
+   * @param fullRead If true, reads full 22,528 bytes (for baseline/frame capture). If false, only checks trigger status via 1-byte CMD_B8.
    */
-  private async sampleTrigger(signal?: AbortSignal): Promise<TriggerSample | undefined> {
+  private async sampleTrigger(signal?: AbortSignal, fullRead: boolean = false): Promise<TriggerSample | undefined> {
     throwIfAborted(signal);
     await this.outEcho(CMD_B7, signal);
+    
+    // CMD_B8 IN (1 byte) - check if trigger fired
     const ready = await this.transport.vendorIn(CMD_B8, 1, 1);
-    if (ready[0] === 0 || ready[0] === undefined) {
+    if (!ready || ready[0] === 0) {
       await this.delay(this.triggerPollDelayMs, signal);
       return undefined;
     }
+    
+    // Trigger fired! Read full 22,528-byte frame if requested
+    if (fullRead) {
+      await this.vendorOut(CMD_B5, Uint8Array.of(0));
+      const payload = await this.transport.bulkInByteCount(
+        this.triggerSampleBytes,
+        signal,
+        this.triggerWaitTimeoutMs,
+      );
+      await this.echoIn(CMD_B5, signal);
+      return this.measureTrigger(payload, signal);
+    }
+    
+    // Trigger fired but only status check requested
+    // Read a minimal sample for telemetry
     await this.vendorOut(CMD_B5, Uint8Array.of(0));
     const payload = await this.transport.bulkInByteCount(
       this.triggerSampleBytes,
@@ -403,7 +426,8 @@ export class CaptureController implements SensorTransport {
         console.debug('[handy-sensor] armXrayTrigger: establishing idle ADC baseline...');
         for (let baselinePoll = 0; baselinePoll < 5 && !wait.signal.aborted; baselinePoll++) {
           try {
-            const sample = await this.sampleTrigger(wait.signal);
+            // Use fullRead=true for baseline to get accurate ADC measurement
+            const sample = await this.sampleTrigger(wait.signal, true);
             if (sample && baselineAdc === null) {
               baselineAdc = sample.mean;
               this.triggerBaseline = baselineAdc;
@@ -450,7 +474,7 @@ export class CaptureController implements SensorTransport {
           cycle: 0,
         });
 
-        // Phase 2: Continuous trigger polling loop
+        // Phase 2: Continuous trigger polling loop (fast 1-byte CMD_B8 checks)
         console.debug('[handy-sensor] armXrayTrigger: entering continuous trigger poll loop...', {
           baselineAdc,
           triggerThreshold: this.triggerMargin,
@@ -460,8 +484,8 @@ export class CaptureController implements SensorTransport {
         while (!wait.signal.aborted) {
           pollCount++;
           try {
-            // Always drain full 22,528 bytes to keep FX2LP FIFO synchronized
-            const sample = await this.sampleTrigger(wait.signal);
+            // Fast 1-byte CMD_B8 check - only reads full frame when trigger fires
+            const sample = await this.sampleTrigger(wait.signal, false);
             if (!sample) {
               // Not ready, brief delay before next poll
               await this.delay(this.triggerPollDelayMs, wait.signal);
@@ -469,12 +493,15 @@ export class CaptureController implements SensorTransport {
             }
 
             const sampleAdc = sample.mean;
-            const delta = sampleAdc - baselineAdc!;  // signed delta (signal RISES on X-ray)
             peakSignal = Math.max(peakSignal, sampleAdc);
 
-            // One-sided delta check: trigger when signal RISES above baseline + threshold
-            // Native condition: mean > baseline + triggerMargin
-            const triggered = (sampleAdc - baselineAdc!) >= this.triggerMargin;
+            // For inverting CMOS: X-ray pulls signal DOWN from 65535 baseline
+            // Trigger when signal DROPS by >= threshold (sampleAdc < baseline - margin)
+            // For non-inverting: signal RISES above baseline + margin
+            const isInverting = baselineAdc! > 32768;  // Heuristic: dark current near 65535 = inverting
+            const triggered = isInverting
+              ? (baselineAdc! - sampleAdc) >= this.triggerMargin
+              : (sampleAdc - baselineAdc!) >= this.triggerMargin;
 
             this.notifyTriggerTelemetry({
               phase: 'armed',
@@ -488,13 +515,13 @@ export class CaptureController implements SensorTransport {
             });
 
             if (triggered) {
-              // X-RAY TRIGGER DETECTED!
+              const delta = sampleAdc - baselineAdc!;
               console.debug('[handy-sensor] armXrayTrigger: X-RAY TRIGGER DETECTED!', {
                 baselineAdc,
                 sampleAdc,
                 delta,
                 threshold: this.triggerMargin,
-                direction: sampleAdc > baselineAdc! ? 'UP' : 'DOWN',
+                direction: delta > 0 ? 'UP' : 'DOWN',
               });
 
               // Notify UI: transitioning to yellow "Transfiriendo imagen..."

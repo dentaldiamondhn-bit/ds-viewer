@@ -150,6 +150,7 @@ export default function SensorCapturePanel({
 
   const [sensitivity, setSensitivity] = useState<TriggerSensitivity>('normal');
   const [maxDeltaSeen, setMaxDeltaSeen] = useState<number>(0);
+  const [pollCount, setPollCount] = useState<number>(0);
   const [configExpanded, setConfigExpanded] = useState(false);
   const [baseline, setBaseline] = useState<number | null>(null);
   const [peakSignal, setPeakSignal] = useState<number | null>(null);
@@ -187,6 +188,9 @@ export default function SensorCapturePanel({
     const delta = next.baseline != null ? Math.abs(next.signal - next.baseline) : 0;
     if (delta > maxDeltaSeen) setMaxDeltaSeen(delta);
     if (next.baseline !== null) baselineRef.current = next.baseline;
+    if (next.cycle !== undefined && next.cycle > 0) {
+      setPollCount(next.cycle);
+    }
     if (next.triggered) {
       setUsbDebug(prev => ({ ...prev, state: 'triggered', lastStatusByte: next.signal, lastDelta: delta }));
     } else if (next.signal > 0) {
@@ -633,6 +637,10 @@ export default function SensorCapturePanel({
                     <div>
                       <span className="text-clinical-muted">Umbral</span>
                       <div className="font-mono text-xs text-clinical-ink">{TRIGGER_SENSITIVITY_MARGINS[sensitivity]}</div>
+                    </div>
+                    <div>
+                      <span className="text-clinical-muted">Polls USB</span>
+                      <div className="font-mono text-xs text-clinical-ink">{pollCount}</div>
                     </div>
                   </div>
                   <button
